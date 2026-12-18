@@ -5692,7 +5692,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
               <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={mapCardBtn('quiet')}>Zoom in</button>
               {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={mapCardBtn('next')}>Next nearby <span aria-hidden="true">→</span></button>}
             </div>
-            <button onClick={() => openEntry(c)} className="sans" style={{ ...mapCardBtn('primary'), width: '100%', marginTop: 7 }}>Open {c.kind === 'shared' ? 'on ' + c.tableName : 'the place'}</button>
+            <button onClick={() => openEntry(c)} className="sans" style={{ ...mapCardBtn('primary'), width: '100%', marginTop: 7 }}>{c.status === 'reviewed' ? (c.kind === 'shared' ? 'See the Reviews' : 'See My Review') : c.status === 'visited' ? 'Write My Review' : 'See the Place'}</button>
             {selected.entries.length > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginTop: 10 }}>
                 <button onClick={() => setSelected(s0 => ({ ...s0, idx: (s0.idx - 1 + s0.entries.length) % s0.entries.length }))} aria-label="Previous place here" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 16, padding: '0 6px' }}>‹</button>
