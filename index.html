@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
   html, body { margin:0; padding:0; background:#ECE8DF; height:100%; }
   * { -webkit-font-smoothing:antialiased; }
@@ -1320,7 +1320,7 @@ function HomeFeature({ kicker, title, line, cta, photo, onClick }) {
   );
 }
 
-function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, onOpenPlace, onLog, onSearch }) {
+function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, onOpenPlace, onLog, onSearch, intakeCard }) {
   const now = new Date();
   const dateLine = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const first = (name || '').trim().split(/\s+/)[0];
@@ -1378,6 +1378,8 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
           </div>
         </div>
       )}
+
+      {intakeCard || null}
 
       <div style={{ padding: '22px 22px 0' }}>
         {feature
@@ -1667,7 +1669,7 @@ function DetailMenu({ items, onClose }) {
 
 Object.assign(window, { DetailTopBar, DetailHero, DetailTitle, DetailScore, DetailPending, DetailDish, DetailNote, DetailFacts, DetailPhotos, DetailPrimary, DetailMenu });
 
-function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav }) {
+function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit }) {
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
   const day = window.niceDay(p.date);
@@ -1680,8 +1682,11 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
   if (p.spent != null) extra.push(['Spent', <span>{Number(p.spent).toFixed(2)}{p.people ? <span style={{ color: 'var(--ink-3)' }}>{' · ' + p.people + (p.people > 1 ? ' people' : ' person')}</span> : null}</span>]);
   if (p.spent != null && p.people) extra.push(['Per person', (p.spent / p.people).toFixed(2)]);
   // primary action depends on where the place is in its life
-  const primary = p.status === 'want' ? { label: 'I went — log the visit', onClick: onReview }
-    : p.status === 'visited' ? { label: 'Write the review', onClick: onReview }
+  // with visits on: a pending visit gets reviewed, a reviewed place gets another visit
+  const pendingVisit = onOpenVisit ? (visits || []).filter(v => !v.s).sort((a, b) => String(b.day).localeCompare(String(a.day)))[0] : null;
+  const primary = p.status === 'want' ? { label: 'I went — log the visit', onClick: onNewVisit || onReview }
+    : p.status === 'visited' ? { label: 'Write the review', onClick: pendingVisit ? () => onOpenVisit(pendingVisit) : onOpenVisit && !(visits || []).length ? () => onOpenVisit({ day: window.cloudIsISODate && window.cloudIsISODate(p.date) ? p.date : null, spent: p.spent }) : onReview }
+    : onNewVisit ? { label: 'We went again', onClick: onNewVisit }
     : onAddTo ? { label: 'Add to a list', onClick: onAddTo } : null;
   const menuItems = [
     (onAddTo && p.status !== 'reviewed') ? { label: 'Add to a list', onClick: onAddTo } : null,
@@ -1707,6 +1712,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
         ) : <div style={{ margin: '24px 22px 0', borderTop: '1px solid var(--line)' }} />}
         <DetailDish dish={p.dish} />
         <DetailNote note={p.note} />
+        {onOpenVisit && p.status !== 'want' && <window.PlaceVisits place={p} list={visits || []} onOpen={onOpenVisit} onNew={onNewVisit} />}
         <DetailPhotos photos={p.photos} />
         <DetailFacts p={p} extra={extra} />
       </div>
@@ -4328,6 +4334,1516 @@ Object.assign(window, { TableChips, TableMeta, TablesSheet, SharedDetail, Shared
 </script>
 
 <script type="text/babel">
+// ════════════════════════════════════════════════════════════════════════════
+// INTAKE — personal nutrition tracker (warm palette, its own tab)
+// Data: intake_entries, saved_meals, weights, intake_settings, visits
+// (see supabase/intake.sql). Everything here is private to the signed-in user.
+// ════════════════════════════════════════════════════════════════════════════
+
+const WM = {
+  bg: '#FBF5EC', card: '#FFFBF5', line: 'rgba(140,90,50,0.14)', line2: 'rgba(140,90,50,0.08)',
+  ink: '#2A211B', ink2: '#5A4636', ink3: '#6B5A4C', faint: '#8F7C6D',
+  clay: '#C9572E', clay2: '#A8401C', peach: '#F8E6D4', peach2: '#F3E4D3', peach3: '#FBE7DA', peach4: '#FBEFE3', cream: '#FFF8EF', track: '#EFD3BA',
+  olive: '#6E8040', olive2: '#4F5E25', oliveT: '#EEF0DE', oliveTrack: '#D6DCB8',
+  honey: '#B98023', honey2: '#8A5A12', honeyT: '#F8EBD3', honeyTrack: '#EBD6AE',
+  rose: '#8C4A4A', roseT: '#F3E0E0',
+};
+const WM_AV = ['#C9572E', '#6E8040', '#B98023', '#8C4A4A', '#A0663A', '#7A6A3A'];
+const WM_SANS = '"Hanken Grotesk","Jost",system-ui,sans-serif';
+const WM_SERIF = '"Cormorant Garamond",Georgia,serif';
+const WM_MONO = '"Spline Sans Mono",ui-monospace,monospace';
+
+const IP = {
+  sun: 'M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4',
+  bowl: 'M3 9h14a7 7 0 0 1-14 0zM7 16h6M8 6c0-1.5 1-1.5 1-3M11.5 6c0-1.5 1-1.5 1-3',
+  cup: 'M4 7h10v4a5 5 0 0 1-10 0zM14 8h1.5a2 2 0 0 1 0 4H14M7 3.5v1.5M10 3v2',
+  moon: 'M15.5 12.5A6.5 6.5 0 0 1 7.5 4.5a6.5 6.5 0 1 0 8 8z',
+  egg: 'M10 2.8c3 0 5.5 4.6 5.5 8.2a5.5 5.5 0 0 1-11 0c0-3.6 2.5-8.2 5.5-8.2z',
+  bone: 'M6 4.2a1.9 1.9 0 0 0-2.7 2.7 1.9 1.9 0 0 0 1.9 1.9L11.2 14.8a1.9 1.9 0 0 0 1.9 1.9 1.9 1.9 0 1 0 2.7-2.7 1.9 1.9 0 1 0-2.7-2.7L7.1 5.2A1.9 1.9 0 0 0 6 4.2z',
+  scale: 'M4 4h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 8.5a3 3 0 0 1 6 0zM10 8.5l1.2-1.6',
+  heart: 'M10 16.5S3 12.3 3 7.6A3.6 3.6 0 0 1 10 6a3.6 3.6 0 0 1 7 1.6c0 4.7-7 8.9-7 8.9z',
+  leaf: 'M4 16c0-7 4-11 12-12 0 8-4 12-11 12zM4 16l6-6',
+  drop: 'M10 3s5 5.5 5 9a5 5 0 0 1-10 0c0-3.5 5-9 5-9z',
+  flame: 'M10 2.5c.5 3 4.5 4.8 4.5 9a4.5 4.5 0 0 1-9 0c0-2 1-3.2 2-4 .2 1.5 1 2.3 1.8 2.5C9.3 8 9 5 10 2.5z',
+  grain: 'M10 17V7M10 9c-2.5 0-3.5-2-3.5-4 2.5 0 3.5 2 3.5 4zM10 9c2.5 0 3.5-2 3.5-4-2.5 0-3.5 2-3.5 4zM10 13c-2.5 0-3.5-2-3.5-4 2.5 0 3.5 2 3.5 4zM10 13c2.5 0 3.5-2 3.5-4-2.5 0-3.5 2-3.5 4z',
+  salt: 'M6 7h8l-1 10H7zM7.5 7V5.5a2.5 2.5 0 0 1 5 0V7M9 4h.01M11 4h.01',
+  cal: 'M4 5.5h12v11H4zM4 9h12M7.5 3.5v3M12.5 3.5v3',
+  plus: 'M10 4v12M4 10h12', check: 'M4 10.5l4 4 8-9', x: 'M5 5l10 10M15 5L5 15',
+  back: 'M12.5 4L6.5 10l6 6', chev: 'M7.5 4l6 6-6 6', down: 'M5 7.5l5 5 5-5', up: 'M5 12.5l5-5 5 5',
+  lock: 'M5 9h10v8H5zM7 9V6.5a3 3 0 0 1 6 0V9',
+  eye: 'M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10zM10 7.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8',
+  pencil: 'M3.5 16.5l1-3.6 8.3-8.3a1.6 1.6 0 0 1 2.3 0l.3.3a1.6 1.6 0 0 1 0 2.3l-8.3 8.3z',
+  shield: 'M10 2.5l6 2.5v4.5c0 3.7-2.6 6.4-6 8-3.4-1.6-6-4.3-6-8V5z',
+  globe: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M3 10h14M10 3c2 2 2.8 4.5 2.8 7S12 15 10 17c-2-2-2.8-4.5-2.8-7S8 5 10 3',
+  alert: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 6.5v4.5M10 13.6v.2',
+  bookmark: 'M6 3.5h8v13l-4-3-4 3z',
+  clock: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 6v4l3 2',
+  search: 'M8.8 4a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0-9.6M12.4 12.4L16 16',
+  trend: 'M3 6l5 5 3-3 6 6M17 10v4h-4', flag: 'M5 17V3.5M5 4h9l-2 3 2 3H5',
+  coin: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12.2 7.6c-.5-.7-1.3-1-2.2-1-1.3 0-2.2.7-2.2 1.7 0 2.3 4.6 1.2 4.6 3.5 0 1-1 1.7-2.4 1.7-1 0-1.9-.4-2.4-1.1',
+  vibe: 'M8 15.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0M8 15.5V4.5l8-2v10M16 12.5a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+  bell: 'M3 14h14M4.5 14a5.5 5.5 0 0 1 11 0M10 6.5V5M8.5 5h3',
+  star: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
+  pie: 'M10 3a7 7 0 1 0 7 7h-7zM12 2.9A7 7 0 0 1 17.1 8H12z',
+  people: 'M7.5 6.8a2.9 2.9 0 1 0 0 .01M2.3 16.3c0-3 2.3-4.9 5.2-4.9s5.2 1.9 5.2 4.9M13.2 4.2a2.7 2.7 0 0 1 0 5.4M15.2 11.8c1.5.6 2.5 2 2.5 4.2',
+  trash: 'M4.5 6h11M8 6V4h4v2M6 6l.8 10h6.4L14 6',
+  target: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7',
+  tap: 'M8 9V4.5a1.5 1.5 0 0 1 3 0V9l3.6.8a1.8 1.8 0 0 1 1.4 2l-.6 4.2H8.6L5 12.2a1.4 1.4 0 0 1 2-2L8 11',
+  dot: 'M10 9.4a.6.6 0 1 0 0 1.2a.6.6 0 1 0 0-1.2',
+};
+function Ic({ d, size = 18, c = WM.ink2, sw = 1.7, fill = 'none', style, label }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden={label ? undefined : 'true'} aria-label={label} role={label ? 'img' : undefined} style={{ flexShrink: 0, ...(style || {}) }}>
+      <path d={d} fill={fill} stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// ── nutrients, targets, sets ───────────────────────────────────────────────
+// type: 'min' = at least, 'max' = at most. Defaults are general adult
+// reference intakes — a starting point, not medical advice.
+const NUTS = [
+  { k: 'kcal', label: 'Calories', short: 'kcal', u: 'kcal', type: 'target', goal: 2100, icon: 'flame' },
+  { k: 'protein', label: 'Protein', short: 'Protein', u: 'g', type: 'min', goal: 90, icon: 'egg' },
+  { k: 'carbs', label: 'Carbs', short: 'Carbs', u: 'g', type: 'max', goal: 260, icon: 'grain' },
+  { k: 'fat', label: 'Fat', short: 'Fat', u: 'g', type: 'max', goal: 70, icon: 'drop' },
+  { k: 'sodium', label: 'Sodium', short: 'Sodium', u: 'mg', type: 'max', goal: 2000, icon: 'salt' },
+  { k: 'sugar', label: 'Sugar', short: 'Sugar', u: 'g', type: 'max', goal: 50, icon: 'drop' },
+  { k: 'fiber', label: 'Fibre', short: 'Fibre', u: 'g', type: 'min', goal: 25, icon: 'leaf' },
+  { k: 'satfat', label: 'Saturated fat', short: 'Sat fat', u: 'g', type: 'max', goal: 20, icon: 'drop' },
+  { k: 'potassium', label: 'Potassium', short: 'Potassium', u: 'mg', type: 'min', goal: 3400, icon: 'leaf' },
+  { k: 'calcium', label: 'Calcium', short: 'Ca', u: 'mg', type: 'min', goal: 1000, icon: 'bone' },
+  { k: 'vitd', label: 'Vitamin D', short: 'D', u: 'µg', type: 'min', goal: 15, icon: 'sun' },
+  { k: 'vitk', label: 'Vitamin K', short: 'K', u: 'µg', type: 'min', goal: 120, icon: 'leaf' },
+  { k: 'vitc', label: 'Vitamin C', short: 'VC', u: 'mg', type: 'min', goal: 90, icon: 'leaf' },
+  { k: 'b6', label: 'Vitamin B6', short: 'B6', u: 'mg', type: 'min', goal: 1.3, icon: 'leaf' },
+  { k: 'folate', label: 'Folate (B9)', short: 'B9', u: 'µg', type: 'min', goal: 400, icon: 'leaf' },
+  { k: 'b12', label: 'Vitamin B12', short: 'B12', u: 'µg', type: 'min', goal: 2.4, icon: 'leaf' },
+  { k: 'magnesium', label: 'Magnesium', short: 'Mg', u: 'mg', type: 'min', goal: 400, icon: 'leaf' },
+  { k: 'iron', label: 'Iron', short: 'Fe', u: 'mg', type: 'min', goal: 8, icon: 'drop' },
+];
+const NUT = {};
+NUTS.forEach(n => { NUT[n.k] = n; });
+const TRACK_SETS = [
+  { id: 'basics', name: 'Basics', blurb: 'Protein, carbs, fat, sodium', icon: 'egg', keys: ['protein', 'carbs', 'fat', 'sodium'] },
+  { id: 'bone', name: 'Bone set', blurb: 'Calcium, D, K, C, B6, B9, B12, magnesium', icon: 'bone', keys: ['calcium', 'vitd', 'vitk', 'vitc', 'b6', 'folate', 'b12', 'magnesium'] },
+  { id: 'muscle', name: 'Muscle', blurb: 'Protein, calories, magnesium, B12', icon: 'egg', keys: ['protein', 'magnesium', 'b12', 'iron'] },
+  { id: 'heart', name: 'Heart', blurb: 'Sodium & saturated-fat ceilings, fibre, potassium', icon: 'heart', keys: ['sodium', 'satfat', 'fiber', 'potassium'] },
+  { id: 'sugar', name: 'Less sugar', blurb: 'An added-sugar ceiling, plus fibre', icon: 'drop', keys: ['sugar', 'fiber', 'carbs'] },
+  { id: 'iron', name: 'Iron & energy', blurb: 'Iron, B12, vitamin C, folate', icon: 'drop', keys: ['iron', 'b12', 'vitc', 'folate'] },
+];
+const INTAKE_DEFAULTS = { kcal: 2100, set: 'bone', custom: null, targets: {}, goalKg: null };
+const SLOTS = [
+  { k: 'breakfast', label: 'Breakfast', icon: 'sun', tint: WM.honeyT, ink: '#9A6614', empty: 'Add your first bite' },
+  { k: 'lunch', label: 'Lunch', icon: 'bowl', tint: WM.peach3, ink: '#B04A22', empty: 'What’s for lunch?' },
+  { k: 'snack', label: 'Snack', icon: 'cup', tint: WM.oliveT, ink: WM.olive2, empty: 'Add a teh or a kueh' },
+  { k: 'dinner', label: 'Dinner', icon: 'moon', tint: WM.roseT, ink: WM.rose, empty: 'What are we having?' },
+];
+const SLOT = {};
+SLOTS.forEach(s => { SLOT[s.k] = s; });
+
+function intakeSetKeys(st) {
+  if (st.set === 'custom') return (st.custom || []).filter(k => NUT[k]);
+  const s = TRACK_SETS.find(x => x.id === st.set) || TRACK_SETS[1];
+  return s.keys;
+}
+function intakeSetName(st) {
+  if (st.set === 'custom') return 'My set';
+  const s = TRACK_SETS.find(x => x.id === st.set);
+  return s ? s.name : 'Bone set';
+}
+function intakeTarget(st, k) {
+  const t = (st.targets || {})[k];
+  const d = NUT[k];
+  return { goal: t && t.goal != null ? Number(t.goal) : d.goal, type: t && t.type ? t.type : d.type };
+}
+function slotForNow(d) {
+  const h = (d || new Date()).getHours() + (d || new Date()).getMinutes() / 60;
+  return h < 10.5 ? 'breakfast' : h < 15 ? 'lunch' : h < 17.5 ? 'snack' : 'dinner';
+}
+function isoOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function dateOf(iso) { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); }
+function addDays(iso, n) { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); }
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DOWS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function dayLabel(iso) { const d = dateOf(iso); return DOWS[(d.getDay() + 6) % 7] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
+function fmtInt(n) { return Math.round(n || 0).toLocaleString('en-US'); }
+function fmtAmt(v, k) {
+  if (v == null || isNaN(v)) return '—';
+  const u = NUT[k] ? NUT[k].u : '';
+  if (u === 'kcal' || u === 'mg' || v >= 100) return fmtInt(v);
+  return String(Math.round(v * 10) / 10);
+}
+function scaleN(base, q) { const out = {}; Object.keys(base || {}).forEach(k => { const v = Number(base[k]); if (!isNaN(v)) out[k] = Math.round(v * q * 100) / 100; }); return out; }
+function sumN(rows) { const t = {}; (rows || []).forEach(r => { const n = r.n || {}; Object.keys(n).forEach(k => { const v = Number(n[k]); if (!isNaN(v)) t[k] = (t[k] || 0) + v; }); }); return t; }
+function fracLabel(x) {
+  const r = Math.round(x * 100) / 100;
+  const map = { 0.25: '¼', 0.33: '⅓', 0.5: '½', 0.67: '⅔', 0.75: '¾', 1: '1', 1.5: '1½', 2: '2', 2.5: '2½', 3: '3' };
+  return map[r] || String(Math.round(x * 100) / 100);
+}
+
+// ── USDA FoodData Central (free; DEMO_KEY is rate limited) ────────────────
+const USDA_MAP = { 1008: 'kcal', 2047: 'kcal_alt', 1003: 'protein', 1005: 'carbs', 1004: 'fat', 1093: 'sodium', 2000: 'sugar', 1079: 'fiber', 1258: 'satfat', 1092: 'potassium', 1087: 'calcium', 1114: 'vitd', 1185: 'vitk', 1162: 'vitc', 1175: 'b6', 1177: 'folate', 1178: 'b12', 1090: 'magnesium', 1089: 'iron' };
+function usdaNutrients(list) {
+  const out = {};
+  (list || []).forEach(fn => {
+    const id = fn.nutrientId || (fn.nutrient && fn.nutrient.id);
+    const k = USDA_MAP[id];
+    const v = fn.value != null ? fn.value : fn.amount;
+    if (k && v != null) out[k] = Number(v);
+  });
+  if (out.kcal == null && out.kcal_alt != null) out.kcal = out.kcal_alt;
+  delete out.kcal_alt;
+  return out;
+}
+function niceFoodName(s) { const t = String(s || '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
+async function usdaSearch(q) {
+  let key = 'DEMO_KEY';
+  try { key = localStorage.getItem('st7-usda-key') || 'DEMO_KEY'; } catch (e) {}
+  const url = 'https://api.nal.usda.gov/fdc/v1/foods/search?api_key=' + encodeURIComponent(key) + '&pageSize=12&dataType=' + encodeURIComponent('Survey (FNDDS),SR Legacy,Foundation') + '&query=' + encodeURIComponent(q);
+  const r = await fetch(url);
+  if (r.status === 429) throw new Error('The free nutrition lookup is busy — try again in a minute.');
+  if (!r.ok) throw new Error('Nutrition lookup failed (' + r.status + ').');
+  const j = await r.json();
+  return (j.foods || []).map(f => ({ id: 'usda-' + f.fdcId, name: niceFoodName(f.description), src: 'USDA', per100: usdaNutrients(f.foodNutrients) }))
+    .filter(f => f.per100.kcal != null);
+}
+
+// ── data hook ─────────────────────────────────────────────────────────────
+function intakeMissingTable(err) {
+  const m = (err && (err.message || '')) + ' ' + (err && err.code ? err.code : '');
+  return /42P01|PGRST205|does not exist|schema cache|Could not find the table/i.test(m);
+}
+function useIntake(user) {
+  const [entries, setEntries] = React.useState(null);
+  const [saved, setSaved] = React.useState([]);
+  const [weights, setWeights] = React.useState([]);
+  const [settings, setSettingsState] = React.useState(INTAKE_DEFAULTS);
+  const [missing, setMissing] = React.useState(false);
+  const [error, setError] = React.useState(null);
+  const fail = (what, e) => { if (intakeMissingTable(e)) setMissing(true); else setError(what + ' — ' + (e && e.message ? e.message : 'unknown error')); };
+
+  const load = React.useCallback(async () => {
+    const since = isoOf(new Date(Date.now() - 420 * 86400000));
+    try {
+      const [e, s, w, st] = await Promise.all([
+        sb.from('intake_entries').select('*').eq('owner', user.id).gte('day', since).order('created_at', { ascending: true }),
+        sb.from('saved_meals').select('*').eq('owner', user.id).order('created_at', { ascending: false }),
+        sb.from('weights').select('*').eq('owner', user.id).order('day', { ascending: true }),
+        sb.from('intake_settings').select('*').eq('owner', user.id).maybeSingle(),
+      ]);
+      const err = e.error || s.error || w.error || st.error;
+      if (err) throw err;
+      setMissing(false); setError(null);
+      setEntries(e.data || []);
+      setSaved(s.data || []);
+      setWeights((w.data || []).map(r => ({ day: String(r.day).slice(0, 10), kg: Number(r.kg) })));
+      if (st.data && st.data.settings) setSettingsState({ ...INTAKE_DEFAULTS, ...st.data.settings });
+    } catch (e) { fail('Could not load your intake', e); setEntries([]); }
+  }, [user.id]);
+  React.useEffect(() => { load(); }, [load]);
+
+  const addItems = async (day, slot, items, meta) => {
+    const m = meta || {};
+    const rows = items.map(it => ({
+      owner: user.id, day, slot, name: it.name || 'Something', qty: it.qty || 1,
+      base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
+      place_id: m.place_id || null, visit_id: m.visit_id || null,
+    }));
+    const { data, error } = await sb.from('intake_entries').insert(rows).select();
+    if (error) { fail('Could not add to your day', error); throw error; }
+    setEntries(prev => (prev || []).concat(data || []));
+    return (data || []).map(r => r.id);
+  };
+  const removeEntries = async (ids) => {
+    if (!ids || !ids.length) return;
+    setEntries(prev => (prev || []).filter(r => !ids.includes(r.id)));
+    const { error } = await sb.from('intake_entries').delete().in('id', ids);
+    if (error) { fail('Could not remove that', error); load(); }
+  };
+  const setQty = async (id, qty) => {
+    const row = (entries || []).find(r => r.id === id);
+    if (!row) return;
+    const patch = { qty, n: scaleN(row.base || {}, qty) };
+    setEntries(prev => prev.map(r => r.id === id ? { ...r, ...patch } : r));
+    const { error } = await sb.from('intake_entries').update(patch).eq('id', id);
+    if (error) fail('Could not change the amount', error);
+  };
+  const saveMeal = async (name, slot, items) => {
+    const row = { owner: user.id, name: name || 'My meal', slot: slot || null, items: items.map(it => ({ name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null })) };
+    const { data, error } = await sb.from('saved_meals').insert(row).select().single();
+    if (error) { fail('Could not save the meal', error); throw error; }
+    setSaved(prev => [data].concat(prev));
+    return data;
+  };
+  const deleteSaved = async (id) => {
+    setSaved(prev => prev.filter(m => m.id !== id));
+    const { error } = await sb.from('saved_meals').delete().eq('id', id);
+    if (error) { fail('Could not delete the saved meal', error); load(); }
+  };
+  const renameSaved = async (id, name) => {
+    setSaved(prev => prev.map(m => m.id === id ? { ...m, name } : m));
+    const { error } = await sb.from('saved_meals').update({ name }).eq('id', id);
+    if (error) fail('Could not rename the saved meal', error);
+  };
+  const logWeight = async (day, kg) => {
+    setWeights(prev => prev.filter(w => w.day !== day).concat([{ day, kg }]).sort((a, b) => a.day.localeCompare(b.day)));
+    const { error } = await sb.from('weights').upsert({ owner: user.id, day, kg }, { onConflict: 'owner,day' });
+    if (error) fail('Could not save your weight', error);
+  };
+  const saveSettings = async (next) => {
+    const merged = { ...settings, ...next };
+    setSettingsState(merged);
+    const { error } = await sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
+    if (error) fail('Could not save your trackers', error);
+  };
+  return { entries, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
+}
+
+// per-day totals + status against the calorie target
+function intakeDayTotals(entries) {
+  const by = {};
+  (entries || []).forEach(r => { const d = String(r.day).slice(0, 10); (by[d] = by[d] || []).push(r); });
+  const out = {};
+  Object.keys(by).forEach(d => { out[d] = sumN(by[d]); });
+  return out;
+}
+function dayStatus(kcal, target) {
+  if (kcal == null) return null;
+  if (kcal > target * 1.05) return 'over';
+  if (kcal < target * 0.8) return 'light';
+  return 'on';
+}
+function weightTrend(weights) {
+  // exponentially smoothed trend, like MacroFactor/Happy Scale
+  let s = null;
+  return (weights || []).map(w => { s = s == null ? w.kg : s * 0.75 + w.kg * 0.25; return { day: w.day, kg: w.kg, trend: s }; });
+}
+function weightChange(weights, days) {
+  const t = weightTrend(weights);
+  if (t.length < 2) return null;
+  const last = t[t.length - 1];
+  const cutoff = addDays(last.day, -days);
+  const first = t.find(x => x.day >= cutoff) || t[0];
+  if (first === last) return null;
+  return last.trend - first.trend;
+}
+
+// ── small warm atoms ──────────────────────────────────────────────────────
+function WRing({ size, r, stroke, frac, color, track, fill, children, label }) {
+  const C = 2 * Math.PI * r;
+  const f = Math.max(0, Math.min(1, frac || 0));
+  return (
+    <span style={{ position: 'relative', width: size, height: size, flexShrink: 0, display: 'inline-block' }} role={label ? 'img' : undefined} aria-label={label}>
+      <svg width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill={fill || WM.cream} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+        {f > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={(C * f).toFixed(1) + ' ' + C.toFixed(1)} transform={'rotate(-90 ' + size / 2 + ' ' + size / 2 + ')'} />}
+      </svg>
+      <span style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>{children}</span>
+    </span>
+  );
+}
+function WBar({ frac, color, track, h = 6 }) {
+  return (
+    <span style={{ display: 'block', height: h, borderRadius: h, background: track || '#F1E2D1', overflow: 'hidden' }}>
+      <span style={{ display: 'block', width: Math.max(0, Math.min(100, (frac || 0) * 100)) + '%', height: '100%', borderRadius: h, background: color }} />
+    </span>
+  );
+}
+const wBtn = { border: 'none', cursor: 'pointer', fontFamily: WM_SANS, padding: 0, background: 'none', color: 'inherit' };
+function WPill({ onClick, children, kind = 'clay', disabled, style, label }) {
+  const k = { clay: { background: WM.clay, color: WM.cream }, olive: { background: WM.olive, color: WM.cream }, soft: { background: WM.peach2, color: WM.ink }, ghost: { background: 'transparent', color: WM.ink, boxShadow: 'inset 0 0 0 1.5px ' + WM.line } }[kind];
+  return (
+    <button onClick={disabled ? undefined : onClick} disabled={disabled} aria-label={label} style={{ ...wBtn, minHeight: 50, borderRadius: 25, padding: '0 20px', fontSize: 15.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: disabled ? 0.5 : 1, ...k, ...(style || {}) }}>{children}</button>
+  );
+}
+function WRound({ onClick, label, children, bg = WM.peach2, size = 44, pressed }) {
+  return <button onClick={onClick} aria-label={label} aria-pressed={pressed} style={{ ...wBtn, width: size, height: size, borderRadius: size / 2, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{children}</button>;
+}
+function WTop({ onBack, title, right, backLabel = 'Back' }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px 6px' }}>
+      <WRound onClick={onBack} label={backLabel}><Ic d={IP.back} c={WM.ink2} /></WRound>
+      <div style={{ flex: 1, minWidth: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 22, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
+      {right}
+    </div>
+  );
+}
+function WInput({ value, onChange, placeholder, label, type = 'text', style, inputMode, autoFocus, onEnter }) {
+  return (
+    <input type={type} value={value == null ? '' : value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={label || placeholder} inputMode={inputMode} autoFocus={autoFocus}
+      onKeyDown={onEnter ? (e => { if (e.key === 'Enter') onEnter(); }) : undefined}
+      style={{ width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '0 14px', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.card, fontFamily: WM_SANS, fontSize: 15, color: WM.ink, outline: 'none', ...(style || {}) }} />
+  );
+}
+function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
+  const t = String(name || '').trim();
+  const ini = t.length <= 2 ? t : (t[0] || '?').toUpperCase();
+  const col = WM_AV[i % WM_AV.length];
+  const st = { width: size, height: size, borderRadius: size / 2, background: on ? col : 'transparent', color: on ? WM.cream : col, boxShadow: 'inset 0 0 0 2px ' + col + (ring ? ', 0 0 0 2px ' + WM.cream + ', 0 0 0 4px ' + WM.ink : ''), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: WM_SANS, fontWeight: 600, fontSize: size * 0.36, flexShrink: 0 };
+  if (onClick) return <button onClick={onClick} aria-label={label || name} aria-pressed={on} style={{ ...wBtn, ...st }}>{ini}</button>;
+  return <span style={st} aria-hidden="true">{ini}</span>;
+}
+function intakeKicker(text, color) { return <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: color || '#B04A22' }}>{text}</span>; }
+function WSheet({ onClose, title, children }) {
+  return (
+    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 30, background: 'rgba(42,33,27,0.35)', display: 'flex', alignItems: 'flex-end' }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-label={title} style={{ width: '100%', maxHeight: '88%', overflowY: 'auto', background: WM.bg, borderRadius: '26px 26px 0 0', padding: '10px 18px calc(20px + env(safe-area-inset-bottom))', boxSizing: 'border-box' }}>
+        <div style={{ width: 40, height: 4, borderRadius: 2, background: WM.track, margin: '0 auto 12px' }} />
+        {title && <div style={{ fontFamily: WM_SERIF, fontWeight: 600, fontSize: 24, color: WM.ink, marginBottom: 10 }}>{title}</div>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── calendar: week / month / year, collapsed behind the date button ──────
+function IntakeCalendar({ totals, target, viewDay, today, onPick, weights }) {
+  const [zoom, setZoom] = React.useState('month');
+  const [anchor, setAnchor] = React.useState(viewDay);
+  React.useEffect(() => { setAnchor(viewDay); }, [viewDay]);
+  const a = dateOf(anchor);
+  const kcalOf = (iso) => (totals[iso] && totals[iso].kcal != null ? totals[iso].kcal : null);
+  const statusOf = (iso) => (iso > today ? 'future' : iso === today ? 'today' : dayStatus(kcalOf(iso), target));
+  const DOT = { on: [WM.olive, WM.olive], over: [WM.clay, WM.clay], light: ['transparent', '#C9A27E'], today: [WM.clay, WM.clay] };
+  const period = [];
+  const collect = (iso) => { const k = kcalOf(iso); if (k != null && iso < today) period.push({ iso, k, st: dayStatus(k, target) }); };
+
+  let body = null, title = '';
+  if (zoom === 'week') {
+    const mon = new Date(a); mon.setDate(a.getDate() - ((a.getDay() + 6) % 7));
+    const days = [];
+    for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(mon.getDate() + i); days.push(isoOf(d)); }
+    days.forEach(collect);
+    const sun = dateOf(days[6]);
+    title = mon.getDate() + ' ' + MONTHS[mon.getMonth()].slice(0, 3) + ' – ' + sun.getDate() + ' ' + MONTHS[sun.getMonth()].slice(0, 3);
+    const max = Math.max(target * 1.25, ...days.map(d => kcalOf(d) || 0));
+    body = (
+      <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, alignItems: 'end' }}>
+        <span style={{ position: 'absolute', left: 0, right: 0, bottom: 52 + Math.round(target / max * 78), borderTop: '1.5px dashed rgba(110,128,64,0.55)' }} />
+        {days.map((iso, i) => {
+          const st = statusOf(iso), k = kcalOf(iso), sel = iso === viewDay, fut = st === 'future';
+          const h = k ? Math.max(6, Math.round(Math.min(k, max) / max * 78)) : 6;
+          const bar = !k || st === 'light' ? 'transparent' : st === 'today' ? '#E3A07C' : DOT[st][0];
+          return (
+            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (k ? ', ' + fmtInt(k) + ' kcal' : '')} style={{ ...wBtn, height: 132, padding: '6px 0', borderRadius: 14, background: sel ? WM.peach : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 5, color: fut ? WM.faint : WM.ink, cursor: fut ? 'default' : 'pointer' }}>
+              <span style={{ width: 16, height: h, borderRadius: 8, background: bar, boxShadow: 'inset 0 0 0 1.5px ' + (fut ? '#E2CDB8' : !k ? '#E2CDB8' : st === 'light' ? '#C9A27E' : 'transparent') }} />
+              <span style={{ fontSize: 11 }}>{DOWS[i][0]}</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>{dateOf(iso).getDate()}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  } else if (zoom === 'month') {
+    const y = a.getFullYear(), m = a.getMonth();
+    title = MONTHS[m] + ' ' + y;
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7, dim = new Date(y, m + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(null);
+    for (let d = 1; d <= dim; d++) cells.push(isoOf(new Date(y, m, d)));
+    cells.forEach(c => c && collect(c));
+    body = (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 2, textAlign: 'center' }}>
+        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w, i) => <span key={i} style={{ fontSize: 11, color: WM.ink3, paddingBottom: 4 }}>{w}</span>)}
+        {cells.map((iso, i) => {
+          if (!iso) return <span key={'b' + i} />;
+          const st = statusOf(iso), sel = iso === viewDay, fut = st === 'future', td = st === 'today';
+          const dot = st && DOT[st] ? DOT[st] : ['transparent', 'transparent'];
+          return (
+            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (kcalOf(iso) ? ', ' + fmtInt(kcalOf(iso)) + ' kcal' : '')} style={{ ...wBtn, height: 44, borderRadius: 22, background: sel ? WM.clay : (td ? WM.peach : 'transparent'), color: sel ? WM.cream : (fut ? WM.faint : WM.ink), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, cursor: fut ? 'default' : 'pointer' }}>
+              <span style={{ fontSize: 13, fontWeight: td || sel ? 700 : 400 }}>{dateOf(iso).getDate()}</span>
+              <span style={{ width: 6, height: 6, borderRadius: 3, background: sel ? WM.cream : dot[0], boxShadow: 'inset 0 0 0 1.5px ' + (sel ? WM.cream : dot[1]) }} />
+            </button>
+          );
+        })}
+      </div>
+    );
+  } else {
+    const y = a.getFullYear();
+    title = String(y);
+    body = (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+        {MONTHS.map((name, mi) => {
+          const dim = new Date(y, mi + 1, 0).getDate();
+          let tot = 0, cnt = 0, on = 0;
+          for (let d = 1; d <= dim; d++) { const iso = isoOf(new Date(y, mi, d)); const k = kcalOf(iso); if (k != null && iso < today) { tot += k; cnt++; if (dayStatus(k, target) === 'on') on++; collect(iso); } }
+          const share = cnt ? on / cnt : 0;
+          return (
+            <button key={mi} disabled={!cnt} onClick={() => { setAnchor(isoOf(new Date(y, mi, 1))); setZoom('month'); }} aria-label={name + (cnt ? ', average ' + fmtInt(tot / cnt) + ' kcal' : ', nothing logged')} style={{ ...wBtn, minHeight: 66, padding: '8px 10px', borderRadius: 16, background: !cnt ? '#F7EEE2' : share >= 0.6 ? WM.oliveT : share >= 0.4 ? WM.honeyT : WM.peach3, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, textAlign: 'left', opacity: cnt ? 1 : 0.5, cursor: cnt ? 'pointer' : 'default' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink }}>{name.slice(0, 3)}</span>
+              <span style={{ fontFamily: WM_MONO, fontSize: 12, color: WM.ink2 }}>{cnt ? fmtInt(tot / cnt) : '—'}</span>
+              <span style={{ width: '100%' }}><WBar frac={share} color={WM.olive} track="rgba(255,248,239,0.9)" h={5} /></span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  const step = (dir) => {
+    const d = dateOf(anchor);
+    if (zoom === 'week') d.setDate(d.getDate() + 7 * dir);
+    else if (zoom === 'month') { d.setDate(1); d.setMonth(d.getMonth() + dir); }
+    else d.setFullYear(d.getFullYear() + dir);
+    return isoOf(d);
+  };
+  const nextIso = step(1);
+  const atEnd = zoom === 'week' ? addDays(nextIso, -((dateOf(nextIso).getDay() + 6) % 7)) > today : zoom === 'month' ? nextIso.slice(0, 7) > today.slice(0, 7) : nextIso.slice(0, 4) > today.slice(0, 4);
+  const avg = period.length ? period.reduce((s, p) => s + p.k, 0) / period.length : null;
+  const onN = period.filter(p => p.st === 'on').length;
+  const days = zoom === 'week' ? 7 : zoom === 'month' ? 31 : 365;
+  const wc = weightChange(weights, days);
+  return (
+    <div style={{ margin: '12px 16px 0', padding: 12, background: WM.card, border: '1px solid ' + WM.line, borderRadius: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
+        {[['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={zoom === k} onClick={() => setZoom(k)} style={{ ...wBtn, minHeight: 36, borderRadius: 999, background: zoom === k ? WM.card : 'transparent', color: zoom === k ? WM.clay2 : WM.ink2, fontSize: 13, fontWeight: 600 }}>{l}</button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <button onClick={() => setAnchor(step(-1))} aria-label="Earlier" style={{ ...wBtn, width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.back} size={16} c={WM.ink2} /></button>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600, color: WM.ink }}>{title}</span>
+        <button onClick={() => { if (!atEnd) setAnchor(nextIso); }} disabled={atEnd} aria-label="Later" style={{ ...wBtn, width: 40, height: 40, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: atEnd ? 0.3 : 1 }}><Ic d={IP.chev} size={16} c={WM.ink2} /></button>
+      </div>
+      {body}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <span style={chipSt(WM.peach3, WM.clay2)}><Ic d={IP.flame} size={13} c={WM.clay2} />{avg != null ? fmtInt(avg) + ' avg' : 'No days yet'}</span>
+        <span style={chipSt(WM.oliveT, WM.olive2)}><Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} />{onN + '/' + period.length + ' on target'}</span>
+        {wc != null && <span style={chipSt(WM.honeyT, WM.honey2)}><Ic d={IP.trend} size={13} c={WM.honey2} />{(wc > 0 ? '+' : '−') + Math.abs(wc).toFixed(1) + ' kg'}</span>}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 14, fontSize: 11.5, color: WM.ink2 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 4, background: WM.olive }} />On target</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 4, background: WM.clay }} />Over</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 8, height: 8, borderRadius: 4, boxShadow: 'inset 0 0 0 1.5px #C9A27E' }} />Light</span>
+      </div>
+    </div>
+  );
+}
+function chipSt(bg, fg) { return { minHeight: 28, padding: '0 10px', borderRadius: 14, background: bg, color: fg, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontFamily: WM_SANS }; }
+
+// ── the Intake tab ─────────────────────────────────────────────────────────
+function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedLog, onChrome }) {
+  const today = isoOf(new Date());
+  const [viewDay, setViewDay] = React.useState(today);
+  const [calOpen, setCalOpen] = React.useState(false);
+  const [macros, setMacros] = React.useState(false);
+  const [pin, setPin] = React.useState(null);
+  const [openSlot, setOpenSlot] = React.useState(slotForNow());
+  const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
+  const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
+  const [saveName, setSaveName] = React.useState('');
+  React.useEffect(() => { if (openLogSlot) { setScreen({ kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
+  React.useEffect(() => { onChrome && onChrome(!screen); }, [screen]);
+
+  if (intake.missing) return <IntakeSetupNeeded onRetry={intake.reload} />;
+  if (intake.entries === null) return <div style={{ height: '100%', background: WM.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink3 }}>Setting the table…</div>;
+
+  const st = intake.settings;
+  if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'trackers') return <IntakeTrackers intake={intake} onClose={() => setScreen(null)} />;
+
+  const totals = intakeDayTotals(intake.entries);
+  const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
+  const t = totals[viewDay] || {};
+  const target = st.kcal || 2100;
+  const eaten = t.kcal || 0;
+  const left = target - eaten;
+  const isToday = viewDay === today;
+  const prot = intakeTarget(st, 'protein');
+  const setKeys = intakeSetKeys(st);
+  const setMet = setKeys.filter(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); }).length;
+  const lastW = intake.weights.length ? intake.weights[intake.weights.length - 1] : null;
+  const wc2 = weightChange(intake.weights, 14);
+  const hour = new Date().getHours();
+  const first = String(name || '').trim().split(/\s+/)[0];
+  const greet = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first : '');
+  const line = !isToday ? (eaten ? fmtInt(eaten) + ' kcal that day.' : 'Nothing logged that day.')
+    : eaten === 0 ? 'A fresh page. Log your first bite.'
+    : left > 700 ? 'Plenty of room for a good dinner.' : left > 0 ? 'Nicely paced — a light dinner fits.' : 'Over for today. Tomorrow’s a new page.';
+
+  const pins = [
+    { id: 'protein', name: 'Protein', icon: IP.egg, frac: (t.protein || 0) / prot.goal, sub: fmtInt(t.protein || 0) + '/' + fmtInt(prot.goal) + ' g', color: WM.clay, track: '#F3CDB8', tint: WM.peach3 },
+    { id: 'set', name: intakeSetName(st), icon: (TRACK_SETS.find(s => s.id === st.set) || { icon: 'bone' }).icon === 'bone' ? IP.bone : IP.leaf, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length, color: WM.olive, track: WM.oliveTrack, tint: WM.oliveT },
+    { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + (wc2 != null ? (wc2 <= 0 ? ' ↓' : ' ↑') + Math.abs(wc2).toFixed(1) : '') : 'Log it', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
+  ];
+  const macroRows = ['protein', 'carbs', 'fat', 'sodium'].map(k => { const g = intakeTarget(st, k); const v = t[k] || 0; return { k, v, g, frac: v / g.goal, color: k === 'sodium' ? WM.clay2 : k === 'protein' ? WM.clay : k === 'carbs' ? '#D98A4E' : WM.honey }; });
+  const lowest = setKeys.map(k => { const g = intakeTarget(st, k); return { k, f: g.type === 'max' ? 1 : (t[k] || 0) / g.goal }; }).sort((a, b) => a.f - b.f)[0];
+
+  const saveSlot = async (slot) => {
+    const rows = dayRows.filter(r => r.slot === slot);
+    if (!rows.length) return;
+    await intake.saveMeal(saveName.trim() || (SLOT[slot].label + ' · ' + rows[0].name), slot, rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: r.base || {}, src: r.src })));
+    setSaving(null); setSaveName('');
+  };
+
+  return (
+    <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30, position: 'relative' }}>
+      <header style={{ padding: '18px 20px 4px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+          {intakeKicker('Intake')}
+          <h1 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 28, lineHeight: 1.05 }}>{greet}</h1>
+        </div>
+        <button onClick={() => setScreen({ kind: 'log', slot: isToday ? slotForNow() : 'lunch' })} style={{ ...wBtn, minHeight: 44, padding: '0 16px', borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', gap: 6, fontSize: 14.5, fontWeight: 600, flexShrink: 0 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Log</button>
+      </header>
+
+      <div style={{ padding: '8px 20px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <button onClick={() => setCalOpen(o => !o)} aria-expanded={calOpen} aria-label={'Viewing ' + dayLabel(viewDay) + '. Open calendar'} style={{ ...wBtn, minHeight: 40, padding: '0 6px 0 14px', borderRadius: 20, background: calOpen ? WM.clay : WM.peach2, color: calOpen ? WM.cream : WM.ink, display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
+          {isToday ? 'Today · ' : ''}{dayLabel(viewDay)}
+          <span style={{ width: 30, height: 30, borderRadius: 15, background: calOpen ? 'rgba(255,248,239,0.18)' : WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.cal} size={16} c={calOpen ? WM.cream : WM.clay2} /></span>
+        </button>
+        {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
+      </div>
+      {calOpen && <IntakeCalendar totals={totals} target={target} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} />}
+
+      <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtInt(left) + ' kcal to go' : fmtInt(-left) + ' kcal over') + '. Tap for protein, carbs and fat'} style={{ ...wBtn }}>
+          <WRing size={206} r={88} stroke={12} frac={eaten / target} color={left < 0 ? WM.clay2 : WM.clay} track={WM.track}>
+            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}>{fmtInt(Math.abs(left))}</span>
+            <span style={{ fontSize: 13, color: WM.ink3 }}>{left >= 0 ? 'kcal to go' : 'kcal over'}</span>
+            <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}>{fmtInt(eaten)} of {fmtInt(target)}</span>
+          </WRing>
+        </button>
+        <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink2, textAlign: 'center' }}>{line}</span>
+        {macros ? (
+          <div style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
+            {macroRows.map(m => (
+              <div key={m.k} style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: WM.ink3 }}><Ic d={IP[NUT[m.k].icon]} size={13} c={m.color} sw={1.9} />{NUT[m.k].short}</span>
+                <span style={{ fontFamily: WM_MONO, fontSize: 12.5, whiteSpace: 'nowrap' }}>{m.k === 'sodium' ? (m.v / 1000).toFixed(1) + '/' + (m.g.goal / 1000).toFixed(1) + 'g' : fmtInt(m.v) + '/' + fmtInt(m.g.goal) + 'g'}</span>
+                <WBar frac={m.frac} color={m.color} h={5} />
+              </div>
+            ))}
+          </div>
+        ) : <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3 }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />Tap the ring for protein, carbs &amp; fat</span>}
+      </section>
+
+      <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+          {pins.map(p => {
+            const on = pin === p.id;
+            return (
+              <button key={p.id} onClick={() => setPin(on ? null : p.id)} aria-expanded={on} style={{ ...wBtn, minHeight: 116, padding: '12px 6px 10px', borderRadius: 22, boxShadow: 'inset 0 0 0 2px ' + (on ? p.color : 'transparent'), background: p.tint, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: WM.ink }}>
+                <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track}><Ic d={p.icon} size={24} c={p.color} /></WRing>
+                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{p.name}</span>
+                <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: WM.ink2 }}>{p.sub}</span>
+              </button>
+            );
+          })}
+        </div>
+        {pin === 'protein' && (
+          <div style={{ padding: '16px 18px', background: WM.peach3, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <IntakePanelHead icon={IP.egg} ink={WM.clay2} text={(t.protein || 0) >= prot.goal ? 'Protein goal met' : fmtInt(prot.goal - (t.protein || 0)) + ' g of protein to go'} />
+            <span style={{ fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>{IntakeProteinTip(dayRows)}</span>
+          </div>
+        )}
+        {pin === 'set' && (
+          <div style={{ padding: '16px 18px', background: WM.oliveT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <IntakePanelHead icon={IP.bone} ink={WM.olive2} text={intakeSetName(st)} />
+              <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.olive2, fontWeight: 600 }}>Edit set</button>
+            </div>
+            {setKeys.map(k => {
+              const g = intakeTarget(st, k), v = t[k];
+              const met = v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal);
+              return (
+                <div key={k} style={{ display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr) 88px', gap: 10, alignItems: 'center' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden' }}><Ic d={met ? IP.check : 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12'} size={13} c={met ? WM.olive : '#D9895A'} sw={2.2} />{NUT[k].label}</span>
+                  <WBar frac={v == null ? 0 : v / g.goal} color={met ? WM.olive : '#D9895A'} track={WM.cream} h={7} />
+                  <span style={{ fontFamily: WM_MONO, fontSize: 11, textAlign: 'right', color: met ? WM.olive2 : WM.ink2 }}>{(v == null ? '—' : fmtAmt(v, k)) + '/' + fmtAmt(g.goal, k) + NUT[k].u}</span>
+                </div>
+              );
+            })}
+            {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(79,94,37,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
+          </div>
+        )}
+        {pin === 'weight' && (
+          <div style={{ padding: '16px 18px', background: WM.honeyT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <IntakePanelHead icon={IP.scale} ink={WM.honey2} text={lastW ? lastW.kg.toFixed(1) + ' kg' : 'No weigh-ins yet'} />
+              <button onClick={() => setScreen({ kind: 'weight' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.honey2, fontWeight: 600 }}>{lastW ? 'Open' : 'Log weight'}</button>
+            </div>
+            {intake.weights.length > 1 && <WeightSpark weights={intake.weights.slice(-14)} />}
+            <span style={{ fontSize: 13, color: WM.ink2 }}>{wc2 == null ? 'Weigh in a few mornings and a trend appears here.' : (wc2 <= 0 ? 'Down ' : 'Up ') + Math.abs(wc2).toFixed(1) + ' kg over 2 weeks (trend).'}</span>
+          </div>
+        )}
+        {!pin && <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: WM.ink3 }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />Tap a circle for the detail</span>}
+      </section>
+
+      <section style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '0 4px 2px' }}>
+          <h2 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 24 }}>{isToday ? 'Today’s meals' : 'Meals that day'}</h2>
+          <button onClick={() => setScreen({ kind: 'log', slot: slotForNow(), tab: 'saved' })} style={{ ...wBtn, minHeight: 36, display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: WM.clay2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.clay2} />Saved meals</button>
+        </div>
+        {SLOTS.map(s => {
+          const rows = dayRows.filter(r => r.slot === s.k);
+          const kc = sumN(rows).kcal || 0;
+          const open = openSlot === s.k && rows.length > 0;
+          const fromPlace = rows.find(r => r.place_id);
+          const placeName = fromPlace ? ((places || []).find(p => p.id === fromPlace.place_id) || {}).name : null;
+          const sub = rows.length ? (placeName ? placeName : rows.slice(0, 2).map(r => r.name).join(' · ') + (rows.length > 2 ? ' +' + (rows.length - 2) : '')) : s.empty;
+          return (
+            <div key={s.k} style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + WM.line, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                <button onClick={() => rows.length ? setOpenSlot(open ? null : s.k) : setScreen({ kind: 'log', slot: s.k })} aria-expanded={rows.length ? open : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 64, padding: '10px 4px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                  <span style={{ width: 40, height: 40, borderRadius: 20, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s.icon]} size={20} c={s.ink} sw={1.6} /></span>
+                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 15, fontWeight: 600, color: WM.ink }}>{s.label}</span>
+                    <span style={{ fontSize: 12, color: rows.length ? (placeName ? WM.clay2 : WM.ink3) : WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</span>
+                  </span>
+                  {rows.length > 0 && <span style={{ fontFamily: WM_MONO, fontSize: 13, color: WM.ink }}>{fmtInt(kc)}</span>}
+                </button>
+                <button onClick={() => setScreen({ kind: 'log', slot: s.k })} aria-label={'Add to ' + s.label} style={{ ...wBtn, width: 48, height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={16} c={WM.clay2} sw={2} /></button>
+              </div>
+              {open && (
+                <div style={{ padding: '0 14px 12px 66px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {rows.map(r => (
+                    <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: WM.ink2, minHeight: 32 }}>
+                      <span style={{ flex: 1, minWidth: 0 }}>{(Number(r.qty) !== 1 ? fracLabel(Number(r.qty)) + ' × ' : '') + r.name}{r.src ? <span style={{ color: WM.faint }}>{' · ' + r.src}</span> : null}</span>
+                      <span style={{ fontFamily: WM_MONO, fontSize: 12 }}>{r.n && r.n.kcal != null ? fmtInt(r.n.kcal) : '—'}</span>
+                      <button onClick={() => intake.removeEntries([r.id])} aria-label={'Remove ' + r.name} style={{ ...wBtn, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+                    </div>
+                  ))}
+                  {fromPlace && <button onClick={() => onOpenPlace && onOpenPlace(fromPlace.place_id)} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 32 }}>From your {placeName || 'visit'} →</button>}
+                  {saving === s.k ? (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6 }}>
+                      <WInput value={saveName} onChange={setSaveName} placeholder={'Name it, e.g. “Usual ' + s.label.toLowerCase() + '”'} autoFocus onEnter={() => saveSlot(s.k)} />
+                      <WRound onClick={() => saveSlot(s.k)} label="Save this meal" bg={WM.clay}><Ic d={IP.check} size={16} c={WM.cream} sw={2.2} /></WRound>
+                    </div>
+                  ) : (
+                    <button onClick={() => { setSaving(s.k); setSaveName(''); }} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.ink2} />Save this meal</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 4px 0', fontSize: 12, color: WM.ink3 }}>
+          <Ic d={IP.lock} size={13} c={WM.ink3} sw={1.5} />Just for you. Meals from a shared list show on that list.
+        </div>
+        <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 40, padding: '0 4px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2 }}><Ic d={IP.target} size={15} c={WM.ink2} />Calorie target &amp; what you track</button>
+      </section>
+      {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
+    </div>
+  );
+}
+function IntakePanelHead({ icon, ink, text }) {
+  return (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, color: WM.ink }}>
+      <span style={{ width: 32, height: 32, borderRadius: 16, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={icon} size={18} c={ink} /></span>{text}
+    </span>
+  );
+}
+function IntakeProteinTip(rows) {
+  const best = (rows || []).filter(r => r.n && r.n.protein).sort((a, b) => b.n.protein - a.n.protein)[0];
+  if (!best) return 'Eggs, tofu, fish soup or chicken rice are easy protein wins.';
+  return best.name + ' gave you ' + fmtInt(best.n.protein) + ' g. Eggs, tofu or a fish soup later would close the gap.';
+}
+function WeightSpark({ weights }) {
+  const t = weightTrend(weights);
+  if (t.length < 2) return null;
+  const ys = t.map(x => x.kg).concat(t.map(x => x.trend));
+  const hi = Math.max(...ys) + 0.2, lo = Math.min(...ys) - 0.2;
+  const X = (i) => (i / (t.length - 1) * 300).toFixed(1), Y = (v) => (6 + (hi - v) / (hi - lo) * 42).toFixed(1);
+  return (
+    <svg width="100%" height="54" viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="Weight over the last two weeks">
+      <polyline points={t.map((x, i) => X(i) + ',' + Y(x.kg)).join(' ')} fill="none" stroke="#E2C89A" strokeWidth="1.4" vectorEffect="non-scaling-stroke" />
+      <polyline points={t.map((x, i) => X(i) + ',' + Y(x.trend)).join(' ')} fill="none" stroke="#B07418" strokeWidth="2.5" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+function IntakeSetupNeeded({ onRetry }) {
+  return (
+    <div style={{ height: '100%', background: WM.bg, padding: '40px 24px', boxSizing: 'border-box', fontFamily: WM_SANS, color: WM.ink }}>
+      {intakeKicker('Intake')}
+      <h1 style={{ fontFamily: WM_SERIF, fontWeight: 600, fontSize: 30, margin: '8px 0 10px' }}>One step before you start</h1>
+      <p style={{ fontSize: 14.5, lineHeight: 1.55, color: WM.ink2 }}>The intake tracker needs a few new tables in your database. Open the Supabase SQL editor, paste in <strong>supabase/intake.sql</strong> from the repository, and run it once.</p>
+      <WPill onClick={onRetry} style={{ marginTop: 14 }}>I’ve run it — try again</WPill>
+    </div>
+  );
+}
+
+// ── meal input page: saved meals · recent · search · quick add ────────────
+function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
+  const [slot, setSlot] = React.useState(slot0 || slotForNow());
+  const [tab, setTab] = React.useState(initialTab || (intake.saved.length ? 'saved' : 'recent'));
+  const [basket, setBasket] = React.useState(prefill || []);
+  const [fromSaved, setFromSaved] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [naming, setNaming] = React.useState(false);
+  const [mealName, setMealName] = React.useState('');
+  const [msg, setMsg] = React.useState(null);
+  const total = sumN(basket.map(b => ({ n: scaleN(b.base, b.qty) })));
+  const addItem = (it) => setBasket(b => b.concat([{ ...it, key: Math.random().toString(36).slice(2), qty: it.qty || 1 }]));
+  const useSaved = (m) => {
+    setBasket((m.items || []).map(it => ({ ...it, key: Math.random().toString(36).slice(2), qty: Number(it.qty) || 1 })));
+    setFromSaved(m.id);
+    setMsg('“' + m.name + '” is in — check it, then add it to ' + SLOT[slot].label.toLowerCase() + '.');
+  };
+  const commit = async () => {
+    if (!basket.length) return;
+    setBusy(true);
+    try { await intake.addItems(day, slot, basket.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src }))); onClose(); }
+    catch (e) { setBusy(false); }
+  };
+  const saveAsMeal = async () => {
+    if (!basket.length) return;
+    await intake.saveMeal(mealName.trim() || SLOT[slot].label + ' · ' + basket[0].name, slot, basket);
+    setNaming(false); setMealName('');
+    setMsg('Saved. Find it under Saved meals next time.');
+  };
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title="Log food" backLabel="Close" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{day === isoOf(new Date()) ? 'Today' : dayLabel(day)}</span>} />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 16px' }}>
+        <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+          {SLOTS.map(s => (
+            <button key={s.k} role="radio" aria-checked={slot === s.k} onClick={() => setSlot(s.k)} style={{ ...wBtn, minHeight: 62, borderRadius: 18, background: slot === s.k ? s.tint : WM.card, boxShadow: 'inset 0 0 0 2px ' + (slot === s.k ? s.ink : WM.line), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, color: WM.ink }}>
+              <Ic d={IP[s.icon]} size={19} c={s.ink} sw={1.6} /><span style={{ fontSize: 12.5, fontWeight: 600 }}>{s.label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, padding: 4, marginTop: 14, background: WM.peach2, borderRadius: 999 }}>
+          {[['saved', 'Saved', IP.bookmark], ['recent', 'Recent', IP.clock], ['search', 'Search', IP.search], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 38, borderRadius: 999, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}><Ic d={ic} size={14} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: 12 }}>
+          {tab === 'saved' && <SavedMealsList intake={intake} onUse={useSaved} activeId={fromSaved} />}
+          {tab === 'recent' && <RecentFoods intake={intake} onAdd={addItem} />}
+          {tab === 'search' && <FoodSearch onAdd={addItem} intake={intake} />}
+          {tab === 'quick' && <QuickAdd onAdd={addItem} />}
+        </div>
+      </div>
+
+      <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '48%', overflowY: 'auto' }}>
+        {msg && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{msg}</div>}
+        {basket.length === 0 ? (
+          <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a recent food, or search — it lands here.</span>
+        ) : basket.map((b, i) => (
+          <div key={b.key || i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: Math.max(0.25, Math.round((x.qty - 0.5) * 4) / 4 || 0.25) } : x))} aria-label={'Less ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>−</button>
+              <span style={{ fontFamily: WM_MONO, fontSize: 12.5, minWidth: 30, textAlign: 'center' }}>{fracLabel(b.qty)}</span>
+              <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: x.qty < 1 ? 1 : x.qty + 0.5 } : x))} aria-label={'More ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>+</button>
+            </span>
+            <span style={{ fontFamily: WM_MONO, fontSize: 12, width: 44, textAlign: 'right' }}>{b.base && b.base.kcal != null ? fmtInt(b.base.kcal * b.qty) : '—'}</span>
+            <button onClick={() => setBasket(bs => bs.filter((_, j) => j !== i))} aria-label={'Remove ' + b.name} style={{ ...wBtn, width: 28, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+          </div>
+        ))}
+        {basket.length > 0 && (naming ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <WInput value={mealName} onChange={setMealName} placeholder="Name this meal" autoFocus onEnter={saveAsMeal} />
+            <WRound onClick={saveAsMeal} label="Save meal" bg={WM.olive}><Ic d={IP.check} size={16} c={WM.cream} sw={2.2} /></WRound>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <WPill kind="ghost" onClick={() => setNaming(true)} style={{ flex: '0 0 auto', fontSize: 14 }} label="Save these as a meal"><Ic d={IP.bookmark} size={16} c={WM.ink2} />Save</WPill>
+            <WPill onClick={commit} disabled={busy} style={{ flex: 1 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to {SLOT[slot].label.toLowerCase()} · {fmtInt(total.kcal || 0)} kcal</WPill>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function SavedMealsList({ intake, onUse, activeId }) {
+  const [edit, setEdit] = React.useState(null);
+  const [draft, setDraft] = React.useState('');
+  const [confirm, setConfirm] = React.useState(null);
+  if (!intake.saved.length) return (
+    <div style={{ padding: '18px 14px', borderRadius: 18, background: WM.card, border: '1px dashed ' + WM.track, fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>
+      No saved meals yet. Build a meal below and tap <strong>Save</strong>, or open a meal on the Intake page and tap <strong>Save this meal</strong>. Then it’s one tap next time.
+    </div>
+  );
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {intake.saved.map(m => {
+        const kc = (m.items || []).reduce((s, it) => s + ((it.base && it.base.kcal) || 0) * (Number(it.qty) || 1), 0);
+        const s = SLOT[m.slot] || SLOT.lunch;
+        return (
+          <div key={m.id} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 ' + (activeId === m.id ? '2px ' + WM.clay : '1px ' + WM.line), padding: '10px 10px 10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ width: 38, height: 38, borderRadius: 19, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bookmark} size={17} c={s.ink} /></span>
+            {edit === m.id ? (
+              <div style={{ flex: 1, display: 'flex', gap: 6 }}>
+                <WInput value={draft} onChange={setDraft} label="Meal name" autoFocus onEnter={() => { intake.renameSaved(m.id, draft.trim() || m.name); setEdit(null); }} />
+                <WRound onClick={() => { intake.renameSaved(m.id, draft.trim() || m.name); setEdit(null); }} label="Save name" bg={WM.clay}><Ic d={IP.check} size={15} c={WM.cream} sw={2.2} /></WRound>
+              </div>
+            ) : (
+              <button onClick={() => onUse(m)} style={{ ...wBtn, flex: 1, minWidth: 0, textAlign: 'left', minHeight: 44, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ fontSize: 14.5, fontWeight: 600, color: WM.ink }}>{m.name}</span>
+                <span style={{ fontSize: 12, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(m.items || []).length + ' item' + ((m.items || []).length === 1 ? '' : 's') + ' · ' + fmtInt(kc) + ' kcal · usually ' + s.label.toLowerCase()}</span>
+              </button>
+            )}
+            {edit !== m.id && <>
+              <button onClick={() => { setEdit(m.id); setDraft(m.name); }} aria-label={'Rename ' + m.name} style={{ ...wBtn, width: 34, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={14} c={WM.ink3} sw={1.6} /></button>
+              <button onClick={() => { if (confirm === m.id) { intake.deleteSaved(m.id); setConfirm(null); } else setConfirm(m.id); }} aria-label={confirm === m.id ? 'Tap again to delete ' + m.name : 'Delete ' + m.name} style={{ ...wBtn, minWidth: 34, height: 40, padding: '0 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, color: WM.clay2, fontWeight: 600 }}>{confirm === m.id ? 'Delete?' : <Ic d={IP.trash} size={15} c={WM.ink3} sw={1.6} />}</button>
+            </>}
+          </div>
+        );
+      })}
+      <span style={{ fontSize: 12, color: WM.ink3, padding: '2px 4px' }}>Pick the meal you had above, then tap a saved meal — everything in it lands below, ready to adjust.</span>
+    </div>
+  );
+}
+function intakeMyFoods(intake) {
+  // distinct foods you've logged or saved, newest first
+  const seen = {}, out = [];
+  (intake.entries || []).slice().reverse().forEach(r => { const k = String(r.name).toLowerCase(); if (!seen[k] && r.base && Object.keys(r.base).length) { seen[k] = 1; out.push({ name: r.name, base: r.base, src: r.src || 'Yours' }); } });
+  (intake.saved || []).forEach(m => (m.items || []).forEach(it => { const k = String(it.name).toLowerCase(); if (!seen[k] && it.base) { seen[k] = 1; out.push({ name: it.name, base: it.base, src: it.src || 'Yours' }); } }));
+  return out;
+}
+function RecentFoods({ intake, onAdd }) {
+  const foods = intakeMyFoods(intake).slice(0, 30);
+  if (!foods.length) return <div style={{ fontSize: 13.5, color: WM.ink2, padding: '12px 4px' }}>Nothing logged yet. Try Search or Quick add.</div>;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {foods.map((f, i) => <FoodRow key={i} f={f} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+    </div>
+  );
+}
+function FoodRow({ f, onAdd, sub }) {
+  return (
+    <button onClick={onAdd} style={{ ...wBtn, minHeight: 52, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+        <span style={{ fontSize: 11.5, color: WM.ink3 }}>{sub || ((f.src || 'Yours') + (f.base && f.base.protein != null ? ' · ' + fmtInt(f.base.protein) + ' g protein' : ''))}</span>
+      </span>
+      <span style={{ fontFamily: WM_MONO, fontSize: 12.5, color: WM.ink }}>{f.base && f.base.kcal != null ? fmtInt(f.base.kcal) : '—'}</span>
+      <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={14} c={WM.clay2} sw={2.2} /></span>
+    </button>
+  );
+}
+function FoodSearch({ onAdd, intake, initial }) {
+  const [q, setQ] = React.useState(initial || '');
+  const [res, setRes] = React.useState(null);
+  const [err, setErr] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [pick, setPick] = React.useState(null);
+  const [grams, setGrams] = React.useState('100');
+  const mine = q.trim().length > 1 ? intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 5) : [];
+  const run = async () => {
+    if (!q.trim()) return;
+    setBusy(true); setErr(null); setPick(null);
+    try { setRes(await usdaSearch(q.trim())); } catch (e) { setErr(e.message || 'Lookup failed'); setRes([]); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <WInput value={q} onChange={setQ} placeholder="e.g. chicken rice, egg, teh" onEnter={run} label="Search foods" />
+        <WRound onClick={run} label="Search" bg={WM.clay}><Ic d={IP.search} size={17} c={WM.cream} sw={2} /></WRound>
+      </div>
+      {mine.map((f, i) => <FoodRow key={'m' + i} f={f} sub={'Yours · per serving'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+      {busy && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>Looking it up…</span>}
+      {err && <span style={{ fontSize: 13, color: WM.rose, padding: 6 }}>{err}</span>}
+      {res && !busy && res.length === 0 && !err && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>No match. Try simpler words, or use Quick add.</span>}
+      {(res || []).map(f => (
+        <div key={f.id}>
+          <FoodRow f={{ name: f.name, base: f.per100, src: 'USDA' }} sub={'USDA · per 100 g · ' + Object.keys(f.per100).length + ' nutrients'} onAdd={() => { setPick(pick && pick.id === f.id ? null : f); setGrams('100'); }} />
+          {pick && pick.id === f.id && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px 4px' }}>
+              <span style={{ fontSize: 13, color: WM.ink2 }}>How much?</span>
+              <WInput value={grams} onChange={setGrams} inputMode="decimal" label="Grams" style={{ width: 84, flex: '0 0 auto' }} />
+              <span style={{ fontSize: 13, color: WM.ink2 }}>g</span>
+              <WPill onClick={() => { const g = parseFloat(grams) || 100; onAdd({ name: f.name + ' (' + g + ' g)', base: scaleN(f.per100, g / 100), src: 'USDA' }); setPick(null); }} style={{ minHeight: 42, fontSize: 14, marginLeft: 'auto' }}>Add</WPill>
+            </div>
+          )}
+        </div>
+      ))}
+      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '4px 2px', lineHeight: 1.5 }}>Search covers your own foods first, then USDA FoodData Central (good for basics; few hawker dishes). For a hawker dish, Quick add with the stall’s or HPB’s numbers is best.</span>
+    </div>
+  );
+}
+function QuickAdd({ onAdd, initialName }) {
+  const [name, setName] = React.useState(initialName || '');
+  const [vals, setVals] = React.useState({});
+  const [more, setMore] = React.useState(false);
+  const keys = more ? NUTS.map(n => n.k) : ['kcal', 'protein', 'carbs', 'fat', 'sodium'];
+  const ok = name.trim() && vals.kcal;
+  const add = () => {
+    if (!ok) return;
+    const base = {};
+    Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (!isNaN(v)) base[k] = v; });
+    onAdd({ name: name.trim(), base, src: 'Yours' });
+    setName(''); setVals({});
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <WInput value={name} onChange={setName} placeholder="What was it? e.g. Chicken rice, less rice" label="Food name" />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+        {keys.map(k => (
+          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + (k === 'kcal' ? WM.track : WM.line), padding: '0 10px', minHeight: 44 }}>
+            <Ic d={IP[NUT[k].icon]} size={14} c={WM.ink3} />
+            <span style={{ fontSize: 12, color: WM.ink3, flex: '0 0 auto' }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].label}</span>
+            <input value={vals[k] || ''} onChange={e => setVals(v => ({ ...v, [k]: e.target.value }))} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', textAlign: 'right', fontFamily: WM_MONO, fontSize: 13.5, outline: 'none', color: WM.ink }} />
+            <span style={{ fontSize: 11, color: WM.faint }}>{NUT[k].u}</span>
+          </label>
+        ))}
+      </div>
+      <button onClick={() => setMore(m => !m)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{more ? 'Fewer nutrients' : 'More nutrients (vitamins, minerals)'}</button>
+      <WPill onClick={add} disabled={!ok}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to the list below</WPill>
+      <span style={{ fontSize: 11.5, color: WM.ink3 }}>Blank stays blank — it shows as “—”, never as zero.</span>
+    </div>
+  );
+}
+
+// ── weight ────────────────────────────────────────────────────────────────
+function IntakeWeight({ intake, onClose }) {
+  const today = isoOf(new Date());
+  const last = intake.weights.length ? intake.weights[intake.weights.length - 1].kg : 70;
+  const todays = intake.weights.find(w => w.day === today);
+  const [entry, setEntry] = React.useState(todays ? todays.kg : last);
+  const [saved, setSaved] = React.useState(!!todays);
+  const [range, setRange] = React.useState(0);
+  const [goal, setGoal] = React.useState(intake.settings.goalKg != null ? String(intake.settings.goalKg) : '');
+  const days = [14, 92, 365][range];
+  const cutoff = addDays(today, -days);
+  const pts = weightTrend(intake.weights).filter(p => p.day >= cutoff);
+  const goalKg = parseFloat(goal);
+  const wc = weightChange(intake.weights, 14);
+  const pace = wc != null ? wc / 2 : null; // kg per week
+  const lastTrend = pts.length ? pts[pts.length - 1].trend : null;
+  let eta = null;
+  if (pace && !isNaN(goalKg) && lastTrend != null && Math.sign(goalKg - lastTrend) === Math.sign(pace) && Math.abs(pace) > 0.02) {
+    const weeks = (goalKg - lastTrend) / pace;
+    const d = new Date(); d.setDate(d.getDate() + Math.round(weeks * 7));
+    eta = (d.getDate() <= 10 ? 'early ' : d.getDate() <= 20 ? 'mid-' : 'late ') + MONTHS[d.getMonth()];
+  }
+  const W = 324, H = 170;
+  let chart = <div style={{ height: H, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: WM.ink3 }}>Weigh in a few mornings to see your trend.</div>;
+  if (pts.length >= 2) {
+    const ys = pts.map(p => p.kg).concat(isNaN(goalKg) ? [] : [goalKg]);
+    const hi = Math.max(...ys) + 0.3, lo = Math.min(...ys) - 0.3;
+    const t0 = dateOf(pts[0].day).getTime(), t1 = dateOf(pts[pts.length - 1].day).getTime() || t0 + 1;
+    const X = (d) => ((dateOf(d).getTime() - t0) / Math.max(1, t1 - t0) * (W - 24)).toFixed(1);
+    const Y = (v) => (10 + (hi - v) / (hi - lo) * (H - 24)).toFixed(1);
+    chart = (
+      <svg width="100%" height={H} viewBox={'0 0 ' + W + ' ' + H} role="img" aria-label="Weight readings with a smoothed trend">
+        {!isNaN(goalKg) && <><line x1="0" y1={Y(goalKg)} x2={W} y2={Y(goalKg)} stroke="#8FA05A" strokeWidth="1" strokeDasharray="4 4" /><text x={W} y={Number(Y(goalKg)) - 6} textAnchor="end" fontFamily="Spline Sans Mono, monospace" fontSize="10" fill={WM.olive2}>{'goal ' + goalKg.toFixed(1)}</text></>}
+        <polyline points={pts.map(p => X(p.day) + ',' + Y(p.kg)).join(' ')} fill="none" stroke="#E2C89A" strokeWidth="1.4" />
+        <polyline points={pts.map(p => X(p.day) + ',' + Y(p.trend)).join(' ')} fill="none" stroke="#B07418" strokeWidth="2.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30 }}>
+      <WTop onBack={onClose} title="" backLabel="Back to intake" right={<span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: WM.ink3 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />Just for you</span>} />
+      <header style={{ padding: '4px 20px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.honey2 }}><Ic d={IP.scale} size={16} c={WM.honey2} />Weight</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontFamily: WM_MONO, fontWeight: 500, fontSize: 44, letterSpacing: '-0.02em' }}>{intake.weights.length ? last.toFixed(1) : '—'}</span>
+          <span style={{ fontFamily: WM_MONO, fontSize: 14, color: WM.ink2 }}>kg latest</span>
+        </div>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {wc != null && <span style={chipSt(WM.honeyT, WM.honey2)}><Ic d={IP.trend} size={14} c={WM.honey2} />{(wc <= 0 ? '−' : '+') + Math.abs(wc).toFixed(1) + ' kg in 2 weeks'}</span>}
+          {!isNaN(goalKg) && lastTrend != null && <span style={chipSt(WM.oliveT, WM.olive2)}><Ic d={IP.flag} size={14} c={WM.olive2} />{Math.abs(lastTrend - goalKg).toFixed(1) + ' kg to ' + goalKg}</span>}
+        </span>
+      </header>
+      <section style={{ padding: '0 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, padding: 3, background: WM.peach2, borderRadius: 12 }}>
+          {['2 weeks', '3 months', '1 year'].map((l, i) => <button key={l} role="tab" aria-selected={range === i} onClick={() => setRange(i)} style={{ ...wBtn, minHeight: 36, borderRadius: 9, fontFamily: WM_MONO, fontSize: 12, background: range === i ? WM.cream : 'transparent', color: WM.ink }}>{l}</button>)}
+        </div>
+        <div style={{ padding: '14px 12px 10px', background: WM.honeyT, borderRadius: 22 }}>{chart}</div>
+      </section>
+      <section style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.ink2 }}><Ic d={IP.cal} size={15} c={WM.ink2} />Today, {dayLabel(today)}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <WRound onClick={() => { setEntry(e => Math.round((e - 0.1) * 10) / 10); setSaved(false); }} label="Decrease by 0.1 kg" size={52}><span style={{ fontSize: 22 }}>−</span></WRound>
+          <span style={{ flex: 1, textAlign: 'center', fontFamily: WM_MONO, fontSize: 30 }}>{entry.toFixed(1)} <span style={{ fontSize: 14, color: WM.ink2 }}>kg</span></span>
+          <WRound onClick={() => { setEntry(e => Math.round((e + 0.1) * 10) / 10); setSaved(false); }} label="Increase by 0.1 kg" size={52}><span style={{ fontSize: 22 }}>+</span></WRound>
+        </div>
+        {saved
+          ? <div style={{ minHeight: 50, borderRadius: 25, background: WM.olive, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 600 }}><Ic d={IP.check} size={18} c={WM.cream} sw={2.2} />Saved</div>
+          : <WPill onClick={() => { intake.logWeight(today, entry); setSaved(true); }}><Ic d={IP.scale} size={18} c={WM.cream} />Save weight</WPill>}
+      </section>
+      <section style={{ padding: '18px 20px 0' }}>
+        <div style={{ background: WM.honeyT, borderRadius: 22, padding: '14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.target} size={20} c={WM.honey2} sw={1.6} /></span>
+            <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600 }}>{isNaN(goalKg) ? 'Set a goal' : goalKg + ' kg' + (eta ? ' by ' + eta : '')}</span>
+              <span style={{ fontSize: 12, color: WM.ink2 }}>{pace != null ? (pace <= 0 ? '−' : '+') + Math.abs(pace).toFixed(2) + ' kg a week lately' : 'Pace appears after two weeks of weigh-ins'}</span>
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <WInput value={goal} onChange={setGoal} inputMode="decimal" placeholder="Goal in kg" label="Goal weight in kg" />
+            <WPill kind="soft" onClick={() => intake.saveSettings({ goalKg: isNaN(parseFloat(goal)) ? null : parseFloat(goal) })} style={{ minHeight: 44, fontSize: 14 }}>Set</WPill>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ── trackers: calorie target, sets, per-nutrient goals ───────────────────
+function IntakeTrackers({ intake, onClose }) {
+  const st = intake.settings;
+  const [kcal, setKcal] = React.useState(String(st.kcal || 2100));
+  const [set, setSet] = React.useState(st.set || 'bone');
+  const [custom, setCustom] = React.useState(st.custom || ['protein', 'calcium', 'vitd']);
+  const [targets, setTargets] = React.useState(st.targets || {});
+  const keys = set === 'custom' ? custom : (TRACK_SETS.find(s => s.id === set) || TRACK_SETS[1]).keys;
+  const shown = Array.from(new Set(['protein'].concat(keys)));
+  const tgt = (k) => { const t = targets[k] || {}; return { goal: t.goal != null ? t.goal : NUT[k].goal, type: t.type || NUT[k].type }; };
+  const save = () => { intake.saveSettings({ kcal: parseFloat(kcal) || 2100, set, custom, targets }); onClose(); };
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title="What you track" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, background: WM.peach, borderRadius: 20, padding: '12px 14px' }}>
+          <Ic d={IP.flame} size={20} c={WM.clay2} />
+          <span style={{ flex: 1, fontSize: 15, fontWeight: 600 }}>Daily calories</span>
+          <input value={kcal} onChange={e => setKcal(e.target.value)} inputMode="numeric" aria-label="Daily calorie target" style={{ width: 90, minHeight: 40, borderRadius: 12, border: 0, background: WM.cream, textAlign: 'right', padding: '0 10px', fontFamily: WM_MONO, fontSize: 15 }} />
+          <span style={{ fontSize: 12.5, color: WM.ink3 }}>kcal</span>
+        </label>
+        <div>
+          <div style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, margin: '0 4px 8px' }}>Pick a set</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {TRACK_SETS.concat([{ id: 'custom', name: 'My own', blurb: 'Choose any nutrients', icon: 'pencil' }]).map(s => (
+              <button key={s.id} onClick={() => setSet(s.id)} aria-pressed={set === s.id} style={{ ...wBtn, minHeight: 74, padding: 12, borderRadius: 18, textAlign: 'left', background: set === s.id ? WM.oliveT : WM.card, boxShadow: 'inset 0 0 0 2px ' + (set === s.id ? WM.olive : WM.line), display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={IP[s.icon] || IP.leaf} size={15} c={set === s.id ? WM.olive2 : WM.ink3} />{s.name}</span>
+                <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.35 }}>{s.blurb}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {set === 'custom' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {NUTS.filter(n => n.k !== 'kcal').map(n => {
+              const on = custom.includes(n.k);
+              return <button key={n.k} onClick={() => setCustom(c => on ? c.filter(x => x !== n.k) : c.concat([n.k]))} aria-pressed={on} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: on ? WM.olive : WM.card, color: on ? WM.cream : WM.ink, boxShadow: 'inset 0 0 0 1.5px ' + (on ? WM.olive : WM.line), fontSize: 13 }}>{n.label}</button>;
+            })}
+          </div>
+        )}
+        <div>
+          <div style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, margin: '0 4px 4px' }}>Goals</div>
+          <div style={{ fontSize: 12, color: WM.ink3, margin: '0 4px 8px' }}>Tap “at least” / “at most” to switch. Defaults are adult reference intakes — a starting point, not medical advice.</div>
+          {shown.map(k => {
+            const g = tgt(k);
+            return (
+              <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px', borderBottom: '1px solid ' + WM.line2 }}>
+                <Ic d={IP[NUT[k].icon]} size={15} c={WM.ink3} />
+                <span style={{ flex: 1, fontSize: 14 }}>{NUT[k].label}</span>
+                <button onClick={() => setTargets(t => ({ ...t, [k]: { ...g, type: g.type === 'max' ? 'min' : 'max' } }))} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: g.type === 'max' ? WM.roseT : WM.oliveT, color: g.type === 'max' ? WM.rose : WM.olive2, fontSize: 11.5, fontWeight: 600 }}>{g.type === 'max' ? 'at most' : 'at least'}</button>
+                <input value={g.goal} onChange={e => setTargets(t => ({ ...t, [k]: { ...g, goal: e.target.value } }))} inputMode="decimal" aria-label={NUT[k].label + ' goal'} style={{ width: 70, minHeight: 36, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 13 }} />
+                <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}><WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save</WPill></div>
+    </div>
+  );
+}
+
+// ── Home card ─────────────────────────────────────────────────────────────
+function IntakeHomeCard({ intake, onOpen, nudge }) {
+  if (!intake || intake.missing || intake.entries === null) return null;
+  const today = isoOf(new Date());
+  const t = intakeDayTotals(intake.entries)[today] || {};
+  const st = intake.settings, target = st.kcal || 2100, eaten = t.kcal || 0, left = target - eaten;
+  const keys = intakeSetKeys(st);
+  const met = keys.filter(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); }).length;
+  const wc = weightChange(intake.weights, 14);
+  return (
+    <div style={{ padding: '22px 22px 0' }}>
+      <div style={{ background: WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
+        <button onClick={onOpen} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: 14, textAlign: 'left', color: WM.ink }}>
+          <WRing size={60} r={25} stroke={5} frac={eaten / target} color={WM.clay} track={WM.track}><Ic d={IP.bowl} size={22} c={WM.clay} sw={1.6} /></WRing>
+          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {intakeKicker('Today’s intake', WM.clay2)}
+            <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? fmtInt(left) + ' kcal to go' : fmtInt(-left) + ' kcal over'}</span>
+            <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={IP.bone} size={12} c={WM.olive2} />{met + '/' + keys.length}</span>
+              {wc != null && <span style={{ ...chipSt(WM.honeyT, WM.honey2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={IP.trend} size={12} c={WM.honey2} />{(wc <= 0 ? '−' : '+') + Math.abs(wc).toFixed(1) + ' kg'}</span>}
+            </span>
+          </span>
+          <Ic d={IP.chev} size={16} c="#8A5A3A" />
+        </button>
+        {nudge && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: '1px solid rgba(168,64,28,0.15)', background: WM.peach4, fontSize: 13 }}>
+            <Ic d={IP.moon} size={18} c={WM.rose} sw={1.6} />
+            <span style={{ flex: 1, minWidth: 0 }}>{nudge.text}</span>
+            <button onClick={nudge.onDismiss} aria-label="Not now" style={{ ...wBtn, width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={14} c={WM.ink3} /></button>
+            <button onClick={nudge.onGo} style={{ ...wBtn, minHeight: 36, padding: '0 13px', borderRadius: 18, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600 }}><Ic d={IP.plus} size={13} c={WM.cream} sw={2.4} />Add</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── visits: a place holds several dated visits; its scores are their average ─
+function useVisits(user) {
+  const [visits, setVisitsState] = React.useState([]);
+  const ref = React.useRef([]);  // the latest list, for saves that follow each other
+  const setVisits = (fn) => { const next = typeof fn === 'function' ? fn(ref.current) : fn; ref.current = next; setVisitsState(next); };
+  const [missing, setMissing] = React.useState(false);
+  const [error, setError] = React.useState(null);
+  const load = React.useCallback(async () => {
+    const { data, error } = await sb.from('visits').select('*').eq('owner', user.id).order('day', { ascending: true });
+    if (error) { if (intakeMissingTable(error)) setMissing(true); else setError(error.message); return; }
+    setMissing(false);
+    setVisits(data || []);
+  }, [user.id]);
+  React.useEffect(() => { load(); }, [load]);
+  const clean = (v) => ({
+    owner: user.id, place_id: v.place_id, day: v.day, slot: v.slot || null,
+    spent: v.spent == null || v.spent === '' ? null : Number(v.spent), party: v.party || null,
+    people: v.people || [], s: v.s || null, overall: v.overall == null ? null : v.overall, again: v.again == null ? null : v.again,
+    note: v.note || null, dishes: v.dishes || [], meals: v.meals || {}, legacy: !!v.legacy,
+  });
+  const saveVisit = async (v) => {
+    if (v.id) {
+      const row = clean(v);
+      setVisits(prev => prev.map(x => x.id === v.id ? { ...x, ...row } : x));
+      const { error } = await sb.from('visits').update(row).eq('id', v.id);
+      if (error) { setError('Could not save the visit — ' + error.message); throw error; }
+      return { ...v, ...row };
+    }
+    const { data, error } = await sb.from('visits').insert(clean(v)).select().single();
+    if (error) { setError('Could not save the visit — ' + error.message); throw error; }
+    setVisits(prev => prev.concat([data]).sort((a, b) => String(a.day).localeCompare(String(b.day))));
+    return data;
+  };
+  const deleteVisit = async (id) => {
+    setVisits(prev => prev.filter(v => v.id !== id));
+    const { error } = await sb.from('visits').delete().eq('id', id);
+    if (error) { setError('Could not delete the visit — ' + error.message); load(); }
+  };
+  return { visits, latest: () => ref.current, missing, error, clearError: () => setError(null), saveVisit, deleteVisit, reload: load };
+}
+function visitsFor(vs, placeId) { return (vs && vs.visits ? vs.visits : []).filter(v => v.place_id === placeId); }
+// the place's headline numbers from its visits: scores averaged, latest verdict
+function placePatchFromVisits(place, list) {
+  const scored = list.filter(v => v.s);
+  const latest = list.slice().sort((a, b) => String(b.day).localeCompare(String(a.day)))[0];
+  const patch = { date: latest ? String(latest.day).slice(0, 10) : place.date };
+  if (latest && latest.spent != null) { patch.spent = Number(latest.spent); patch.people = latest.party || place.people; }
+  if (!scored.length) return { ...patch, status: list.length ? (place.status === 'want' ? 'visited' : place.status) : place.status };
+  const s = {};
+  AXIS_ORDER.forEach(k => { s[k] = Math.round(scored.reduce((a, v) => a + Number(v.s[k] || 0), 0) / scored.length * 10) / 10; });
+  const w = place.weights || window.AXIS_WEIGHTS || AXIS_WEIGHTS;
+  const lastScored = scored.slice().sort((a, b) => String(b.day).localeCompare(String(a.day)))[0];
+  return { ...patch, status: 'reviewed', s, overall: Math.round(calcWeighted(s, w) * 10) / 10, again: lastScored.again == null ? place.again : lastScored.again };
+}
+function visitOverall(v, place) { return v.s ? calcWeighted(v.s, (place && place.weights) || window.AXIS_WEIGHTS || AXIS_WEIGHTS) : null; }
+
+// the Visits block on a place page
+function PlaceVisits({ place, list, onOpen, onNew }) {
+  const legacy = !list.length && place.s ? [{ id: '__legacy', legacy: true, day: place.date, s: place.s, again: place.again, note: place.note }] : [];
+  const rows = list.concat(legacy).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || '')));
+  return (
+    <section style={{ margin: '26px 22px 0', fontFamily: WM_SANS }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, color: WM.ink }}><Ic d={IP.cal} size={18} c={WM.clay2} />Visits</span>
+        {rows.length > 1 && <span style={{ fontSize: 12, color: WM.ink3 }}>Scores are the average of every visit</span>}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map(v => {
+          const o = visitOverall(v, place);
+          const s = SLOT[v.slot];
+          const logged = v.meals && v.meals.logged && v.meals.logged.length;
+          return (
+            <button key={v.id} onClick={() => onOpen(v)} style={{ ...wBtn, minHeight: 60, padding: '10px 12px', borderRadius: 18, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+              <span style={{ width: 38, height: 38, borderRadius: 19, background: s ? s.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s ? s.icon : 'cal']} size={18} c={s ? s.ink : WM.ink2} sw={1.6} /></span>
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <span style={{ fontSize: 14.5, fontWeight: 600 }}>{v.legacy && !v.day ? 'Before visits were tracked' : (v.day ? dayLabel(v.day) + ' ' + dateOf(v.day).getFullYear() : 'Undated')}{s ? ' · ' + s.label : ''}</span>
+                <span style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: WM.ink3, flexWrap: 'wrap' }}>
+                  {(v.people || []).length > 1 && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic d={IP.people} size={13} c={WM.ink3} />{v.people.length}</span>}
+                  {(v.dishes || []).length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Ic d={IP.bowl} size={13} c={WM.ink3} />{v.dishes.length + ' dish' + (v.dishes.length === 1 ? '' : 'es')}</span>}
+                  {logged ? <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: WM.olive2 }}><Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} />In your intake</span> : null}
+                  {!v.s && <span style={{ color: WM.clay2, fontWeight: 600 }}>Review pending</span>}
+                  {v.legacy && <span>Your original review</span>}
+                </span>
+              </span>
+              {o != null ? <span className="score" style={{ fontSize: 24, color: 'var(--spot)' }}>{o.toFixed(1)}</span> : <Ic d={IP.pencil} size={16} c={WM.clay2} />}
+              <Ic d={IP.chev} size={14} c={WM.faint} />
+            </button>
+          );
+        })}
+        {place.status !== 'reviewed' && <button onClick={onNew} style={{ ...wBtn, minHeight: 50, borderRadius: 18, boxShadow: 'inset 0 0 0 1.5px ' + WM.track, color: WM.clay2, fontSize: 14.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, background: WM.cream }}><Ic d={IP.plus} size={16} c={WM.clay2} sw={2.2} />{rows.length ? 'We went again' : 'Log a visit'}</button>}
+      </div>
+    </section>
+  );
+}
+
+// small score stepper, ten taps like the review form
+function WScoreRow({ label, value, onChange, weight }) {
+  return (
+    <div style={{ padding: '10px 0', borderBottom: '1px solid ' + WM.line2 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 19, fontWeight: 600 }}>{label}{weight != null && <span style={{ fontFamily: WM_SANS, fontSize: 11, color: WM.ink3, marginLeft: 6 }}>{weight}%</span>}</span>
+        <span className="score" style={{ fontSize: 22, color: value == null ? WM.faint : 'var(--spot)' }}>{value == null ? '—' : value.toFixed(1)}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(10, minmax(0, 1fr))', gap: 3, marginTop: 6 }}>
+        {Array.from({ length: 10 }).map((_, i) => {
+          const v = i + 1, on = value != null && v <= Math.round(value);
+          return <button key={i} onClick={() => onChange(v)} aria-label={label + ' ' + v + ' out of 10'} aria-pressed={value != null && Math.round(value) === v} style={{ ...wBtn, height: 30, borderRadius: 8, background: on ? WM.clay : WM.peach2, color: on ? WM.cream : WM.ink3, fontFamily: WM_MONO, fontSize: 11 }}>{v}</button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+// one visit: when, who, what was eaten, the score, and each person's meal
+function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
+  const today = isoOf(new Date());
+  const isNew = !visit || !visit.id || visit.legacy;
+  const [v, setV] = React.useState(() => {
+    const base = visit && !visit.legacy ? visit : {};
+    return {
+      id: base.id || null, place_id: place.id, day: String(base.day || (visit && visit.legacy ? visit.day : '') || today).slice(0, 10),
+      slot: base.slot || slotForNow(), spent: base.spent != null ? String(base.spent) : '', party: base.party || null,
+      people: base.people && base.people.length ? base.people : [{ name: me || 'Me', me: true }],
+      s: base.s || (visit && visit.legacy ? visit.s : null), again: base.again != null ? base.again : (visit && visit.legacy ? visit.again : null),
+      note: base.note || '', dishes: base.dishes || [], meals: base.meals || {},
+    };
+  });
+  const set = (patch) => setV(x => ({ ...x, ...patch }));
+  const [dishSheet, setDishSheet] = React.useState(null); // {index} | {index:-1}
+  const [renaming, setRenaming] = React.useState(null);
+  const [nameDraft, setNameDraft] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [logged, setLogged] = React.useState(v.meals && v.meals.logged ? v.meals.logged : null);
+  const [confirmDel, setConfirmDel] = React.useState(false);
+  const w = place.weights || window.AXIS_WEIGHTS || AXIS_WEIGHTS;
+  const overall = v.s && AXIS_ORDER.every(k => v.s[k] != null) ? calcWeighted(v.s, w) : null;
+  const meIdx = Math.max(0, v.people.findIndex(p => p.me));
+
+  const mealFor = (pi) => v.dishes.filter(d => (d.eaters || []).includes(pi)).map(d => ({ name: d.name, qty: Math.round(1 / Math.max(1, d.eaters.length) * 100) / 100, base: d.base || {}, src: d.src || null, shared: d.eaters.length }));
+  const mealKcal = (pi) => mealFor(pi).reduce((s, it) => s + ((it.base.kcal || 0) * it.qty), 0);
+  const mealTitle = (pi) => (v.meals.titles && v.meals.titles[pi]) || (v.people[pi].me && /^(me|you)$/i.test(v.people[pi].name) ? 'My meal' : v.people[pi].name + '’s meal');
+
+  const addPerson = () => {
+    const n = v.people.length;
+    set({ people: v.people.concat([{ name: 'Guest ' + n }]), dishes: v.dishes.map(d => d.eaters && d.eaters.length === n ? { ...d, eaters: d.eaters.concat([n]) } : d) });
+    setRenaming(n); setNameDraft('Guest ' + n);
+  };
+  const removePerson = (pi) => {
+    if (v.people[pi].me) return;
+    const remap = (i) => (i > pi ? i - 1 : i);
+    set({ people: v.people.filter((_, i) => i !== pi), dishes: v.dishes.map(d => ({ ...d, eaters: (d.eaters || []).filter(i => i !== pi).map(remap) })) });
+  };
+  const toggleEater = (di, pi) => set({ dishes: v.dishes.map((d, i) => { if (i !== di) return d; const e = d.eaters || []; const next = e.includes(pi) ? e.filter(x => x !== pi) : e.concat([pi]).sort(); return { ...d, eaters: next.length ? next : e }; }) });
+
+  const persist = async (extra) => {
+    const out = { ...v, ...(extra || {}), party: v.people.length };
+    return await onSave(out, visit && visit.legacy);
+  };
+  const save = async () => { setBusy(true); try { await persist(); onClose(); } catch (e) { setBusy(false); } };
+  const addMine = async () => {
+    const items = mealFor(meIdx);
+    if (!items.length) return;
+    setBusy(true);
+    try {
+      let saved = v.id ? v : null;
+      if (!saved) { saved = await persist(); set({ id: saved.id }); }
+      const ids = await intake.addItems(v.day, v.slot, items, { place_id: place.id, visit_id: saved.id });
+      setLogged(ids);
+      const meals = { ...v.meals, logged: ids };
+      set({ meals, id: saved.id });
+      await onSave({ ...v, id: saved.id, meals, party: v.people.length });
+    } catch (e) {}
+    setBusy(false);
+  };
+  const undoMine = async () => {
+    if (!logged) return;
+    await intake.removeEntries(logged);
+    setLogged(null);
+    const meals = { ...v.meals, logged: null };
+    set({ meals });
+    if (v.id) await onSave({ ...v, meals, party: v.people.length });
+  };
+  const evenNote = v.dishes.some(d => (d.eaters || []).length > 1);
+
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, position: 'relative' }}>
+      <WTop onBack={onClose} title={place.name} backLabel="Back to the place" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{isNew ? 'New visit' : 'Visit'}</span>} />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+        {/* when */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
+              <Ic d={IP.cal} size={16} c={WM.clay2} />
+              <input type="date" value={v.day} max={today} onChange={e => set({ day: e.target.value || today })} aria-label="Visit date" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, outline: 'none' }} />
+            </label>
+            <label style={{ width: 120, display: 'flex', alignItems: 'center', gap: 6, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
+              <Ic d={IP.coin} size={16} c={WM.honey2} />
+              <input value={v.spent} onChange={e => set({ spent: e.target.value })} inputMode="decimal" placeholder="Spent" aria-label="Total spent" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_MONO, fontSize: 14, color: WM.ink, outline: 'none' }} />
+            </label>
+          </div>
+          <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+            {SLOTS.map(s => (
+              <button key={s.k} role="radio" aria-checked={v.slot === s.k} onClick={() => set({ slot: s.k })} style={{ ...wBtn, minHeight: 44, borderRadius: 14, background: v.slot === s.k ? s.tint : WM.card, boxShadow: 'inset 0 0 0 ' + (v.slot === s.k ? '2px ' + s.ink : '1px ' + WM.line), display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, color: WM.ink }}><Ic d={IP[s.icon]} size={15} c={s.ink} sw={1.6} />{s.label}</button>
+            ))}
+          </div>
+        </section>
+
+        {/* who */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.people} size={17} c={WM.clay2} />Who came</span>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            {v.people.map((p, pi) => (
+              <div key={pi} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 58 }}>
+                <WAvatar name={p.name} i={pi} size={44} onClick={() => { setRenaming(pi); setNameDraft(p.name); }} label={'Rename ' + p.name} />
+                <span style={{ fontSize: 11.5, color: WM.ink2, maxWidth: 58, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.me ? 'You' : p.name}</span>
+              </div>
+            ))}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 58 }}>
+              <WRound onClick={addPerson} label="Add someone" size={44} bg={WM.cream}><Ic d={IP.plus} size={16} c={WM.clay2} sw={2.2} /></WRound>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>Add</span>
+            </div>
+          </div>
+          {renaming != null && v.people[renaming] && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <WInput value={nameDraft} onChange={setNameDraft} label="Name" autoFocus onEnter={() => { set({ people: v.people.map((p, i) => i === renaming ? { ...p, name: nameDraft.trim() || p.name } : p) }); setRenaming(null); }} />
+              <WRound onClick={() => { set({ people: v.people.map((p, i) => i === renaming ? { ...p, name: nameDraft.trim() || p.name } : p) }); setRenaming(null); }} label="Save name" bg={WM.clay}><Ic d={IP.check} size={15} c={WM.cream} sw={2.2} /></WRound>
+              {!v.people[renaming].me && <WRound onClick={() => { removePerson(renaming); setRenaming(null); }} label="Remove this person"><Ic d={IP.trash} size={15} c={WM.ink2} /></WRound>}
+            </div>
+          )}
+        </section>
+
+        {/* what */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.bowl} size={17} c={WM.clay2} />What you ate</span>
+          {v.dishes.map((d, di) => (
+            <div key={di} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 600 }}>{d.name}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{d.base && d.base.kcal != null ? fmtInt(d.base.kcal) + ' kcal whole dish · ' + (d.src || 'Yours') : 'No numbers yet'}</span>
+                </span>
+                <button onClick={() => setDishSheet({ index: di })} style={{ ...wBtn, minHeight: 36, padding: '0 10px', borderRadius: 18, background: d.base && d.base.kcal != null ? WM.peach2 : WM.clay, color: d.base && d.base.kcal != null ? WM.ink2 : WM.cream, fontSize: 12.5, fontWeight: 600 }}>{d.base && d.base.kcal != null ? 'Numbers' : 'Add numbers'}</button>
+                <button onClick={() => set({ dishes: v.dishes.filter((_, i) => i !== di) })} aria-label={'Remove ' + d.name} style={{ ...wBtn, width: 30, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+              </div>
+              {v.people.length > 1 && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11.5, color: WM.ink3, marginRight: 2 }}>Shared by</span>
+                  {v.people.map((p, pi) => <WAvatar key={pi} name={p.name} i={pi} size={30} on={(d.eaters || []).includes(pi)} onClick={() => toggleEater(di, pi)} label={(p.me ? 'You' : p.name) + ((d.eaters || []).includes(pi) ? ' shared this' : ' did not have this')} />)}
+                  {(d.eaters || []).length > 1 && <span style={{ fontSize: 11.5, color: WM.ink3, marginLeft: 'auto' }}>{'1/' + d.eaters.length + ' each'}</span>}
+                </div>
+              )}
+            </div>
+          ))}
+          <DishAdder onAdd={(name) => set({ dishes: v.dishes.concat([{ name, base: null, src: null, eaters: v.people.map((_, i) => i) }]) })} onSearch={(name) => setDishSheet({ index: -1, name })} />
+          {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
+        </section>
+
+        {/* each person's meal */}
+        {v.dishes.length > 0 && (
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {v.people.map((p, pi) => {
+              const items = mealFor(pi);
+              if (!items.length) return null;
+              const kc = mealKcal(pi);
+              const mine = !!p.me;
+              return (
+                <div key={pi} style={{ borderRadius: 22, background: mine ? WM.peach : WM.card, boxShadow: mine ? 'none' : 'inset 0 0 0 1px ' + WM.line, padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <WAvatar name={p.name} i={pi} size={34} />
+                    {renaming === 'meal' + pi ? (
+                      <div style={{ flex: 1, display: 'flex', gap: 6 }}>
+                        <WInput value={nameDraft} onChange={setNameDraft} label="Meal name" autoFocus onEnter={() => { set({ meals: { ...v.meals, titles: { ...(v.meals.titles || {}), [pi]: nameDraft.trim() || mealTitle(pi) } } }); setRenaming(null); }} />
+                        <WRound onClick={() => { set({ meals: { ...v.meals, titles: { ...(v.meals.titles || {}), [pi]: nameDraft.trim() || mealTitle(pi) } } }); setRenaming(null); }} label="Save meal name" bg={WM.clay}><Ic d={IP.check} size={15} c={WM.cream} sw={2.2} /></WRound>
+                      </div>
+                    ) : (
+                      <button onClick={() => { setRenaming('meal' + pi); setNameDraft(mealTitle(pi)); }} style={{ ...wBtn, flex: 1, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 6, fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600, color: WM.ink, minHeight: 36 }}>{mealTitle(pi)}<Ic d={IP.pencil} size={12} c={WM.faint} sw={1.6} /></button>
+                    )}
+                    <span style={{ fontFamily: WM_MONO, fontSize: 14 }}>{fmtInt(kc)}<span style={{ fontSize: 11, color: WM.ink3 }}> kcal</span></span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 44 }}>
+                    {items.map((it, i) => <span key={i} style={{ fontSize: 12.5, color: WM.ink2 }}>{(it.shared > 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>)}
+                  </div>
+                  {mine && (logged ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 6px 0 14px', borderRadius: 23, background: WM.olive, color: WM.cream, fontSize: 14, fontWeight: 600 }}>
+                      <Ic d={IP.check} size={17} c={WM.cream} sw={2.2} /><span style={{ flex: 1 }}>{'In your ' + SLOT[v.slot].label.toLowerCase() + ', ' + dayLabel(v.day)}</span>
+                      <button onClick={undoMine} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: 'rgba(255,248,239,0.18)', color: WM.cream, fontSize: 13, fontWeight: 600 }}>Undo</button>
+                    </div>
+                  ) : (
+                    <WPill onClick={addMine} disabled={busy || !intake || intake.missing} style={{ minHeight: 46 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to my day · {fmtInt(kc)} kcal</WPill>
+                  ))}
+                  {!mine && <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: WM.ink3 }}><Ic d={IP.lock} size={12} c={WM.ink3} sw={1.5} />Kept with this visit — only you see it</span>}
+                </div>
+              );
+            })}
+            {v.dishes.some(d => !(d.base && d.base.kcal != null)) && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Dishes without numbers count as “—”. Tap “Add numbers” to look them up.</span>}
+          </section>
+        )}
+
+        {/* how was it */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.star} size={17} c={WM.clay2} />How was it</span>
+            {overall != null ? <span className="score" style={{ fontSize: 30, color: 'var(--spot)' }}>{overall.toFixed(1)}</span> : <span style={{ fontSize: 12, color: WM.ink3 }}>Optional — review later</span>}
+          </div>
+          {AXIS_ORDER.map(k => <WScoreRow key={k} label={window.fmt.axis(k)} weight={w[k]} value={v.s ? v.s[k] : null} onChange={(n) => set({ s: { ...(v.s || { food: null, value: null, vibe: null, service: null }), [k]: n } })} />)}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            {[[true, 'Go again', WM.olive], [false, 'Once was enough', WM.rose]].map(([val, l, col]) => (
+              <button key={l} onClick={() => set({ again: v.again === val ? null : val })} aria-pressed={v.again === val} style={{ ...wBtn, flex: 1, minHeight: 44, borderRadius: 22, boxShadow: 'inset 0 0 0 1.5px ' + (v.again === val ? col : WM.line), background: v.again === val ? (val ? WM.oliveT : WM.roseT) : 'transparent', color: v.again === val ? col : WM.ink2, fontSize: 14, fontWeight: 600 }}>{l}</button>
+            ))}
+          </div>
+          <textarea value={v.note} onChange={e => set({ note: e.target.value })} placeholder="A line to remember this visit by" aria-label="Visit note" rows={2} style={{ marginTop: 10, width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.card, padding: '10px 14px', fontFamily: WM_SANS, fontSize: 14.5, color: WM.ink, resize: 'vertical', outline: 'none' }} />
+          {v.s && !AXIS_ORDER.every(k => v.s[k] != null) && <span style={{ fontSize: 12, color: WM.clay2, marginTop: 6 }}>Rate all four to count this visit in the average.</span>}
+        </section>
+
+        {!isNew && onDelete && (
+          <button onClick={() => { if (confirmDel) onDelete(v); else setConfirmDel(true); }} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13, color: WM.rose, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.trash} size={14} c={WM.rose} />{confirmDel ? 'Tap again to delete this visit' : 'Delete this visit'}</button>
+        )}
+      </div>
+      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}>
+        <WPill onClick={save} disabled={busy} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save visit</WPill>
+      </div>
+      {dishSheet && (
+        <WSheet title={dishSheet.index >= 0 ? 'Numbers for ' + v.dishes[dishSheet.index].name : 'Find a dish'} onClose={() => setDishSheet(null)}>
+          <DishNumbers intake={intake} initial={dishSheet.index >= 0 ? v.dishes[dishSheet.index].name : dishSheet.name} current={dishSheet.index >= 0 ? v.dishes[dishSheet.index] : null}
+            onPick={(f) => {
+              if (dishSheet.index >= 0) set({ dishes: v.dishes.map((d, i) => i === dishSheet.index ? { ...d, base: f.base, src: f.src, name: d.name } : d) });
+              else set({ dishes: v.dishes.concat([{ name: f.name, base: f.base, src: f.src, eaters: v.people.map((_, i) => i) }]) });
+              setDishSheet(null);
+            }} />
+        </WSheet>
+      )}
+    </div>
+  );
+}
+function DishAdder({ onAdd, onSearch }) {
+  const [name, setName] = React.useState('');
+  const go = () => { if (name.trim()) { onAdd(name.trim()); setName(''); } };
+  return (
+    <div style={{ display: 'flex', gap: 8 }}>
+      <WInput value={name} onChange={setName} placeholder="Add a dish, e.g. Char kway teow" label="Dish name" onEnter={go} />
+      <WRound onClick={go} label="Add dish" bg={WM.clay}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} /></WRound>
+      <WRound onClick={() => onSearch(name.trim())} label="Look up a dish"><Ic d={IP.search} size={16} c={WM.ink2} /></WRound>
+    </div>
+  );
+}
+// numbers for a dish: your own foods, USDA lookup, or typed in
+function DishNumbers({ intake, initial, current, onPick }) {
+  const [tab, setTab] = React.useState('search');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: WM_SANS, color: WM.ink }}>
+      {current && current.base && current.base.kcal != null && (
+        <div style={{ padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 13, color: WM.olive2 }}>{'Now: ' + fmtInt(current.base.kcal) + ' kcal' + (current.base.protein != null ? ' · ' + fmtInt(current.base.protein) + ' g protein' : '') + ' · ' + (current.src || 'Yours')}</div>
+      )}
+      <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
+        {[['search', 'Look up', IP.search], ['quick', 'Type numbers', IP.pencil]].map(([k, l, ic]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 38, borderRadius: 999, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}><Ic d={ic} size={14} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
+        ))}
+      </div>
+      {tab === 'search' ? <FoodSearch intake={intake || { entries: [], saved: [] }} initial={initial} onAdd={onPick} /> : <QuickAdd initialName={initial} onAdd={onPick} />}
+    </div>
+  );
+}
+
+Object.assign(window, { DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+</script>
+<script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
 // ── "Add to…" sheet: personal lists (toggle) + copy to shared list (7E) ───
 // ── batch "Add to…" for multiple selected places (multi-select) ───────────
@@ -4586,7 +6102,7 @@ function ErrorBanner({ message }) {
   );
 }
 
-function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilter, title, onExit, openId, onConsumed, openLog, onConsumedLog, onTour, resume, onResume, onDismissResume, homeNonce, greetName }) {
+function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilter, title, onExit, openId, onConsumed, openLog, onConsumedLog, onTour, resume, onResume, onDismissResume, homeNonce, greetName, intake, vs, intakeCard }) {
   const rootScreen = listFilter ? 'pipeline' : 'home';
   const [view, setView] = React.useState({ screen: rootScreen, placeId: null, forceStatus: null });
   const go = (screen, extra) => setView({ screen, placeId: null, forceStatus: null, ...(extra || {}) });
@@ -4634,6 +6150,34 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onCancel={() => place ? go('detail', { placeId: place.id }) : back()} />
     );
   }
+  if (view.screen === 'visit' && place && vs) {
+    return (
+      <VisitScreen
+        key={view.visitKey}
+        place={place}
+        visit={view.visit}
+        me={greetName || 'Me'}
+        intake={intake}
+        onClose={() => go('detail', { placeId: place.id })}
+        onSave={async (v, fromLegacy) => {
+          let list = vs.latest().filter(x => x.place_id === place.id && x.id !== v.id);
+          // the first tracked visit keeps the original review as its own visit
+          if (!v.id && !fromLegacy && !list.length && place.s) {
+            const legacy = await vs.saveVisit({ place_id: place.id, day: cloudIsISODate(place.date) ? place.date : isoOf(new Date(place.createdAt || Date.now())), s: place.s, again: place.again, note: place.note, spent: place.spent, party: place.people, legacy: true });
+            list = list.concat([legacy]);
+          }
+          const saved = await vs.saveVisit({ ...v, legacy: fromLegacy || v.legacy });
+          col.updatePlace(place.id, placePatchFromVisits(place, list.concat([saved])));
+          return saved;
+        }}
+        onDelete={(v) => {
+          vs.deleteVisit(v.id);
+          const rest = vs.latest().filter(x => x.place_id === place.id);
+          if (rest.length) col.updatePlace(place.id, placePatchFromVisits(place, rest));
+          go('detail', { placeId: place.id });
+        }} />
+    );
+  }
   if (view.screen === 'organize' && place && org) {
     return <AddToSheet place={place} org={org} onClose={() => go('detail', { placeId: place.id })} />;
   }
@@ -4651,6 +6195,9 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onAddTo={org ? () => go('organize', { placeId: place.id }) : null}
         onRemoveFromList={listFilter ? () => { org.removeFromList(listFilter.id, place.id); go('pipeline'); } : null}
         onToggleFav={() => col.updatePlace(place.id, { fav: !place.fav })}
+        visits={vs ? visitsFor(vs, place.id) : null}
+        onOpenVisit={vs && !vs.missing ? (v) => go('visit', { placeId: place.id, visit: v, visitKey: v.id || 'legacy' }) : null}
+        onNewVisit={vs && !vs.missing ? () => go('visit', { placeId: place.id, visit: null, visitKey: 'new' + Date.now() }) : null}
         onDelete={() => { col.deletePlace(place.id); back(); }} />
     );
   }
@@ -4665,6 +6212,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onOpenLane={(k) => { setLane(k); setStartSearch(false); go('pipeline'); }}
         onSearch={() => { setStartSearch(true); go('pipeline'); }}
         onOpenPlace={(id) => go('detail', { placeId: id })}
+        intakeCard={intakeCard}
         onLog={() => go(window.GMAPS_KEY ? 'search' : 'form')} />
     );
   }
@@ -4837,6 +6385,12 @@ function TabIcon({ tab, on }) {
       <path d="M3 8.5h14M8.5 8.5V16" stroke={c} strokeWidth={sw} />
     </svg>
   );
+  if (tab === 'intake') return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <path d="M3 9.5h14a7 7 0 0 1-14 0zM7 16.5h6" stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 6.5c0-1.4 1-1.4 1-2.8M11.5 6.5c0-1.4 1-1.4 1-2.8" stroke={c} strokeWidth={sw} strokeLinecap="round" />
+    </svg>
+  );
   if (tab === 'map') return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
       <path d="M10 17s5-4.6 5-8.6a5 5 0 1 0-10 0C5 12.4 10 17 10 17z" stroke={c} strokeWidth={sw} strokeLinejoin="round" />
@@ -4852,7 +6406,7 @@ function TabIcon({ tab, on }) {
 }
 
 function BottomTabs({ active, onPick, alert }) {
-  const items = [['overview', 'Home'], ['tables', 'Lists'], ['map', 'Map'], ['account', 'Account']];
+  const items = [['overview', 'Home'], ['tables', 'Lists'], ['map', 'Map'], ['intake', 'Intake'], ['account', 'Account']];
   return (
     <div className="fl sans" style={{ flexShrink: 0, display: 'flex', borderTop: '1px solid var(--line)', background: 'var(--paper)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {items.map(([k, label]) => {
@@ -6067,6 +7621,9 @@ function TourOverlay({ step, index, count, onNext, onBack, onSkip, onTab, onActi
 
 function SignedApp({ user }) {
   const col = window.useCloudCollection(user);
+  const intake = useIntake(user);
+  const vs = useVisits(user);
+  const [intakeLog, setIntakeLog] = React.useState(null);  // open the Intake log sheet on arrival
   const [profile, setProfile] = React.useState(null);
   const [tables, setTables] = React.useState([]);
   const [lists, setLists] = React.useState([]);
@@ -6149,6 +7706,7 @@ function SignedApp({ user }) {
   React.useEffect(() => {
     if (tab === 'map') locRef.current = { tab: 'map', label: 'the Map' };
     else if (tab === 'account') locRef.current = { tab: 'account', label: 'Account' };
+    else if (tab === 'intake') locRef.current = { tab: 'intake', label: 'Intake' };
     // 'tables' reports its own (which list) via onNavigate; 'overview' isn't tracked
   }, [tab]);
   // bottom-tab navigation: snapshot where we were when jumping to Overview
@@ -6164,6 +7722,7 @@ function SignedApp({ user }) {
     setResume(null);
     if (r.tab === 'map') selectTab('map');
     else if (r.tab === 'account') selectTab('account');
+    else if (r.tab === 'intake') selectTab('intake');
     else if (r.tab === 'tables') {
       if (r.kind === 'table') openTable(r.id, r.placeId || null);
       else if (r.kind === 'list') openList(r.id);
@@ -6218,7 +7777,9 @@ function SignedApp({ user }) {
   const greetName = profile && profile.name && profile.name !== emailLocal ? profile.name : '';
   let body;
   if (tab === 'overview') {
-    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} />;
+    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} />} />;
+  } else if (tab === 'intake') {
+    body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
   } else if (tab === 'tables') {
     body = <TablesTab user={user} col={col} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {
