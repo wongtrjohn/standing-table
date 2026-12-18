@@ -90,6 +90,8 @@
   .fl .fade-up{animation:flFadeUp .35s ease both;}
   @keyframes flPulse{0%{box-shadow:0 0 0 0 rgba(28,24,21,0.28);}100%{box-shadow:0 0 0 12px rgba(28,24,21,0);}}
   .fl .pulse{animation:flPulse .75s ease-out 2;border-radius:50%;}
+  .fl .pulse-pill{animation:flPulse .75s ease-out 2 both;border-radius:999px;display:inline-flex;}
+  @media (prefers-reduced-motion: reduce){ .fl .pulse,.fl .pulse-pill{animation:none;} }
   @media (prefers-reduced-motion: reduce){ .fl .fade-up{animation:none;} }
   .fl button,.fl [role="button"]{transition:transform .09s ease, filter .09s ease;}
   .fl button:active,.fl [role="button"]:active{transform:scale(0.96);filter:brightness(0.97);}
@@ -5130,6 +5132,9 @@ const MAP_STYLE = [
   { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#E7E6DC' }] },
 ];
 
+// opening view: Singapore with Johor Bahru, before any filter is touched
+const MAP_HOME = { center: { lat: 1.385, lng: 103.815 }, zoom: 11 };
+
 const MAP_PIN = { ink: '#1C1815', ring: '#938B7E', paper: '#FAF7F0' };
 
 // Pin colour follows the score. 9 and above gets its own deep green; below
@@ -5308,6 +5313,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
   const [closing, setClosing] = React.useState(null);
   const [pulse, setPulse] = React.useState(false);
   const refineBtn = React.useRef(null);
+  const lastFit = React.useRef(null);   // filters the map was last framed for
   const [myLoc, setMyLoc] = React.useState(null);   // { lat, lng } once located
   const [locating, setLocating] = React.useState(false);
   const [locErr, setLocErr] = React.useState(null);
@@ -5352,6 +5358,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     return true;
   };
   const filtered = all.filter(matches);
+  const filterSig = [filterVal, cuisine, price, again, favOnly, q.trim(), statuses.want, statuses.visited, statuses.reviewed].join('|');
   const refineCount = (filterVal !== 'all') + (cuisine !== 'all') + (price !== 'all') + (again !== 'all') + (favOnly ? 1 : 0);
   const resetRefine = () => { setFilterVal('all'); setCuisine('all'); setPrice('all'); setAgain('all'); setFavOnly(false); };
 
@@ -5378,9 +5385,8 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     window.loadGoogleMaps().then(maps => {
       if (!alive || !mapEl.current) return;
       if (window.__gmapsAuthFailed) { setState('auth'); return; }
-      const first = groups[0] || { lat: Number(all[0].lat), lng: Number(all[0].lng) };
       mapObj.current = new maps.Map(mapEl.current, {
-        center: { lat: first.lat, lng: first.lng }, zoom: 13,
+        center: MAP_HOME.center, zoom: MAP_HOME.zoom,
         mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
         zoomControl: false, cameraControl: false, rotateControl: false,
         clickableIcons: false, styles: MAP_STYLE, gestureHandling: 'greedy',
@@ -5422,6 +5428,10 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
       markers.current.push(m);
       bounds.extend(pos);
     });
+    // open on Singapore; only re-frame to the pins once a filter changes
+    if (lastFit.current === null) { lastFit.current = filterSig; mapObj.current.setCenter(MAP_HOME.center); mapObj.current.setZoom(MAP_HOME.zoom); return; }
+    if (lastFit.current === filterSig) return;
+    lastFit.current = filterSig;
     if (groups.length === 1) { mapObj.current.setCenter(bounds.getCenter()); mapObj.current.setZoom(15); }
     else if (groups.length > 1) { mapObj.current.fitBounds(bounds, { top: 40, right: 40, bottom: 60, left: 40 }); }
   }, [state, groups]);
@@ -5526,13 +5536,14 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     if (!tuck) { setClosing('slide'); setTimeout(() => { setSheet(null); setClosing(null); }, 280); return; }
     setClosing('press');
     setTimeout(() => setClosing('tuck'), 260);
-    setTimeout(() => { setSheet(null); setClosing(null); setPulse(true); setTimeout(() => setPulse(false), 1500); }, 260 + 560);
+    setTimeout(() => { setSheet(null); setClosing(null); setPulse(true); setTimeout(() => setPulse(false), 1900); }, 260 + 560);
   };
 
-  const statusToggle = (k, l) => {
+  const statusToggle = (k, l, n) => {
     const on = statuses[k];
     return (
-      <button key={k} type="button" onClick={() => setStatuses(s => ({ ...s, [k]: !s[k] }))} aria-pressed={on} title={(on ? 'Hide ' : 'Show ') + l.toLowerCase()} className="sans" style={{
+      <span key={k} className={pulse ? 'pulse-pill' : ''} style={{ borderRadius: 999, display: 'inline-flex', animationDelay: pulse ? (0.15 + n * 0.12) + 's' : undefined }}>
+      <button type="button" onClick={() => setStatuses(s => ({ ...s, [k]: !s[k] }))} aria-pressed={on} title={(on ? 'Hide ' : 'Show ') + l.toLowerCase()} className="sans" style={{
         cursor: 'pointer', padding: '7px 13px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 7, flexShrink: 0,
         fontSize: 13, lineHeight: 1.1,
         border: '1px solid ' + (on ? 'var(--ink)' : 'var(--line)'),
@@ -5542,6 +5553,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
       }}>
         <MapStatusMark status={k} on={on} /> {l}
       </button>
+      </span>
     );
   };
 
@@ -5592,9 +5604,9 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
           }} />
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '12px 0 12px' }}>
-          {statusToggle('want', 'Wishlist')}
-          {statusToggle('visited', 'Visited')}
-          {statusToggle('reviewed', 'Reviewed')}
+          {statusToggle('want', 'Wishlist', 0)}
+          {statusToggle('visited', 'Visited', 1)}
+          {statusToggle('reviewed', 'Reviewed', 2)}
           <span style={{ flex: 1 }} />
           <button onClick={() => setSheet('key')} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', fontSize: 13.5, color: 'var(--ink-2)', textDecoration: 'underline', textUnderlineOffset: 3, textDecorationColor: 'var(--line)' }}>Key</button>
         </div>
