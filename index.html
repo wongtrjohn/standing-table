@@ -4426,6 +4426,7 @@ function Ic({ d, size = 18, c = WM.ink2, sw = 1.7, fill = 'none', style, label }
 // reference intakes — a starting point, not medical advice.
 const NUTS = [
   { k: 'kcal', label: 'Calories', short: 'kcal', u: 'kcal', type: 'target', goal: 2100, icon: 'flame' },
+  { k: 'fluid', label: 'Fluid', short: 'Fluid', u: 'ml', type: 'min', goal: 2000, icon: 'drop' },
   { k: 'protein', label: 'Protein', short: 'Protein', u: 'g', type: 'min', goal: 90, icon: 'egg' },
   { k: 'carbs', label: 'Carbs', short: 'Carbs', u: 'g', type: 'max', goal: 260, icon: 'grain' },
   { k: 'fat', label: 'Fat', short: 'Fat', u: 'g', type: 'max', goal: 70, icon: 'drop' },
@@ -4451,15 +4452,34 @@ const NUTS = [
 ];
 const NUT = {};
 NUTS.forEach(n => { NUT[n.k] = n; });
+// Goals that scale with body weight. Sources (checked Dec 2026):
+//  • kcal 30/kg: ESPEN geriatric guideline's "guiding value" for older adults, to be
+//    adjusted by weight trend (Volkert et al. 2019/2022).
+//  • protein 0.8 g/kg: the RDA, a minimum for healthy adults; 1.0–1.2 g/kg: PROT-AGE
+//    (Bauer 2013) for over-65s and ESCEO (2014) for bone health; 1.4–2.0 g/kg: ISSN
+//    position stand (2017) for people who exercise; ~1.6 g/kg: where extra protein stops
+//    adding muscle in Morton et al. 2018 (BJSM meta-analysis).
+//  • fluid 30 ml/kg: the usual clinical rule of thumb (30–35 ml/kg for adults, 25 ml/kg
+//    over 65, about 1 ml per kcal; AAFP 2021 nutrition support review). EFSA's fixed
+//    reference is 2.0 L (women) / 2.5 L (men) a day including water in food.
+const NUT_REC = {
+  kcal: { perKg: 30, type: 'target', note: 'About 30 kcal per kg is a rough starting point. Adjust it by how your weight trends.' },
+  protein: { perKg: 1.2, type: 'min', note: '0.8 g/kg is the minimum (RDA). 1.0–1.2 g/kg for over-65s and bone health. 1.4–2.0 g/kg if you exercise. Around 1.6 g/kg to build muscle.' },
+  fluid: { perKg: 30, type: 'min', note: 'About 30–35 ml per kg a day for adults (25 ml/kg over 65), more in heat or with fever. Only what you log counts.' },
+};
+// Presets fill a goal set. main / show / items are optional; items override the
+// nutrient defaults, and perKg goals follow your latest weigh-in.
 const TRACK_SETS = [
-  { id: 'basics', name: 'Basics', blurb: 'Protein, carbs, fat, sodium', icon: 'egg', keys: ['protein', 'carbs', 'fat', 'sodium'] },
+  { id: 'basics', name: 'Basics', blurb: 'Calories by body weight, protein, carbs, fat, sodium', icon: 'egg', main: 'kcal', show: ['protein', 'carbs', 'fat', 'sodium'], keys: ['protein', 'carbs', 'fat', 'sodium'], items: { kcal: { perKg: 30, type: 'target' }, protein: { perKg: 0.8 } } },
+  { id: 'liquid', name: 'Liquid diet', blurb: 'Millilitres as the main goal, with calories and protein by body weight', icon: 'cup', main: 'fluid', show: ['kcal', 'protein', 'sugar', 'sodium'], keys: ['kcal', 'protein', 'sugar', 'sodium'], items: { fluid: { perKg: 30 }, kcal: { perKg: 30, type: 'target' }, protein: { perKg: 1.2 } } },
   { id: 'bone', name: 'Bone set', blurb: 'Calcium, D, K, C, B6, B9, B12, magnesium', icon: 'bone', keys: ['calcium', 'vitd', 'vitk', 'vitc', 'b6', 'folate', 'b12', 'magnesium'] },
   { id: 'bonefull', name: 'Bone, full', blurb: 'The bone set plus phosphorus, zinc, copper, manganese, A and potassium', icon: 'bone', keys: ['calcium', 'phosphorus', 'vitd', 'magnesium', 'vitk', 'vitc', 'zinc', 'copper', 'manganese', 'vita', 'b6', 'folate', 'b12', 'potassium'] },
-  { id: 'muscle', name: 'Muscle', blurb: 'Protein, calories, magnesium, B12', icon: 'egg', keys: ['protein', 'magnesium', 'b12', 'iron'] },
+  { id: 'muscle', name: 'Muscle', blurb: 'Protein at 1.6 g per kg, magnesium, B12, iron', icon: 'egg', keys: ['protein', 'magnesium', 'b12', 'iron'], items: { protein: { perKg: 1.6 } } },
   { id: 'heart', name: 'Heart', blurb: 'Sodium & saturated-fat ceilings, fibre, potassium', icon: 'heart', keys: ['sodium', 'satfat', 'fiber', 'potassium'] },
-  { id: 'sugar', name: 'Less sugar', blurb: 'An added-sugar ceiling, plus fibre', icon: 'drop', keys: ['sugar', 'fiber', 'carbs'] },
+  { id: 'sugar', name: 'Less sugar', blurb: 'A sugar ceiling, plus fibre', icon: 'drop', keys: ['sugar', 'fiber', 'carbs'] },
   { id: 'iron', name: 'Iron & energy', blurb: 'Iron, B12, vitamin C, folate', icon: 'drop', keys: ['iron', 'b12', 'vitc', 'folate'] },
 ];
+const INTAKE_MAX_SETS = 5;
 const INTAKE_DEFAULTS = { kcal: 2100, set: 'bone', custom: null, targets: {}, goalKg: null };
 const SLOTS = [
   { k: 'breakfast', label: 'Breakfast', icon: 'sun', tint: WM.honeyT, ink: '#9A6614', empty: 'Add your first bite' },
@@ -4472,7 +4492,7 @@ SLOTS.forEach(s => { SLOT[s.k] = s; });
 
 function intakeSetKeys(st) {
   if (st.set === 'custom') return (st.custom || []).filter(k => NUT[k]);
-  const s = TRACK_SETS.find(x => x.id === st.set) || TRACK_SETS[1];
+  const s = TRACK_SETS.find(x => x.id === st.set) || TRACK_SETS.find(x => x.id === 'bone');
   return s.keys;
 }
 function intakeSetName(st) {
@@ -4484,6 +4504,64 @@ function intakeTarget(st, k) {
   const t = (st.targets || {})[k];
   const d = NUT[k];
   return { goal: t && t.goal != null ? Number(t.goal) : d.goal, type: t && t.type ? t.type : d.type };
+}
+// ── goal sets ───────────────────────────────────────────────────────────────
+// settings.sets: up to 5 of { id, name, icon, main, show: [≤4 keys], items: [{ k, goal, type, perKg }] }
+// settings.activeSet: the set in use. settings.bodyKg: weight for per-kg goals when
+// there's no weigh-in yet. With no set in use, the older single target applies.
+function intakeBodyKg(intake) {
+  const w = (intake && intake.weights) || [];
+  const last = w.length ? Number(w[w.length - 1].kg) : NaN;
+  if (last > 0) return { kg: last, from: 'weigh-in' };
+  const b = Number(((intake && intake.settings) || {}).bodyKg);
+  return b > 0 ? { kg: b, from: 'typed' } : { kg: null, from: null };
+}
+function roundGoal(v, k) {
+  const u = NUT[k] ? NUT[k].u : '';
+  if (u === 'kcal' || u === 'ml' || (u === 'mg' && v >= 50)) return Math.round(v);
+  return v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+}
+// the goal for one set item, worked out at a body weight
+function goalFromItem(it, k, kg) {
+  const d = NUT[k];
+  if (!it) return { goal: d.goal, type: d.type, perKg: null };
+  const perKg = it.perKg != null && it.perKg !== '' && isFinite(Number(it.perKg)) ? Number(it.perKg) : null;
+  let goal = it.goal != null && it.goal !== '' && isFinite(Number(it.goal)) ? Number(it.goal) : d.goal;
+  if (perKg != null) goal = roundGoal(perKg * (kg || 70), k);
+  return { goal: goal > 0 ? goal : d.goal, type: it.type || d.type, perKg };
+}
+function metGoal(v, g) {
+  if (v == null) return false;
+  if (g.type === 'max') return v <= g.goal;
+  if (g.type === 'target') return v >= g.goal * 0.8 && v <= g.goal * 1.05;
+  return v >= g.goal;
+}
+function intakeActiveSet(st) { return ((st && st.sets) || []).find(x => x.id === st.activeSet) || null; }
+// everything the screens need to know about today's goals
+function intakeGoals(intake) {
+  const st = (intake && intake.settings) || INTAKE_DEFAULTS;
+  const body = intakeBodyKg(intake);
+  const set = intakeActiveSet(st);
+  if (!set) {
+    const keys = intakeSetKeys(st);
+    const p = TRACK_SETS.find(x => x.id === st.set);
+    return { set: null, name: intakeSetName(st), icon: p ? p.icon : 'bone', main: 'kcal', show: ['protein', 'carbs', 'fat', 'sodium'], keys, body,
+      goal: (k) => (k === 'kcal' ? { goal: st.kcal || 2100, type: 'target', perKg: null } : intakeTarget(st, k)) };
+  }
+  const items = (set.items || []).filter(it => it && NUT[it.k]);
+  const byK = {}; items.forEach(it => { byK[it.k] = it; });
+  const main = NUT[set.main] ? set.main : 'kcal';
+  const keys = items.map(it => it.k).filter(k => k !== main);
+  const show = (set.show || []).filter(k => NUT[k] && k !== main).slice(0, 4);
+  return { set, name: set.name || 'My set', icon: set.icon || 'leaf', main, show: show.length ? show : keys.slice(0, 4), keys, body,
+    goal: (k) => goalFromItem(byK[k], k, body.kg) };
+}
+// "kcal", "ml", "g protein"
+function mainUnit(k) {
+  const d = NUT[k];
+  if (k === 'kcal') return 'kcal';
+  if (d.u === 'ml') return 'ml';
+  return d.u + ' ' + d.label.toLowerCase();
 }
 function slotForNow(d) {
   const h = (d || new Date()).getHours() + (d || new Date()).getMinutes() / 60;
@@ -4729,6 +4807,13 @@ function intakeDayTotals(entries) {
   Object.keys(by).forEach(d => { out[d] = sumN(by[d]); });
   return out;
 }
+// on / over / light for a day's main-goal total; 'min' goals can't be "over"
+function dayStatusFor(v, goal, type) {
+  if (v == null) return null;
+  if (type === 'min') return v >= goal ? 'on' : 'light';
+  if (type === 'max') return v > goal ? 'over' : 'on';
+  return dayStatus(v, goal);
+}
 function dayStatus(kcal, target) {
   if (kcal == null) return null;
   if (kcal > target * 1.05) return 'over';
@@ -4820,16 +4905,17 @@ function WSheet({ onClose, title, children }) {
 }
 
 // ── calendar: week / month / year, collapsed behind the date button ──────
-function IntakeCalendar({ totals, target, viewDay, today, onPick, weights }) {
+function IntakeCalendar({ totals, target, mk = 'kcal', mtype = 'target', viewDay, today, onPick, weights }) {
+  const uL = ' ' + mainUnit(mk);
   const [zoom, setZoom] = React.useState('month');
   const [anchor, setAnchor] = React.useState(viewDay);
   React.useEffect(() => { setAnchor(viewDay); }, [viewDay]);
   const a = dateOf(anchor);
-  const kcalOf = (iso) => (totals[iso] && totals[iso].kcal != null ? totals[iso].kcal : null);
-  const statusOf = (iso) => (iso > today ? 'future' : iso === today ? 'today' : dayStatus(kcalOf(iso), target));
+  const kcalOf = (iso) => (totals[iso] && totals[iso][mk] != null ? totals[iso][mk] : null);
+  const statusOf = (iso) => (iso > today ? 'future' : iso === today ? 'today' : dayStatusFor(kcalOf(iso), target, mtype));
   const DOT = { on: [WM.olive, WM.olive], over: [WM.clay, WM.clay], light: ['transparent', '#C9A27E'], today: [WM.clay, WM.clay] };
   const period = [];
-  const collect = (iso) => { const k = kcalOf(iso); if (k != null && iso < today) period.push({ iso, k, st: dayStatus(k, target) }); };
+  const collect = (iso) => { const k = kcalOf(iso); if (k != null && iso < today) period.push({ iso, k, st: dayStatusFor(k, target, mtype) }); };
 
   let body = null, title = '';
   if (zoom === 'week') {
@@ -4848,7 +4934,7 @@ function IntakeCalendar({ totals, target, viewDay, today, onPick, weights }) {
           const h = k ? Math.max(6, Math.round(Math.min(k, max) / max * 78)) : 6;
           const bar = !k || st === 'light' ? 'transparent' : st === 'today' ? '#E3A07C' : DOT[st][0];
           return (
-            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (k ? ', ' + fmtInt(k) + ' kcal' : '')} style={{ ...wBtn, height: 132, padding: '6px 0', borderRadius: 14, background: sel ? WM.peach : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 5, color: fut ? WM.faint : WM.ink, cursor: fut ? 'default' : 'pointer' }}>
+            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (k ? ', ' + fmtInt(k) + uL : '')} style={{ ...wBtn, height: 132, padding: '6px 0', borderRadius: 14, background: sel ? WM.peach : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: 5, color: fut ? WM.faint : WM.ink, cursor: fut ? 'default' : 'pointer' }}>
               <span style={{ width: 16, height: h, borderRadius: 8, background: bar, boxShadow: 'inset 0 0 0 1.5px ' + (fut ? '#E2CDB8' : !k ? '#E2CDB8' : st === 'light' ? '#C9A27E' : 'transparent') }} />
               <span style={{ fontSize: 11 }}>{DOWS[i][0]}</span>
               <span style={{ fontSize: 13.5, fontWeight: 600 }}>{dateOf(iso).getDate()}</span>
@@ -4873,7 +4959,7 @@ function IntakeCalendar({ totals, target, viewDay, today, onPick, weights }) {
           const st = statusOf(iso), sel = iso === viewDay, fut = st === 'future', td = st === 'today';
           const dot = st && DOT[st] ? DOT[st] : ['transparent', 'transparent'];
           return (
-            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (kcalOf(iso) ? ', ' + fmtInt(kcalOf(iso)) + ' kcal' : '')} style={{ ...wBtn, height: 44, borderRadius: 22, background: sel ? WM.clay : (td ? WM.peach : 'transparent'), color: sel ? WM.cream : (fut ? WM.faint : WM.ink), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, cursor: fut ? 'default' : 'pointer' }}>
+            <button key={iso} disabled={fut} onClick={() => onPick(iso)} aria-pressed={sel} aria-label={dayLabel(iso) + (kcalOf(iso) ? ', ' + fmtInt(kcalOf(iso)) + uL : '')} style={{ ...wBtn, height: 44, borderRadius: 22, background: sel ? WM.clay : (td ? WM.peach : 'transparent'), color: sel ? WM.cream : (fut ? WM.faint : WM.ink), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, cursor: fut ? 'default' : 'pointer' }}>
               <span style={{ fontSize: 13, fontWeight: td || sel ? 700 : 400 }}>{dateOf(iso).getDate()}</span>
               <span style={{ width: 6, height: 6, borderRadius: 3, background: sel ? WM.cream : dot[0], boxShadow: 'inset 0 0 0 1.5px ' + (sel ? WM.cream : dot[1]) }} />
             </button>
@@ -4889,10 +4975,10 @@ function IntakeCalendar({ totals, target, viewDay, today, onPick, weights }) {
         {MONTHS.map((name, mi) => {
           const dim = new Date(y, mi + 1, 0).getDate();
           let tot = 0, cnt = 0, on = 0;
-          for (let d = 1; d <= dim; d++) { const iso = isoOf(new Date(y, mi, d)); const k = kcalOf(iso); if (k != null && iso < today) { tot += k; cnt++; if (dayStatus(k, target) === 'on') on++; collect(iso); } }
+          for (let d = 1; d <= dim; d++) { const iso = isoOf(new Date(y, mi, d)); const k = kcalOf(iso); if (k != null && iso < today) { tot += k; cnt++; if (dayStatusFor(k, target, mtype) === 'on') on++; collect(iso); } }
           const share = cnt ? on / cnt : 0;
           return (
-            <button key={mi} disabled={!cnt} onClick={() => { setAnchor(isoOf(new Date(y, mi, 1))); setZoom('month'); }} aria-label={name + (cnt ? ', average ' + fmtInt(tot / cnt) + ' kcal' : ', nothing logged')} style={{ ...wBtn, minHeight: 66, padding: '8px 10px', borderRadius: 16, background: !cnt ? '#F7EEE2' : share >= 0.6 ? WM.oliveT : share >= 0.4 ? WM.honeyT : WM.peach3, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, textAlign: 'left', opacity: cnt ? 1 : 0.5, cursor: cnt ? 'pointer' : 'default' }}>
+            <button key={mi} disabled={!cnt} onClick={() => { setAnchor(isoOf(new Date(y, mi, 1))); setZoom('month'); }} aria-label={name + (cnt ? ', average ' + fmtInt(tot / cnt) + uL : ', nothing logged')} style={{ ...wBtn, minHeight: 66, padding: '8px 10px', borderRadius: 16, background: !cnt ? '#F7EEE2' : share >= 0.6 ? WM.oliveT : share >= 0.4 ? WM.honeyT : WM.peach3, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, textAlign: 'left', opacity: cnt ? 1 : 0.5, cursor: cnt ? 'pointer' : 'default' }}>
               <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink }}>{name.slice(0, 3)}</span>
               <span style={{ fontFamily: WM_MONO, fontSize: 12, color: WM.ink2 }}>{cnt ? fmtInt(tot / cnt) : '—'}</span>
               <span style={{ width: '100%' }}><WBar frac={share} color={WM.olive} track="rgba(255,248,239,0.9)" h={5} /></span>
@@ -4965,34 +5051,41 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const st = intake.settings;
   if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
-  if (screen && screen.kind === 'trackers') return <IntakeTrackers intake={intake} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} onClose={() => setScreen(null)} />;
 
   const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
   const t = totals[viewDay] || {};
-  const target = st.kcal || 2100;
-  const eaten = t.kcal || 0;
+  const G = intakeGoals(intake);
+  const mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
+  const target = mg.goal;
+  const eaten = t[mk] || 0;
   const left = target - eaten;
   const isToday = viewDay === today;
-  const prot = intakeTarget(st, 'protein');
-  const setKeys = intakeSetKeys(st);
-  const setMet = setKeys.filter(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); }).length;
+  const prot = G.goal('protein');
+  const setKeys = G.keys;
+  const setMet = setKeys.filter(k => metGoal(t[k], G.goal(k))).length;
   const lastW = intake.weights.length ? intake.weights[intake.weights.length - 1] : null;
   const wc2 = weightChange(intake.weights, 14);
   const hour = new Date().getHours();
   const first = String(name || '').trim().split(/\s+/)[0];
   const greet = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first : '');
-  const line = !isToday ? (eaten ? fmtInt(eaten) + ' kcal that day.' : 'Nothing logged that day.')
-    : eaten === 0 ? 'A fresh page. Log your first bite.'
-    : left > 700 ? 'Plenty of room for a good dinner.' : left > 0 ? 'Nicely paced — a light dinner fits.' : 'Over for today. Tomorrow’s a new page.';
+  const line = !isToday ? (eaten ? fmtAmt(eaten, mk) + ' ' + mu + ' that day.' : 'Nothing logged that day.')
+    : eaten === 0 ? (mk === 'kcal' || !dayRows.length ? 'A fresh page. Log your first bite.' : 'No ' + NUT[mk].label.toLowerCase() + ' logged yet today.')
+    : mk === 'kcal' ? (left > 700 ? 'Plenty of room for a good dinner.' : left > 0 ? 'Nicely paced — a light dinner fits.' : 'Over for today. Tomorrow’s a new page.')
+    : left > 0 ? (mg.type === 'max' ? 'Room to spare.' : 'Keep going, you’re ' + Math.round(eaten / target * 100) + '% there.')
+    : mg.type === 'max' ? 'Over for today. Tomorrow’s a new page.' : 'Goal met. Nicely done.';
+  const overBad = left < 0 && mg.type !== 'min';
 
   const pins = [
     { id: 'protein', name: 'Protein', icon: IP.egg, frac: (t.protein || 0) / prot.goal, sub: fmtInt(t.protein || 0) + '/' + fmtInt(prot.goal) + ' g', color: WM.clay, track: '#F3CDB8', tint: WM.peach3 },
-    { id: 'set', name: intakeSetName(st), icon: (TRACK_SETS.find(s => s.id === st.set) || { icon: 'bone' }).icon === 'bone' ? IP.bone : IP.leaf, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length, color: WM.olive, track: WM.oliveTrack, tint: WM.oliveT },
+    { id: 'set', name: G.name, icon: G.icon === 'bone' ? IP.bone : IP.leaf, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length, color: WM.olive, track: WM.oliveTrack, tint: WM.oliveT },
     { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + (wc2 != null ? (wc2 <= 0 ? ' ↓' : ' ↑') + Math.abs(wc2).toFixed(1) : '') : 'Log it', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
   ];
-  const macroRows = ['protein', 'carbs', 'fat', 'sodium'].map(k => { const g = intakeTarget(st, k); const v = t[k] || 0; return { k, v, g, frac: v / g.goal, color: k === 'sodium' ? WM.clay2 : k === 'protein' ? WM.clay : k === 'carbs' ? '#D98A4E' : WM.honey }; });
-  const lowest = setKeys.map(k => { const g = intakeTarget(st, k); return { k, f: g.type === 'max' ? 1 : (t[k] || 0) / g.goal }; }).sort((a, b) => a.f - b.f)[0];
+  const SUB_COLORS = [WM.clay, '#D98A4E', WM.honey, WM.clay2];
+  const macroRows = G.show.map((k, i) => { const g = G.goal(k); const v = t[k] || 0; return { k, v, g, frac: v / g.goal, color: SUB_COLORS[i % 4] }; });
+  const subAmt = (v, g, k) => (NUT[k].u === 'mg' && g >= 1000 ? [(v / 1000).toFixed(1), '/' + (g / 1000).toFixed(1) + 'g'] : [fmtAmt(v, k), '/' + fmtAmt(g, k) + (NUT[k].u === 'kcal' ? '' : NUT[k].u)]);
+  const lowest = setKeys.map(k => { const g = G.goal(k); return { k, f: g.type === 'max' ? 1 : (t[k] || 0) / g.goal }; }).sort((a, b) => a.f - b.f)[0];
 
   const saveSlot = async (slot) => {
     const rows = dayRows.filter(r => r.slot === slot);
@@ -5018,28 +5111,28 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
       </div>
-      {calOpen && <IntakeCalendar totals={totals} target={target} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} />}
+      {calOpen && <IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} />}
 
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtInt(left) + ' kcal to go' : fmtInt(-left) + ' kcal over') + '. Tap for protein, carbs and fat'} style={{ ...wBtn }}>
-          <WRing size={206} r={88} stroke={12} frac={eaten / target} color={left < 0 ? WM.clay2 : WM.clay} track={WM.track}>
-            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}>{fmtInt(Math.abs(left))}</span>
-            <span style={{ fontSize: 13, color: WM.ink3 }}>{left >= 0 ? 'kcal to go' : 'kcal over'}</span>
-            <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}>{fmtInt(eaten)} of {fmtInt(target)}</span>
+        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + '. Tap for ' + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
+          <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={WM.track}>
+            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}>{fmtAmt(Math.abs(left), mk)}</span>
+            <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
+            <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}>{fmtAmt(eaten, mk)} of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
           </WRing>
         </button>
         <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink2, textAlign: 'center' }}>{line}</span>
         {macros ? (
-          <div style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
+          <div style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + Math.max(1, macroRows.length) + ', minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
             {macroRows.map(m => (
               <div key={m.k} style={{ display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: WM.ink3 }}><Ic d={IP[NUT[m.k].icon]} size={13} c={m.color} sw={1.9} />{NUT[m.k].short}</span>
-                <span style={{ fontFamily: WM_MONO, fontSize: 12.5, whiteSpace: 'nowrap' }}>{m.k === 'sodium' ? (m.v / 1000).toFixed(1) + '/' + (m.g.goal / 1000).toFixed(1) + 'g' : fmtInt(m.v) + '/' + fmtInt(m.g.goal) + 'g'}</span>
+                <span style={{ fontFamily: WM_MONO, fontSize: 12.5, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline' }}><span>{subAmt(m.v, m.g.goal, m.k)[0]}</span><span style={{ fontSize: 11, color: WM.ink3 }}>{subAmt(m.v, m.g.goal, m.k)[1]}</span></span>
                 <WBar frac={m.frac} color={m.color} h={5} />
               </div>
             ))}
           </div>
-        ) : <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3 }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />Tap the ring for protein, carbs &amp; fat</span>}
+        ) : macroRows.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3, textAlign: 'center' }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />{'Tap the ring for ' + macroRows.map(m => NUT[m.k].short === 'kcal' ? 'calories' : NUT[m.k].label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' & $1')}</span>}
       </section>
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -5064,12 +5157,12 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         {pin === 'set' && (
           <div style={{ padding: '16px 18px', background: WM.oliveT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <IntakePanelHead icon={IP.bone} ink={WM.olive2} text={intakeSetName(st)} />
+              <IntakePanelHead icon={G.icon === 'bone' ? IP.bone : IP.leaf} ink={WM.olive2} text={G.name} />
               <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.olive2, fontWeight: 600 }}>Edit set</button>
             </div>
             {setKeys.map(k => {
-              const g = intakeTarget(st, k), v = t[k];
-              const met = v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal);
+              const g = G.goal(k), v = t[k];
+              const met = metGoal(v, g);
               return (
                 <div key={k} style={{ display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr) 88px', gap: 10, alignItems: 'center' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden' }}><Ic d={met ? IP.check : 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12'} size={13} c={met ? WM.olive : '#D9895A'} sw={2.2} />{NUT[k].label}</span>
@@ -5145,9 +5238,18 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 4px 0', fontSize: 12, color: WM.ink3 }}>
           <Ic d={IP.lock} size={13} c={WM.ink3} sw={1.5} />Just for you. Meals from a shared list show on that list.
         </div>
-        <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 40, padding: '0 4px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2 }}><Ic d={IP.target} size={15} c={WM.ink2} />Calorie target &amp; what you track</button>
       </section>
       {isToday && <div style={{ paddingTop: 18 }}><IntakeWeekCard intake={intake} today={today} /></div>}
+      <div style={{ padding: isToday ? '0 16px' : '18px 16px 0' }}>
+        <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+          <span style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={22} c={WM.cream} /></span>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ fontSize: 16, fontWeight: 600 }}>Set my nutrition goals</span>
+            <span style={{ fontSize: 12.5, opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{G.set ? 'Using “' + G.name + '” · ' + NUT[mk].label + ' ' + fmtAmt(target, mk) + ' ' + NUT[mk].u : 'Make your own sets: calories, ml, protein by body weight…'}</span>
+          </span>
+          <Ic d={IP.chev} size={16} c={WM.cream} />
+        </button>
+      </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
     </div>
   );
@@ -5308,23 +5410,28 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
 const PRODUCT_SAMPLES = [
   {
     id: 'sample-ensure-plus', sample: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
-    n: { kcal: 356, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
+    n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
     note: 'From the Singapore pack label (per 237 ml). Vitamin A is 692 IU retinol + 692 IU beta-carotene, counted as 277 µg RE. Fibre isn’t listed on the pack.',
   },
   {
     id: 'sample-resource-2', sample: true, name: 'Resource 2.0 (vanilla)', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
-    n: { kcal: 400, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 },
+    n: { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 },
     note: 'From the Singapore bottle label (per 200 ml).',
   },
   {
     id: 'sample-resource-fruit', sample: true, name: 'Resource Fruit', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
-    n: { kcal: 300, protein: 8, fat: 0, satfat: 0, carbs: 67, sugar: 13.6, sodium: 30, vitd: 2.6, vitk: 10, vitc: 26, vita: 260, b6: 0.48, folate: 62, b12: 0.6 },
+    n: { kcal: 300, fluid: 200, protein: 8, fat: 0, satfat: 0, carbs: 67, sugar: 13.6, sodium: 30, vitd: 2.6, vitk: 10, vitc: 26, vita: 260, b6: 0.48, folate: 62, b12: 0.6 },
     note: 'Nestlé Singapore and Malaysia panel (200 ml). Calcium, potassium, magnesium and zinc aren’t declared, so they stay blank rather than zero.',
   },
   {
     id: 'sample-clear-whey', sample: true, name: 'Clear Whey Isolate', brand: 'Myprotein', serving: '1 scoop · 25 g (in ~400 ml water)',
-    n: { kcal: 80, protein: 20, fat: 0, carbs: 0, sugar: 0, sodium: 10, calcium: 10 },
-    note: 'Myprotein label for the Lemonade flavour. Other flavours run 80–86 kcal. Water adds nothing.',
+    n: { kcal: 80, fluid: 400, protein: 20, fat: 0, carbs: 0, sugar: 0, sodium: 10, calcium: 10 },
+    note: 'Myprotein label for the Lemonade flavour. Other flavours run 80–86 kcal. Fluid counts the ~400 ml of water it’s mixed with.',
+  },
+  {
+    id: 'sample-water', sample: true, name: 'Water', brand: '', serving: '1 glass · 250 ml',
+    n: { kcal: 0, fluid: 250 },
+    note: 'For counting fluid. Change the serving to suit your glass or bottle.',
   },
 ];
 function intakeProducts(intake) {
@@ -5337,7 +5444,12 @@ function intakeProducts(intake) {
   const hidden = st.hiddenSamples || [];
   const replaced = mine.map(p => p.fromSample).filter(Boolean);
   const samples = PRODUCT_SAMPLES.filter(s => !hidden.includes(s.id) && !replaced.includes(s.id));
-  return mine.concat(friends, samples);
+  // copies of a sample made before fluid (ml) was tracked pick up the sample's ml
+  const withMl = mine.map(p => {
+    const smp = p.fromSample && (!p.n || p.n.fluid == null) ? PRODUCT_SAMPLES.find(x => x.id === p.fromSample) : null;
+    return smp && smp.n.fluid != null ? { ...p, n: { ...(p.n || {}), fluid: smp.n.fluid } } : p;
+  });
+  return withMl.concat(friends, samples);
 }
 // what you log most, kept on this device only (no database writes)
 function intakeUsage() { try { return JSON.parse(localStorage.getItem('st7-intake-usage') || '{}'); } catch (e) { return {}; } }
@@ -5850,8 +5962,8 @@ function QuickAdd({ onAdd, initialName }) {
   const [name, setName] = React.useState(initialName || '');
   const [vals, setVals] = React.useState({});
   const [more, setMore] = React.useState(false);
-  const keys = more ? NUTS.map(n => n.k) : ['kcal', 'protein', 'carbs', 'fat', 'sodium'];
-  const ok = name.trim() && vals.kcal;
+  const keys = more ? NUTS.map(n => n.k) : ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sodium'];
+  const ok = name.trim() && (vals.kcal || vals.fluid);
   const add = () => {
     if (!ok) return;
     const base = {};
@@ -5967,64 +6079,227 @@ function IntakeWeight({ intake, onClose }) {
   );
 }
 
-// ── trackers: calorie target, sets, per-nutrient goals ───────────────────
-function IntakeTrackers({ intake, onClose }) {
+// ── My Nutrition Goals: up to 5 sets, each built from presets and metrics ──
+function setItemDefault(k, over) {
+  const r = NUT_REC[k] || {}, o = over || {};
+  return { k, type: o.type || r.type || NUT[k].type, perKg: o.perKg != null ? o.perKg : (r.perKg != null ? r.perKg : null), goal: o.goal != null ? o.goal : NUT[k].goal };
+}
+function applyPreset(d, p) {
+  const items = d.items.slice();
+  const keys = Array.from(new Set([p.main].concat(p.keys || []).filter(k => k && NUT[k])));
+  keys.forEach(k => {
+    const it = setItemDefault(k, (p.items || {})[k]);
+    const i = items.findIndex(x => x.k === k);
+    if (i >= 0) items[i] = it; else items.push(it); // the newer preset wins
+  });
+  const main = p.main || d.main;
+  if (!items.some(x => x.k === main)) items.unshift(setItemDefault(main));
+  const show = (p.show ? p.show : Array.from(new Set(d.show.concat(p.keys || []))))
+    .filter(k => k !== main && items.some(x => x.k === k)).slice(0, 4);
+  return { ...d, items, main, show, icon: p.icon === 'bone' || d.icon === 'bone' ? 'bone' : p.icon, presets: d.presets.filter(x => x !== p.id).concat([p.id]) };
+}
+const GOAL_TYPES = { min: 'at least', max: 'at most', target: 'about' };
+const NEXT_TYPE = { min: 'max', max: 'target', target: 'min' };
+
+function IntakeGoalsScreen({ intake, onClose }) {
   const st = intake.settings;
-  const [kcal, setKcal] = React.useState(String(st.kcal || 2100));
-  const [set, setSet] = React.useState(st.set || 'bone');
-  const [custom, setCustom] = React.useState(st.custom || ['protein', 'calcium', 'vitd']);
-  const [targets, setTargets] = React.useState(st.targets || {});
-  const keys = set === 'custom' ? custom : (TRACK_SETS.find(s => s.id === set) || TRACK_SETS[1]).keys;
-  const shown = Array.from(new Set(['protein'].concat(keys)));
-  const tgt = (k) => { const t = targets[k] || {}; return { goal: t.goal != null ? t.goal : NUT[k].goal, type: t.type || NUT[k].type }; };
-  const save = () => { intake.saveSettings({ kcal: parseFloat(kcal) || 2100, set, custom, targets }); onClose(); };
+  const sets = st.sets || [];
+  const body = intakeBodyKg(intake);
+  const [editing, setEditing] = React.useState(null); // a set, or 'new'
+  const [kgText, setKgText] = React.useState(st.bodyKg ? String(st.bodyKg) : '');
+  if (editing) return <IntakeSetEditor intake={intake} set={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />;
+  const full = sets.length >= INTAKE_MAX_SETS;
   return (
     <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title="What you track" />
-      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, background: WM.peach, borderRadius: 20, padding: '12px 14px' }}>
-          <Ic d={IP.flame} size={20} c={WM.clay2} />
-          <span style={{ flex: 1, fontSize: 15, fontWeight: 600 }}>Daily calories</span>
-          <input value={kcal} onChange={e => setKcal(e.target.value)} inputMode="numeric" aria-label="Daily calorie target" style={{ width: 90, minHeight: 40, borderRadius: 12, border: 0, background: WM.cream, textAlign: 'right', padding: '0 10px', fontFamily: WM_MONO, fontSize: 15 }} />
-          <span style={{ fontSize: 12.5, color: WM.ink3 }}>kcal</span>
-        </label>
-        <div>
-          <div style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, margin: '0 4px 8px' }}>Pick a set</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-            {TRACK_SETS.concat([{ id: 'custom', name: 'My own', blurb: 'Choose any nutrients', icon: 'pencil' }]).map(s => (
-              <button key={s.id} onClick={() => setSet(s.id)} aria-pressed={set === s.id} style={{ ...wBtn, minHeight: 74, padding: 12, borderRadius: 18, textAlign: 'left', background: set === s.id ? WM.oliveT : WM.card, boxShadow: 'inset 0 0 0 2px ' + (set === s.id ? WM.olive : WM.line), display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={IP[s.icon] || IP.leaf} size={15} c={set === s.id ? WM.olive2 : WM.ink3} />{s.name}</span>
-                <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.35 }}>{s.blurb}</span>
-              </button>
-            ))}
-          </div>
+      <WTop onBack={onClose} title="My Nutrition Goals" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ background: WM.honeyT, borderRadius: 20, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}><Ic d={IP.scale} size={17} c={WM.honey2} />
+            {body.from === 'weigh-in' ? 'Goals by body weight use ' + body.kg.toFixed(1) + ' kg' : body.kg ? 'Goals by body weight use ' + body.kg + ' kg' : 'Add your weight for goals by body weight'}</span>
+          <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{body.from === 'weigh-in' ? 'Your latest weigh-in. Log a new weight and these goals follow it.' : 'No weigh-ins yet, so type your weight. Once you log weigh-ins, the latest one is used.'}</span>
+          {body.from !== 'weigh-in' && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <WInput value={kgText} onChange={setKgText} inputMode="decimal" placeholder="Your weight in kg" label="Your weight in kg" />
+              <WPill kind="soft" onClick={() => { const v = parseFloat(kgText); intake.saveSettings({ bodyKg: v > 20 && v < 400 ? v : null }); }} style={{ minHeight: 44, fontSize: 14 }}>Set</WPill>
+            </div>
+          )}
         </div>
-        {set === 'custom' && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {NUTS.filter(n => n.k !== 'kcal').map(n => {
-              const on = custom.includes(n.k);
-              return <button key={n.k} onClick={() => setCustom(c => on ? c.filter(x => x !== n.k) : c.concat([n.k]))} aria-pressed={on} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: on ? WM.olive : WM.card, color: on ? WM.cream : WM.ink, boxShadow: 'inset 0 0 0 1.5px ' + (on ? WM.olive : WM.line), fontSize: 13 }}>{n.label}</button>;
+
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '4px 4px 0' }}>
+          <span style={{ fontFamily: WM_SERIF, fontSize: 24, fontWeight: 600 }}>My sets</span>
+          <span style={{ fontSize: 12.5, color: WM.ink3 }}>{sets.length + ' of ' + INTAKE_MAX_SETS}</span>
+        </div>
+        {sets.length === 0 && (
+          <div style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 16, fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>
+            No sets yet. Tap <strong>New set</strong>, add presets such as Basics, Liquid diet or Bone set, then adjust any metric.
+            <div style={{ marginTop: 8, fontSize: 12.5, color: WM.ink3 }}>{'Until then: ' + fmtInt(st.kcal || 2100) + ' kcal a day and the ' + intakeSetName(st) + '.'}</div>
+          </div>
+        )}
+        {sets.map(x => {
+          const on = x.id === st.activeSet;
+          const main = NUT[x.main] ? x.main : 'kcal';
+          const g = goalFromItem((x.items || []).find(it => it.k === main), main, body.kg);
+          return (
+            <div key={x.id} style={{ background: on ? WM.peach : WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.clay : '1px ' + WM.line), padding: '12px 12px 12px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15.5, fontWeight: 600 }}>{x.name}{on && <span style={{ ...chipSt(WM.clay, WM.cream), minHeight: 22, fontSize: 11, padding: '0 8px' }}>In use</span>}</span>
+                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.perKg != null ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more'}</span>
+              </span>
+              {!on && <button onClick={() => intake.saveSettings({ activeSet: x.id })} style={{ ...wBtn, minHeight: 40, padding: '0 14px', borderRadius: 20, background: WM.clay, color: WM.cream, fontSize: 13, fontWeight: 600 }}>Use</button>}
+              <button onClick={() => setEditing(x)} aria-label={'Edit ' + x.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: on ? WM.cream : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={16} c={WM.ink2} /></button>
+            </div>
+          );
+        })}
+        <WPill onClick={() => setEditing('new')} disabled={full} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.2} />New set</WPill>
+        {full && <span style={{ fontSize: 12.5, color: WM.ink3, textAlign: 'center' }}>You have 5 sets, the most for now. Delete one to make another.</span>}
+        <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>Goals are general reference values for adults, a starting point and not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease or a fluid limit.</span>
+      </div>
+    </div>
+  );
+}
+
+function IntakeSetEditor({ intake, set, onClose }) {
+  const st = intake.settings;
+  const body = intakeBodyKg(intake);
+  const kg = body.kg || 70;
+  const blank = { id: null, name: '', icon: 'leaf', main: 'kcal', show: [], items: [setItemDefault('kcal')], presets: [] };
+  const [d, setD] = React.useState(() => set ? { ...blank, ...set, items: (set.items || []).map(it => ({ ...it })), show: (set.show || []).slice(), presets: (set.presets || []).slice() } : blank);
+  const [presetsOpen, setPresetsOpen] = React.useState(!set);
+  const [adding, setAdding] = React.useState(false);
+  const [mainPick, setMainPick] = React.useState(false);
+  const [useNow, setUseNow] = React.useState(!set || set.id === st.activeSet || !st.activeSet);
+  const [confirmDel, setConfirmDel] = React.useState(false);
+  const [msg, setMsg] = React.useState('');
+  const has = (k) => d.items.some(x => x.k === k);
+  const upd = (k, patch) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { ...it, ...patch } : it) }));
+  const computed = (it) => goalFromItem({ ...it, goal: parseFloat(it.goal), perKg: it.perKg === '' || it.perKg == null ? null : parseFloat(it.perKg) }, it.k, kg).goal;
+  const suggested = d.presets.map(id => (TRACK_SETS.find(p => p.id === id) || {}).name).filter(Boolean).join(' + ') || 'My set';
+  const setMain = (k) => setD(x => ({ ...x, main: k, items: x.items.some(it => it.k === k) ? x.items : [setItemDefault(k)].concat(x.items), show: x.show.filter(s => s !== k) }));
+  const toggleShow = (k) => setD(x => x.show.includes(k) ? { ...x, show: x.show.filter(s => s !== k) } : x.show.length >= 4 ? x : { ...x, show: x.show.concat([k]) });
+  const remove = (k) => setD(x => ({ ...x, items: x.items.filter(it => it.k !== k), show: x.show.filter(s => s !== k) }));
+  const togglePerKg = (it) => {
+    if (it.perKg != null && it.perKg !== '') upd(it.k, { perKg: null, goal: computed(it) });
+    else { const r = NUT_REC[it.k]; const g = parseFloat(it.goal) || NUT[it.k].goal; upd(it.k, { perKg: r && r.perKg != null ? r.perKg : Math.round(g / kg * 100) / 100 }); }
+  };
+  const save = () => {
+    const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
+    const items = d.items.filter(it => NUT[it.k]).slice(0, 40).map(it => {
+      const perKg = it.perKg == null || it.perKg === '' ? null : num(it.perKg, 0.001, 1000);
+      const goal = num(it.goal, 0.001, 100000);
+      return { k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg, goal: perKg != null ? computed({ ...it, perKg }) : (goal != null ? goal : NUT[it.k].goal) };
+    });
+    if (!items.some(it => it.k === d.main)) { setMsg('Choose a main metric.'); return; }
+    const id = d.id || 'set-' + Date.now().toString(36);
+    const clean = { id, name: (d.name.trim() || suggested).slice(0, 40), icon: d.icon, main: d.main, show: d.show.filter(k => k !== d.main && items.some(it => it.k === k)).slice(0, 4), items, presets: d.presets.slice(0, 12) };
+    const sets = st.sets || [];
+    if (!d.id && sets.length >= INTAKE_MAX_SETS) { setMsg('You already have 5 sets.'); return; }
+    const next = d.id ? sets.map(x => x.id === id ? clean : x) : sets.concat([clean]);
+    intake.saveSettings({ sets: next, activeSet: useNow ? id : (st.activeSet || id) });
+    onClose();
+  };
+  const del = () => {
+    const next = (st.sets || []).filter(x => x.id !== d.id);
+    intake.saveSettings({ sets: next, activeSet: st.activeSet === d.id ? (next[0] ? next[0].id : null) : st.activeSet });
+    onClose();
+  };
+  const numBox = { width: 74, minHeight: 38, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 13.5, boxSizing: 'border-box' };
+  const sectionHead = (t, right) => <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '6px 4px 0' }}><span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600 }}>{t}</span>{right}</div>;
+
+  const row = (it, isMain) => {
+    const k = it.k, n = NUT[k], pk = it.perKg != null && it.perKg !== '';
+    const shown = d.show.includes(k);
+    return (
+      <div key={k} style={{ padding: '10px 12px', background: isMain ? WM.peach : WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + (isMain ? 'rgba(168,64,28,0.2)' : WM.line), display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+          <Ic d={IP[n.icon] || IP.leaf} size={16} c={isMain ? WM.clay2 : WM.ink3} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 600 }}>{n.label}</span>
+          {isMain ? <button onClick={() => setMainPick(o => !o)} aria-expanded={mainPick} style={{ ...wBtn, minHeight: 34, padding: '0 12px', borderRadius: 17, background: WM.cream, fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Change</button> : (<>
+            <button onClick={() => toggleShow(k)} aria-pressed={shown} disabled={!shown && d.show.length >= 4} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: shown ? WM.clay : WM.peach2, color: shown ? WM.cream : WM.ink2, fontSize: 11.5, fontWeight: 600, opacity: !shown && d.show.length >= 4 ? 0.45 : 1 }}>{shown ? 'Under ring ✓' : 'Under ring'}</button>
+            <button onClick={() => remove(k)} aria-label={'Remove ' + n.label} style={{ ...wBtn, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={13} c={WM.ink3} sw={2} /></button>
+          </>)}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button onClick={() => upd(k, { type: NEXT_TYPE[it.type] || 'min' })} aria-label={n.label + ': ' + GOAL_TYPES[it.type] + '. Tap to change'} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: it.type === 'max' ? WM.roseT : it.type === 'target' ? WM.honeyT : WM.oliveT, color: it.type === 'max' ? WM.rose : it.type === 'target' ? WM.honey2 : WM.olive2, fontSize: 11.5, fontWeight: 600, flexShrink: 0 }}>{GOAL_TYPES[it.type] || 'at least'}</button>
+          <input value={pk ? it.perKg : it.goal} onChange={e => upd(k, pk ? { perKg: e.target.value } : { goal: e.target.value })} inputMode="decimal" aria-label={n.label + (pk ? ' per kg of body weight' : ' goal')} style={numBox} />
+          <span style={{ fontSize: 12, color: WM.ink3, flexShrink: 0 }}>{pk ? n.u + '/kg' : n.u}</span>
+          <span style={{ flex: 1 }} />
+          <button role="switch" aria-checked={pk} onClick={() => togglePerKg(it)} aria-label={'Tie ' + n.label + ' to body weight'} style={{ ...wBtn, minHeight: 32, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: WM.ink2, flexShrink: 0 }}>
+            <span style={{ width: 34, height: 20, borderRadius: 10, background: pk ? WM.olive : '#D8CBB8', position: 'relative', transition: 'background .15s' }}><span style={{ position: 'absolute', top: 2, left: pk ? 16 : 2, width: 16, height: 16, borderRadius: 8, background: WM.cream, transition: 'left .15s' }} /></span>per kg
+          </button>
+        </div>
+        {pk && <span style={{ fontSize: 12, color: WM.olive2 }}>{'= ' + fmtAmt(computed(it), k) + ' ' + n.u + ' a day at ' + (body.kg ? kg.toFixed(1) + ' kg' : '70 kg (add your weight)')}</span>}
+        {NUT_REC[k] && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.45 }}>{NUT_REC[k].note}</span>}
+      </div>
+    );
+  };
+
+  const mainItem = d.items.find(it => it.k === d.main);
+  const others = d.items.filter(it => it.k !== d.main);
+  const addable = NUTS.filter(n => !has(n.k));
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title={set ? 'Edit set' : 'New set'} />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <WInput value={d.name} onChange={(v) => setD(x => ({ ...x, name: v }))} placeholder={'Name, e.g. ' + suggested} label="Set name" />
+
+        {sectionHead('Presets', <button onClick={() => setPresetsOpen(o => !o)} aria-expanded={presetsOpen} style={{ ...wBtn, minHeight: 32, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{presetsOpen ? 'Hide' : 'Add a preset'}</button>)}
+        {presetsOpen && (<>
+          <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Add one or more. Where two presets set the same metric, the one added last wins. Goals marked per kg follow your body weight.</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {TRACK_SETS.map(p => {
+              const added = d.presets.includes(p.id);
+              return (
+                <button key={p.id} onClick={() => setD(x => applyPreset(x, p))} aria-label={(added ? 'Add again: ' : 'Add preset: ') + p.name} style={{ ...wBtn, minHeight: 78, padding: 12, borderRadius: 18, textAlign: 'left', background: added ? WM.oliveT : WM.card, boxShadow: 'inset 0 0 0 ' + (added ? '2px ' + WM.olive : '1.5px ' + WM.line), display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={added ? IP.check : (IP[p.icon] || IP.leaf)} size={15} c={added ? WM.olive2 : WM.ink3} sw={added ? 2.2 : 1.6} />{p.name}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.35 }}>{p.blurb}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>)}
+
+        {sectionHead('Main metric')}
+        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px' }}>The big ring on Intake and Home.</span>
+        {mainItem && row(mainItem, true)}
+        {mainPick && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} aria-label="Choose the main metric">
+            {NUTS.map(n => <button key={n.k} onClick={() => { setMain(n.k); setMainPick(false); }} aria-pressed={d.main === n.k} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: d.main === n.k ? WM.clay : WM.card, color: d.main === n.k ? WM.cream : WM.ink, boxShadow: 'inset 0 0 0 1.5px ' + (d.main === n.k ? WM.clay : WM.line), fontSize: 13 }}>{n.label + ' (' + n.u + ')'}</button>)}
+          </div>
+        )}
+
+        {sectionHead('Other metrics', <span style={{ fontSize: 12, color: WM.ink3 }}>{d.show.length + ' of 4 under the ring'}</span>)}
+        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show when you tap the ring. All of them count toward the set’s bubble.</span>
+        {others.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, margin: '0 4px' }}>None yet. Add a preset above, or a metric below.</span>}
+        {others.map(it => row(it, false))}
+        <button onClick={() => setAdding(o => !o)} aria-expanded={adding} style={{ ...wBtn, minHeight: 46, borderRadius: 23, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={adding ? IP.up : IP.plus} size={15} c={WM.ink2} sw={2} />New metric</button>
+        {adding && (
+          <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '4px 4px' }}>
+            {addable.length === 0 && <div style={{ padding: 12, fontSize: 13, color: WM.ink3 }}>Every metric is already in this set.</div>}
+            {addable.map(n => {
+              const it = setItemDefault(n.k);
+              const g = goalFromItem(it, n.k, kg);
+              return (
+                <button key={n.k} onClick={() => setD(x => ({ ...x, items: x.items.concat([setItemDefault(n.k)]), show: x.show.length < 4 ? x.show.concat([n.k]) : x.show }))} aria-label={'Add ' + n.label} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', borderBottom: '1px solid ' + WM.line2 }}>
+                  <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
+                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 14 }}>{n.label}</span>
+                    <span style={{ fontSize: 11.5, color: WM.ink3 }}>{GOAL_TYPES[it.type] + ' ' + (it.perKg != null ? it.perKg + ' ' + n.u + '/kg · ' + fmtAmt(g.goal, n.k) + ' ' + n.u : fmtAmt(g.goal, n.k) + ' ' + n.u)}</span>
+                  </span>
+                  <Ic d={IP.plus} size={15} c={WM.clay2} sw={2} />
+                </button>
+              );
             })}
           </div>
         )}
-        <div>
-          <div style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, margin: '0 4px 4px' }}>Goals</div>
-          <div style={{ fontSize: 12, color: WM.ink3, margin: '0 4px 8px' }}>Tap “at least” / “at most” to switch. Defaults are adult reference intakes — a starting point, not medical advice.</div>
-          {shown.map(k => {
-            const g = tgt(k);
-            return (
-              <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px', borderBottom: '1px solid ' + WM.line2 }}>
-                <Ic d={IP[NUT[k].icon]} size={15} c={WM.ink3} />
-                <span style={{ flex: 1, fontSize: 14 }}>{NUT[k].label}</span>
-                <button onClick={() => setTargets(t => ({ ...t, [k]: { ...g, type: g.type === 'max' ? 'min' : 'max' } }))} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: g.type === 'max' ? WM.roseT : WM.oliveT, color: g.type === 'max' ? WM.rose : WM.olive2, fontSize: 11.5, fontWeight: 600 }}>{g.type === 'max' ? 'at most' : 'at least'}</button>
-                <input value={g.goal} onChange={e => setTargets(t => ({ ...t, [k]: { ...g, goal: e.target.value } }))} inputMode="decimal" aria-label={NUT[k].label + ' goal'} style={{ width: 70, minHeight: 36, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 13 }} />
-                <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
-              </div>
-            );
-          })}
-        </div>
+
+        <button role="switch" aria-checked={useNow} onClick={() => setUseNow(u => !u)} style={{ ...wBtn, minHeight: 48, marginTop: 6, display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: WM.ink, textAlign: 'left' }}>
+          <span style={{ width: 40, height: 24, borderRadius: 12, background: useNow ? WM.olive : '#D8CBB8', position: 'relative', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: useNow ? 19 : 3, width: 18, height: 18, borderRadius: 9, background: WM.cream }} /></span>
+          Use this set now
+        </button>
+        {set && <button onClick={() => confirmDel ? del() : setConfirmDel(true)} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13, color: WM.rose, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.trash} size={14} c={WM.rose} />{confirmDel ? 'Tap again to delete this set' : 'Delete this set'}</button>}
+        {msg && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{msg}</span>}
       </div>
-      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}><WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save</WPill></div>
+      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}><WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save set</WPill></div>
     </div>
   );
 }
@@ -6032,17 +6307,17 @@ function IntakeTrackers({ intake, onClose }) {
 // ── Home card ─────────────────────────────────────────────────────────────
 // the past seven days, ending yesterday
 function intakeWeek(intake, todayIso) {
-  const st = intake.settings, target = st.kcal || 2100, keys = intakeSetKeys(st);
+  const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), keys = G.keys;
   const totals = intakeDayTotals(intake.entries);
-  let logged = 0, kcal = 0, protein = 0, onTarget = 0, setDays = 0;
+  let logged = 0, main = 0, protein = 0, onTarget = 0, setDays = 0;
   for (let i = 1; i <= 7; i++) {
     const t = totals[addDays(todayIso, -i)];
-    if (!t || t.kcal == null) continue;
-    logged++; kcal += t.kcal || 0; protein += t.protein || 0;
-    if (dayStatus(t.kcal, target) === 'on') onTarget++;
-    if (keys.length && keys.every(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); })) setDays++;
+    if (!t || (t.kcal == null && t[mk] == null)) continue;
+    logged++; main += t[mk] || 0; protein += t.protein || 0;
+    if (dayStatusFor(t[mk] || 0, mg.goal, mg.type) === 'on') onTarget++;
+    if (keys.length && keys.every(k => metGoal(t[k], G.goal(k)))) setDays++;
   }
-  return { logged, avgKcal: logged ? kcal / logged : null, avgProtein: logged ? protein / logged : null, onTarget, setDays, setName: intakeSetName(st), proteinGoal: intakeTarget(st, 'protein').goal, target };
+  return { logged, mk, avgMain: logged ? main / logged : null, avgProtein: logged ? protein / logged : null, onTarget, setDays, setName: G.name, proteinGoal: G.goal('protein').goal, target: mg.goal };
 }
 function IntakeWeekCard({ intake, today }) {
   const w = intakeWeek(intake, today);
@@ -6060,9 +6335,9 @@ function IntakeWeekCard({ intake, today }) {
         <span style={{ fontSize: 12, color: WM.ink3 }}>{w.logged + ' of 7 days logged'}</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-        {tile(IP.flame, WM.clay, WM.peach, fmtInt(w.avgKcal), 'avg kcal · goal ' + fmtInt(w.target), 'Average calories')}
+        {tile(w.mk === 'kcal' ? IP.flame : IP[NUT[w.mk].icon], WM.clay, WM.peach, fmtAmt(w.avgMain, w.mk) + (w.mk === 'kcal' ? '' : ' ' + NUT[w.mk].u), 'avg ' + (w.mk === 'kcal' ? 'kcal' : NUT[w.mk].label.toLowerCase()) + ' · goal ' + fmtAmt(w.target, w.mk), 'Average ' + NUT[w.mk].label.toLowerCase())}
         {tile(IP.egg, WM.clay2, WM.peach3, fmtInt(w.avgProtein) + ' g', 'avg protein · goal ' + fmtInt(w.proteinGoal) + ' g', 'Average protein')}
-        {tile(IP.check, WM.olive2, WM.oliveT, w.onTarget + ' / ' + w.logged, 'days on calorie target', 'Days on target')}
+        {tile(IP.check, WM.olive2, WM.oliveT, w.onTarget + ' / ' + w.logged, 'days on ' + (w.mk === 'kcal' ? 'calorie' : NUT[w.mk].label.toLowerCase()) + ' goal', 'Days on target')}
         {tile(IP.bone, WM.olive2, WM.oliveT, w.setDays + ' / ' + w.logged, 'days ' + w.setName.toLowerCase() + ' fully met', 'Days the set was met')}
       </div>
     </section>
@@ -6086,9 +6361,10 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
   };
   const today = isoOf(new Date());
   const t = intakeDayTotals(intake.entries)[today] || {};
-  const st = intake.settings, target = st.kcal || 2100, eaten = t.kcal || 0, left = target - eaten;
-  const keys = intakeSetKeys(st);
-  const met = keys.filter(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); }).length;
+  const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
+  const target = mg.goal, eaten = t[mk] || 0, left = target - eaten;
+  const keys = G.keys;
+  const met = keys.filter(k => metGoal(t[k], G.goal(k))).length;
   const wc = weightChange(intake.weights, 14);
   return (
     <div style={{ padding: '22px 22px 0' }}>
@@ -6097,9 +6373,9 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
           <WRing size={60} r={25} stroke={5} frac={eaten / target} color={WM.clay} track={WM.track}><Ic d={IP.bowl} size={22} c={WM.clay} sw={1.6} /></WRing>
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {intakeKicker('Today’s intake', WM.clay2)}
-            <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? fmtInt(left) + ' kcal to go' : fmtInt(-left) + ' kcal over'}</span>
+            <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : mg.type === 'min' ? NUT[mk].label + ' goal met' : fmtAmt(-left, mk) + ' ' + mu + ' over'}</span>
             <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={IP.bone} size={12} c={WM.olive2} />{met + '/' + keys.length}</span>
+              {keys.length > 0 && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={G.icon === 'bone' ? IP.bone : IP.leaf} size={12} c={WM.olive2} />{met + '/' + keys.length}</span>}
               {wc != null && <span style={{ ...chipSt(WM.honeyT, WM.honey2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={IP.trend} size={12} c={WM.honey2} />{(wc <= 0 ? '−' : '+') + Math.abs(wc).toFixed(1) + ' kg'}</span>}
             </span>
           </span>
@@ -6500,7 +6776,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_REC, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
