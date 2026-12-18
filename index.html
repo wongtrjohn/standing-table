@@ -2538,6 +2538,8 @@ function CloudSignIn() {
   }, [cooldown]);
   let inviteCode = null;
   try { inviteCode = new URLSearchParams(window.location.search).get('join') || localStorage.getItem('st7-pending-join'); } catch (e) {}
+  let setInvite = false;
+  try { setInvite = !!(new URLSearchParams(window.location.search).get('set') || localStorage.getItem('st7-pending-set')); } catch (e) {}
 
   const send = async () => {
     const addr = email.trim();
@@ -2587,6 +2589,11 @@ function CloudSignIn() {
       {inviteCode && (
         <div className="sans" style={{ marginTop: 14, padding: '9px 14px', borderRadius: 999, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>
           You've been invited to a shared list — sign in and you'll join it automatically.
+        </div>
+      )}
+      {setInvite && !inviteCode && (
+        <div className="sans" style={{ marginTop: 14, padding: '9px 14px', borderRadius: 999, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>
+          Someone shared a nutrition goal set with you — sign in and you can add it.
         </div>
       )}
 
@@ -4403,6 +4410,7 @@ const IP = {
   bell: 'M3 14h14M4.5 14a5.5 5.5 0 0 1 11 0M10 6.5V5M8.5 5h3',
   star: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
   pie: 'M10 3a7 7 0 1 0 7 7h-7zM12 2.9A7 7 0 0 1 17.1 8H12z',
+  share: 'M10 2.5v10M6.5 6L10 2.5L13.5 6M4.5 10v5.5a1.5 1.5 0 0 0 1.5 1.5h8a1.5 1.5 0 0 0 1.5-1.5V10',
   people: 'M7.5 6.8a2.9 2.9 0 1 0 0 .01M2.3 16.3c0-3 2.3-4.9 5.2-4.9s5.2 1.9 5.2 4.9M13.2 4.2a2.7 2.7 0 0 1 0 5.4M15.2 11.8c1.5.6 2.5 2 2.5 4.2',
   trash: 'M4.5 6h11M8 6V4h4v2M6 6l.8 10h6.4L14 6',
   target: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7',
@@ -4901,9 +4909,28 @@ function useIntake(user) {
     if (error) { fail('Could not remove the product', error); load(); return; }
     if (sid) hideSample(sid);
   };
+  // goal sets shared with friends: supabase/shared_sets.sql (until it has run, setsShareOk is false)
+  const [friendSets, setFriendSets] = React.useState([]);
+  const [setsShareOk, setSetsShareOk] = React.useState(null);
+  const loadFriendSets = async () => {
+    const { data, error } = await sb.from('shared_goal_sets').select('owner,set_id,name,data,updated_at').neq('owner', user.id).order('updated_at', { ascending: false }).limit(50);
+    if (error) { setSetsShareOk(false); setFriendSets([]); return; }
+    setSetsShareOk(true);
+    const rows = (data || []).map(r => { const x = intakeCleanSet(r.data); return x ? { key: r.owner + ':' + r.set_id, owner: r.owner, set: { ...x, name: String(r.name || x.name).slice(0, 40) } } : null; }).filter(Boolean);
+    const ids = Array.from(new Set(rows.map(r => r.owner)));
+    const nm = {};
+    if (ids.length) { const pf = await sb.from('profiles').select('id,name').in('id', ids); if (!pf.error) (pf.data || []).forEach(x => { nm[x.id] = x.name; }); }
+    setFriendSets(rows.map(r => ({ ...r, by: nm[r.owner] || 'a friend' })));
+  };
+  const publishSet = async (x) => {
+    const { error } = await sb.from('shared_goal_sets').upsert({ owner: user.id, set_id: x.id, name: x.name, data: setForShare(x), updated_at: new Date().toISOString() }, { onConflict: 'owner,set_id' });
+    if (error) setError(intakeMissingTable(error) ? 'Sharing sets with friends needs a one-time database step: run supabase/shared_sets.sql in Supabase.' : 'Could not share "' + x.name + '" with friends — ' + error.message);
+  };
+  const unpublishSet = async (id) => { await sb.from('shared_goal_sets').delete().eq('owner', user.id).eq('set_id', id); };
+
   // entries logged before a drink had its ml (or before ml was tracked) pick it up from the matching product
   const entriesOut = React.useMemo(() => intakeFillFluid(entries, intakeProducts({ products, friendProducts, settings })), [entries, products, friendProducts, settings]);
-  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
+  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet };
 }
 
 // per-day totals + status against the calorie target
@@ -5168,6 +5195,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const [saveName, setSaveName] = React.useState('');
   React.useEffect(() => { if (openLogSlot) { setScreen({ kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
   React.useEffect(() => { onChrome && onChrome(!screen); }, [screen]);
+  // a goal set someone shared by link
+  const [invite, setInvite] = React.useState(() => { try { return decodeGoalSet(localStorage.getItem(INTAKE_PENDING_SET)); } catch (e) { return null; } });
+  React.useEffect(() => { if (!invite) { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} } }, []);
+  const doneInvite = () => { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} setInvite(null); };
 
   if (intake.missing) return <IntakeSetupNeeded onRetry={intake.reload} />;
   if (intake.entries === null) return <div style={{ height: '100%', background: WM.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink3 }}>Setting the table…</div>;
@@ -5175,7 +5206,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const st = intake.settings;
   if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
-  if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} />;
 
   const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
@@ -5375,6 +5406,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         </button>
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
+      {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
     </div>
   );
 }
@@ -6250,7 +6282,97 @@ function NutWhy({ k }) {
   );
 }
 
-function IntakeGoalsScreen({ intake, onClose }) {
+// ── Sharing a goal set ──────────────────────────────────────────────────────
+// A set travels as a link (?set=…) that carries the set itself, or through the
+// shared_goal_sets table for people on your shared lists. Only the goals travel:
+// never food logs, weight, age or sex. Goals by kg or "recommended" then use the
+// receiver's own weight, age and sex.
+const INTAKE_PENDING_SET = 'st7-pending-set';
+function setForShare(x) {
+  const items = (x.items || []).map(it => { const o = {}; Object.keys(it).forEach(f => { if (it[f] != null && it[f] !== false) o[f] = it[f]; }); return o; });
+  return { v: 1, name: x.name, icon: x.icon, main: x.main, show: x.show || [], items, presets: (x.presets || []).filter(id => TRACK_SETS.some(p => p.id === id)) };
+}
+// checks a set that came from someone else; null if it isn't usable
+function intakeCleanSet(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return null;
+  const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
+  const seen = {}, items = [];
+  raw.items.slice(0, 40).forEach(it => {
+    const k = it && it.k;
+    if (typeof k !== 'string' || !NUT[k] || seen[k]) return;
+    seen[k] = 1;
+    if (it.auto) { items.push({ k, auto: true }); return; }
+    const out = { k, type: GOAL_TYPES[it.type] ? it.type : NUT[k].type, perKg: num(it.perKg, 0.001, 1000), pct: KCAL_PER_G[k] ? num(it.pct, 0.1, 100) : null, per1000: num(it.per1000, 0.01, 1000), goal: num(it.goal, 0.001, 100000) };
+    items.push(out.perKg == null && out.pct == null && out.per1000 == null && out.goal == null ? { k, auto: true } : out);
+  });
+  const main = typeof raw.main === 'string' && seen[raw.main] ? raw.main : null;
+  if (!main) return null;
+  const show = (Array.isArray(raw.show) ? raw.show : []).filter((k, i, a) => k !== main && seen[k] && a.indexOf(k) === i).slice(0, 4);
+  return { name: String(raw.name || '').trim().slice(0, 40) || 'Shared set', icon: typeof raw.icon === 'string' && IP[raw.icon] ? raw.icon : 'leaf', main, show, items, presets: (Array.isArray(raw.presets) ? raw.presets : []).filter(id => TRACK_SETS.some(p => p.id === id)).slice(0, 12) };
+}
+function goalSetLink(x, by) {
+  const first = String(by || '').trim().split(/\s+/)[0].slice(0, 30);
+  const json = JSON.stringify(first ? { ...setForShare(x), by: first } : setForShare(x));
+  const b64 = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return window.location.origin + '/?set=' + b64;
+}
+function decodeGoalSet(str) {
+  try {
+    if (!str || str.length > 8000) return null;
+    const b64 = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = JSON.parse(decodeURIComponent(escape(atob(b64 + '==='.slice((b64.length + 3) % 4)))));
+    const set = intakeCleanSet(raw);
+    return set ? { set, by: typeof raw.by === 'string' ? raw.by.slice(0, 30) : '' } : null;
+  } catch (e) { return null; }
+}
+// phones: the share sheet (WhatsApp, Telegram…); computers: copy to the clipboard
+function shareGoalSet(x, by, onCopied) {
+  const text = 'My nutrition goal set "' + x.name + '" on The Standing Table. Tap to add it to your goals: ' + goalSetLink(x, by);
+  if (navigator.share && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { navigator.share({ text }).catch(() => {}); return; }
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => onCopied && onCopied(), () => window.prompt('Copy this link:', text));
+}
+// a friend's set, offered like a preset
+function friendPreset(f) {
+  const over = {};
+  f.set.items.forEach(it => { if (!it.auto) over[it.k] = it; });
+  return { id: 'f:' + f.key, name: f.set.name, icon: f.set.icon, main: f.set.main, show: f.set.show, keys: f.set.items.map(it => it.k), items: over };
+}
+function goalSetSummary(x, ctx) {
+  const main = x.main, g = goalFromItem((x.items || []).find(it => it.k === main), main, ctx);
+  return NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.basis === 'kg' ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more';
+}
+// shown on Intake when someone's shared link was opened
+function IntakeSetInvite({ intake, invite, onDone }) {
+  const st = intake.settings || {};
+  const sets = st.sets || [];
+  const full = sets.length >= INTAKE_MAX_SETS;
+  const x = invite.set;
+  const ctx = goalCtx(st, x.items, intakeBodyKg(intake));
+  const add = (use) => {
+    const id = 'set-' + Date.now().toString(36);
+    intake.saveSettings({ sets: sets.concat([{ ...x, id }]), activeSet: use ? id : (st.activeSet || null) });
+    onDone();
+  };
+  return (
+    <WSheet onClose={onDone} title="A shared goal set">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{(invite.by || 'Someone') + ' shared a set of nutrition goals with you.'}</span>
+        <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: 600 }}><Ic d={IP[x.icon] || IP.leaf} size={16} c={WM.clay2} />{x.name}</span>
+          <span style={{ fontSize: 13, color: WM.ink2 }}>{goalSetSummary(x, ctx)}</span>
+          <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{x.items.filter(it => it.k !== x.main).map(it => NUT[it.k].label).join(', ')}</span>
+        </div>
+        <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>Goals by body weight and recommended amounts use your own weight, age and sex. You can change anything after adding it.</span>
+        {full ? <span role="alert" style={{ fontSize: 13.5, color: WM.rose, lineHeight: 1.45 }}>You already have 5 sets. Delete one in My Nutrition Goals, then open the link again.</span> : (<>
+          <WPill onClick={() => add(true)} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Add and use it</WPill>
+          <WPill kind="soft" onClick={() => add(false)} style={{ width: '100%' }}>Add to my sets</WPill>
+        </>)}
+        <button onClick={onDone} style={{ ...wBtn, minHeight: 44, fontSize: 14, color: WM.ink2, fontWeight: 600 }}>Not now</button>
+      </div>
+    </WSheet>
+  );
+}
+function IntakeGoalsScreen({ intake, name, onClose }) {
   const st = intake.settings;
   const sets = st.sets || [];
   const body = intakeBodyKg(intake);
@@ -6260,6 +6382,8 @@ function IntakeGoalsScreen({ intake, onClose }) {
   const [ageText, setAgeText] = React.useState(prof.age ? String(prof.age) : '');
   const [srcOpen, setSrcOpen] = React.useState(false);
   const [why, setWhy] = React.useState(null);
+  const [copied, setCopied] = React.useState(null);
+  React.useEffect(() => { intake.loadFriendSets && intake.loadFriendSets(); }, []);
   if (editing) return <IntakeSetEditor intake={intake} set={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />;
   const full = sets.length >= INTAKE_MAX_SETS;
   const saveProf = (patch) => { const n = { ...prof, ...patch }; intake.saveSettings({ profile: { sex: n.sex, age: n.age } }); };
@@ -6305,10 +6429,11 @@ function IntakeGoalsScreen({ intake, onClose }) {
           return (
             <div key={x.id} style={{ background: on ? WM.peach : WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.clay : '1px ' + WM.line), padding: '12px 12px 12px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15.5, fontWeight: 600 }}>{x.name}{on && <span style={{ ...chipSt(WM.clay, WM.cream), minHeight: 22, fontSize: 11, padding: '0 8px' }}>In use</span>}</span>
-                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.basis === 'kg' ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more'}</span>
+                <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 15.5, fontWeight: 600 }}>{x.name}{on && <span style={{ ...chipSt(WM.clay, WM.cream), minHeight: 22, fontSize: 11, padding: '0 8px' }}>In use</span>}{x.shared && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 22, fontSize: 11, padding: '0 8px' }}>Friends</span>}</span>
+                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{copied === x.id ? 'Link copied. Paste it in a chat.' : NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.basis === 'kg' ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more'}</span>
               </span>
               {!on && <button onClick={() => intake.saveSettings({ activeSet: x.id })} style={{ ...wBtn, minHeight: 40, padding: '0 14px', borderRadius: 20, background: WM.clay, color: WM.cream, fontSize: 13, fontWeight: 600 }}>Use</button>}
+              <button onClick={() => shareGoalSet(x, name, () => { setCopied(x.id); setTimeout(() => setCopied(null), 2500); })} aria-label={'Share ' + x.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: on ? WM.cream : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.share} size={16} c={WM.ink2} /></button>
               <button onClick={() => setEditing(x)} aria-label={'Edit ' + x.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: on ? WM.cream : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={16} c={WM.ink2} /></button>
             </div>
           );
@@ -6388,14 +6513,17 @@ function IntakeSetEditor({ intake, set, onClose }) {
     });
     if (!items.some(it => it.k === d.main)) { setMsg('Choose a main metric.'); return; }
     const id = d.id || 'set-' + Date.now().toString(36);
-    const clean = { id, name: (d.name.trim() || suggested).slice(0, 40), icon: d.icon, main: d.main, show: d.show.filter(k => k !== d.main && items.some(it => it.k === k)).slice(0, 4), items, presets: d.presets.slice(0, 12) };
+    const clean = { id, name: (d.name.trim() || suggested).slice(0, 40), icon: d.icon, main: d.main, show: d.show.filter(k => k !== d.main && items.some(it => it.k === k)).slice(0, 4), items, presets: d.presets.slice(0, 12), shared: !!d.shared };
     const sets = st.sets || [];
     if (!d.id && sets.length >= INTAKE_MAX_SETS) { setMsg('You already have 5 sets.'); return; }
     const next = d.id ? sets.map(x => x.id === id ? clean : x) : sets.concat([clean]);
     intake.saveSettings({ sets: next, activeSet: useNow ? id : (st.activeSet || id) });
+    if (clean.shared) intake.publishSet(clean);
+    else if (set && set.shared) intake.unpublishSet(id);
     onClose();
   };
   const del = () => {
+    if (set && set.shared) intake.unpublishSet(d.id);
     const next = (st.sets || []).filter(x => x.id !== d.id);
     intake.saveSettings({ sets: next, activeSet: st.activeSet === d.id ? (next[0] ? next[0].id : null) : st.activeSet });
     onClose();
@@ -6465,6 +6593,21 @@ function IntakeSetEditor({ intake, set, onClose }) {
               );
             })}
           </div>
+          {(intake.friendSets || []).length > 0 && (<>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: WM.ink3, padding: '8px 4px 0', textTransform: 'uppercase', letterSpacing: '0.06em' }}><Ic d={IP.people} size={13} c={WM.ink3} />From friends</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              {intake.friendSets.map(f => {
+                const p = friendPreset(f);
+                const added = d.presets.includes(p.id);
+                return (
+                  <button key={p.id} onClick={() => setD(x => ({ ...applyPreset(x, p), name: x.name || f.set.name }))} aria-label={(added ? 'Add again: ' : 'Add friend set: ') + f.set.name} style={{ ...wBtn, minHeight: 78, padding: 12, borderRadius: 18, textAlign: 'left', background: added ? WM.oliveT : WM.card, boxShadow: 'inset 0 0 0 ' + (added ? '2px ' + WM.olive : '1.5px ' + WM.line), display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={added ? IP.check : (IP[f.set.icon] || IP.leaf)} size={15} c={added ? WM.olive2 : WM.ink3} sw={added ? 2.2 : 1.6} />{f.set.name}</span>
+                    <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.35 }}>{'from ' + f.by + ' · ' + NUT[f.set.main].label + ' + ' + Math.max(0, f.set.items.length - 1) + ' more'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>)}
         </>)}
 
         {sectionHead('Main metric')}
@@ -6500,6 +6643,13 @@ function IntakeSetEditor({ intake, set, onClose }) {
         <button role="switch" aria-checked={useNow} onClick={() => setUseNow(u => !u)} style={{ ...wBtn, minHeight: 48, marginTop: 6, display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: WM.ink, textAlign: 'left' }}>
           <span style={{ width: 40, height: 24, borderRadius: 12, background: useNow ? WM.olive : '#D8CBB8', position: 'relative', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: useNow ? 19 : 3, width: 18, height: 18, borderRadius: 9, background: WM.cream }} /></span>
           Use this set now
+        </button>
+        <button role="switch" aria-checked={!!d.shared} disabled={intake.setsShareOk === false && !d.shared} onClick={() => setD(x => ({ ...x, shared: !x.shared }))} style={{ ...wBtn, minHeight: 48, display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: WM.ink, textAlign: 'left', opacity: intake.setsShareOk === false && !d.shared ? 0.55 : 1 }}>
+          <span style={{ width: 40, height: 24, borderRadius: 12, background: d.shared ? WM.olive : '#D8CBB8', position: 'relative', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: d.shared ? 19 : 3, width: 18, height: 18, borderRadius: 9, background: WM.cream }} /></span>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span>Share with friends</span>
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>{intake.setsShareOk === false ? 'Needs a one-time database step: run supabase/shared_sets.sql in Supabase. The Share button on My sets works without it.' : 'People on your shared lists can add a copy from New set. Only the goals are shared, never your logs, weight or age.'}</span>
+          </span>
         </button>
         {set && <button onClick={() => confirmDel ? del() : setConfirmDel(true)} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13, color: WM.rose, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.trash} size={14} c={WM.rose} />{confirmDel ? 'Tap again to delete this set' : 'Delete this set'}</button>}
         {msg && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{msg}</span>}
@@ -6981,7 +7131,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
@@ -8814,6 +8964,20 @@ function SignedApp({ user }) {
     refreshLists().catch(() => {});
   }, [user.id]);
 
+  // a shared goal set link (?set=…): keep it for Intake, tidy the address, open Intake
+  React.useEffect(() => {
+    let gs = null;
+    try { gs = new URLSearchParams(window.location.search).get('set'); } catch (e) {}
+    if (gs && gs.length <= 8000) { try { localStorage.setItem('st7-pending-set', gs); } catch (e) {} }
+    try {
+      const u = new URL(window.location);
+      if (u.searchParams.has('set')) { u.searchParams.delete('set'); window.history.replaceState({}, '', u); }
+    } catch (e) {}
+    let waiting = null;
+    try { waiting = localStorage.getItem('st7-pending-set'); } catch (e) {}
+    if (waiting) setTab('intake');
+  }, [user.id]);
+
   // auto-join a table from an invite link (?join=CODE) — reads the URL
   // directly (already signed in) or the stash left by the sign-in round trip
   React.useEffect(() => {
@@ -8976,6 +9140,9 @@ function App() {
   React.useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('join');
     if (code) { try { localStorage.setItem('st7-pending-join', code.toUpperCase()); } catch (e) {} }
+    // a shared goal set (?set=…) waits the same way
+    const gs = new URLSearchParams(window.location.search).get('set');
+    if (gs && gs.length <= 8000) { try { localStorage.setItem('st7-pending-set', gs); } catch (e) {} }
   }, []);
 
   React.useEffect(() => {
