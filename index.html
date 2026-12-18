@@ -4829,7 +4829,7 @@ function useIntake(user) {
     if (error) { fail('Could not remove that', error); load(); }
   };
   const setQty = async (id, qty) => {
-    const row = (entries || []).find(r => r.id === id);
+    const row = (entriesOut || []).find(r => r.id === id);
     if (!row) return;
     const patch = { qty, n: scaleN(row.base || {}, qty) };
     setEntries(prev => prev.map(r => r.id === id ? { ...r, ...patch } : r));
@@ -4901,10 +4901,29 @@ function useIntake(user) {
     if (error) { fail('Could not remove the product', error); load(); return; }
     if (sid) hideSample(sid);
   };
-  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
+  // entries logged before a drink had its ml (or before ml was tracked) pick it up from the matching product
+  const entriesOut = React.useMemo(() => intakeFillFluid(entries, intakeProducts({ products, friendProducts, settings })), [entries, products, friendProducts, settings]);
+  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
 }
 
 // per-day totals + status against the calorie target
+// fills in ml for logged items that have none, from a product (yours, a friend's or a sample) of the same name
+function intakeFillFluid(entries, products) {
+  if (!entries || !entries.length) return entries;
+  const ml = {};
+  (products || []).forEach(p => { const v = p && p.n && Number(p.n.fluid); if (v > 0) { const k = String(p.name || '').trim().toLowerCase(); if (k && ml[k] == null) ml[k] = v; } });
+  let changed = false;
+  const out = entries.map(r => {
+    const n = r.n || {};
+    if (n.fluid != null || (r.base && r.base.fluid != null)) return r;
+    const v = ml[String(r.name || '').trim().toLowerCase()];
+    if (v == null) return r;
+    changed = true;
+    const q = Number(r.qty) || 1;
+    return { ...r, base: { ...(r.base || {}), fluid: v }, n: { ...n, fluid: Math.round(v * q * 100) / 100 } };
+  });
+  return changed ? out : entries;
+}
 function intakeDayTotals(entries) {
   const by = {};
   (entries || []).forEach(r => { const d = String(r.day).slice(0, 10); (by[d] = by[d] || []).push(r); });
@@ -5176,7 +5195,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const first = String(name || '').trim().split(/\s+/)[0];
   const greet = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first : '');
   const line = !isToday ? (eaten ? fmtAmt(eaten, mk) + ' ' + mu + ' that day.' : 'Nothing logged that day.')
-    : eaten === 0 ? (mk === 'kcal' || !dayRows.length ? 'A fresh page. Log your first bite.' : 'No ' + NUT[mk].label.toLowerCase() + ' logged yet today.')
+    : eaten === 0 ? (mk === 'kcal' || !dayRows.length ? 'A fresh page. Log your first bite.' : (mk === 'fluid' ? 'No ml logged yet. A drink counts once its product has ml.' : 'No ' + NUT[mk].label.toLowerCase() + ' logged yet today.'))
     : mk === 'kcal' ? (left > 700 ? 'Plenty of room for a good dinner.' : left > 0 ? 'Nicely paced — a light dinner fits.' : 'Over for today. Tomorrow’s a new page.')
     : left > 0 ? (mg.type === 'max' ? 'Room to spare.' : 'Keep going, you’re ' + Math.round(eaten / target * 100) + '% there.')
     : mg.type === 'max' ? 'Over for today. Tomorrow’s a new page.' : 'Goal met. Nicely done.';
