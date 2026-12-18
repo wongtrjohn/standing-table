@@ -2650,6 +2650,46 @@ function CloudSignIn() {
 }
 
 // ── Phase 6 · read-only sharing: your public guide ────────────────────────
+function SettingsSection({ title, blurb, children }) {
+  return (
+    <section style={{ marginTop: 34 }}>
+      <div style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
+        <h2 className="serif" style={{ margin: 0, fontSize: 24, fontWeight: 500, color: 'var(--ink)' }}>{title}</h2>
+      </div>
+      {blurb && <p className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>{blurb}</p>}
+      {children}
+    </section>
+  );
+}
+
+function SettingsRow({ title, desc, onClick, danger, disabled, right }) {
+  return (
+    <button onClick={disabled ? undefined : onClick} disabled={disabled} style={{
+      width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
+      borderBottom: '1px solid var(--line-2)', padding: '14px 0', cursor: disabled ? 'default' : 'pointer', textAlign: 'left',
+      opacity: disabled ? 0.5 : 1,
+    }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="serif" style={{ fontSize: 19, fontWeight: 500, color: danger ? 'var(--spot-2)' : 'var(--ink)', lineHeight: 1.2 }}>{title}</div>
+        {desc && <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.35 }}>{desc}</div>}
+      </div>
+      {right || <svg width="7" height="12" viewBox="0 0 7 12" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M1.2 1l4.6 5-4.6 5" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+    </button>
+  );
+}
+
+function Switch({ on, onChange, label, disabled }) {
+  return (
+    <button role="switch" aria-checked={!!on} aria-label={label} disabled={disabled} onClick={(e) => { e.stopPropagation(); onChange(!on); }} style={{
+      flexShrink: 0, width: 46, height: 28, borderRadius: 999, border: 'none', padding: 2, cursor: disabled ? 'default' : 'pointer',
+      background: on ? 'var(--ink)' : 'var(--line)', transition: 'background .2s ease', opacity: disabled ? 0.6 : 1,
+      display: 'flex', justifyContent: on ? 'flex-end' : 'flex-start',
+    }}>
+      <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--paper)', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
+    </button>
+  );
+}
+
 function GuideShareCard({ profile, onSaveProfile }) {
   const [name, setName] = React.useState(profile ? profile.name : '');
   const [handle, setHandle] = React.useState(profile ? (profile.handle || '') : '');
@@ -2661,17 +2701,11 @@ function GuideShareCard({ profile, onSaveProfile }) {
     if (profile) { setName(profile.name); setHandle(profile.handle || ''); }
   }, [profile && profile.id]);
 
-  const card = {
-    background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12,
-    padding: '13px 15px', display: 'flex', flexDirection: 'column', gap: 10,
-  };
-
   if (!profile) {
     return (
-      <div style={card}>
-        <span className="kl" style={{ color: 'var(--ink-3)' }}>My public guide</span>
-        <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>Loading sharing settings…</span>
-      </div>
+      <SettingsSection title="Your public guide">
+        <div className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', marginTop: 12 }}>Loading sharing settings…</div>
+      </SettingsSection>
     );
   }
 
@@ -2685,12 +2719,6 @@ function GuideShareCard({ profile, onSaveProfile }) {
     setBusy(false);
   };
 
-  const inputStyle = {
-    width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10,
-    padding: '10px 12px', background: 'var(--paper)', color: 'var(--ink)', fontSize: 14,
-    outline: 'none', fontFamily: '"Jost",system-ui,sans-serif',
-  };
-
   const copy = () => {
     (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(
       () => { setCopied(true); setTimeout(() => setCopied(false), 1600); },
@@ -2699,50 +2727,37 @@ function GuideShareCard({ profile, onSaveProfile }) {
   };
 
   return (
-    <div style={card}>
-      <div>
-        <span className="kl" style={{ color: 'var(--spot)' }}>My public guide</span>
-        <p className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '4px 0 0', textWrap: 'pretty' }}>
-          A read-only link to your <strong style={{ color: 'var(--ink-2)' }}>reviewed</strong> places — your personal food guide. Wishlist and visited spots stay private.
-        </p>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <div style={{ display: 'flex', gap: 7 }}>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="Display name"
-            aria-label="Display name" style={{ ...inputStyle, flex: 1 }} />
-          <input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-            placeholder="handle" aria-label="Guide handle" className="mono" style={{ ...inputStyle, flex: 1, fontSize: 13 }} />
+    <SettingsSection title="Your public guide" blurb="A read-only page of your reviewed places. Your wishlist and visits stay private.">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 0', borderBottom: '1px solid var(--line-2)', marginTop: 6 }}>
+        <div style={{ flex: 1 }}>
+          <div className="serif" style={{ fontSize: 19, fontWeight: 500, color: 'var(--ink)' }}>{profile.guide_public ? 'Published' : 'Not published'}</div>
+          <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2 }}>{profile.guide_public ? 'Anyone with the link can read it.' : 'Only you can see your reviews.'}</div>
         </div>
-        {dirty && (
-          <button disabled={busy} onClick={() => run(() => onSaveProfile({ name: name.trim() || 'Someone', handle: handle.trim() }), 'Saved.')}
-            className="kl" style={{
-              background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10,
-              padding: '10px 0', cursor: 'pointer', opacity: busy ? 0.6 : 1,
-            }}>Save name &amp; handle</button>
-        )}
+        <Switch on={profile.guide_public} disabled={busy} label="Publish my guide" onChange={(v) => run(() => onSaveProfile({ guide_public: v }))} />
       </div>
-
-      <button disabled={busy} onClick={() => run(() => onSaveProfile({ guide_public: !profile.guide_public }))}
-        className="kl" style={{
-          background: profile.guide_public ? 'transparent' : 'var(--spot)',
-          color: profile.guide_public ? 'var(--ink-2)' : 'var(--paper)',
-          border: profile.guide_public ? '1px solid var(--line)' : 'none',
-          borderRadius: 10, padding: '11px 0', cursor: 'pointer', opacity: busy ? 0.6 : 1,
-        }}>{profile.guide_public ? 'Make my guide private' : 'Publish my guide'}</button>
-
       {profile.guide_public && (
-        <button onClick={copy} style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-          background: 'var(--spot-soft)', border: 'none', borderRadius: 10, padding: '10px 12px', cursor: 'pointer',
-        }}>
-          <span className="mono" style={{ fontSize: 11.5, color: 'var(--spot-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{link}</span>
-          <span className="kl" style={{ color: 'var(--spot-2)', flexShrink: 0 }}>{copied ? 'Copied!' : 'Copy'}</span>
-        </button>
+        <div className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '13px 0', borderBottom: '1px solid var(--line-2)' }}>
+          <span className="sans" style={{ flex: 1, minWidth: 0, fontSize: 14, color: 'var(--ink-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{link.replace(/^https?:\/\//, '')}</span>
+          <a href={link} target="_blank" rel="noopener noreferrer" className="sans" style={{ fontSize: 14, color: 'var(--ink-2)', textDecoration: 'none' }}>View</a>
+          <button onClick={copy} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 14, color: 'var(--spot)' }}>{copied ? 'Copied' : 'Copy link'}</button>
+        </div>
       )}
-
-      {msg && <span className="sans" style={{ fontSize: 12.5, color: 'var(--spot-2)' }}>{msg}</span>}
-    </div>
+      <div style={{ display: 'flex', gap: 18 }}>
+        <window.AFField label="Display name" style={{ flex: 1 }}>
+          <window.AFInput value={name} onChange={e => setName(e.target.value)} placeholder="Your name" aria-label="Display name" />
+        </window.AFField>
+        <window.AFField label="Guide address" style={{ flex: 1 }}>
+          <window.AFInput value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="your-name" aria-label="Guide handle" />
+        </window.AFField>
+      </div>
+      {dirty && (
+        <button disabled={busy} onClick={() => run(() => onSaveProfile({ name: name.trim() || 'Someone', handle: handle.trim() }), 'Saved.')} className="sans fade-up" style={{
+          marginTop: 14, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999,
+          padding: '9px 18px', fontSize: 14, cursor: 'pointer', opacity: busy ? 0.6 : 1,
+        }}>Save name &amp; address</button>
+      )}
+      {msg && <div className="serif it" style={{ fontSize: 15, color: 'var(--spot-2)', marginTop: 10 }}>{msg}</div>}
+    </SettingsSection>
   );
 }
 
@@ -2752,41 +2767,38 @@ function GlobalWeightsCard({ profile, onSaveProfile }) {
   const [w, setW] = React.useState({ food: base.food, value: base.value, vibe: base.vibe, service: base.service });
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState(null);
-  const tot = (w.food || 0) + (w.value || 0) + (w.vibe || 0) + (w.service || 0) || 1;
   const wsum = (w.food || 0) + (w.value || 0) + (w.vibe || 0) + (w.service || 0);
-  const card = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '14px 15px', display: 'flex', flexDirection: 'column', gap: 12 };
+  const dirty = window.AXIS_ORDER.some(k => w[k] !== base[k]);
   const save = async () => {
     setBusy(true); setMsg(null);
-    try { await onSaveProfile({ weights: w }); window.setGlobalWeights(w); setMsg('Saved.'); }
+    try { await onSaveProfile({ weights: w }); window.setGlobalWeights(w); setMsg('Saved — new reviews use these weights.'); }
     catch (e) { setMsg((e && e.message) || 'Could not save.'); }
     setBusy(false);
   };
   return (
-    <div style={card}>
-      <div>
-        <span className="kl" style={{ color: 'var(--spot)' }}>Rating weights</span>
-        <p className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '4px 0 0', textWrap: 'pretty' }}>
-          How much each axis counts toward a place's overall score. Applies to all your reviews; you can still override it per place. Set each one on its own — the others stay put.
-        </p>
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <SettingsSection title="Rating weights" blurb="How much each part counts toward a place's overall score. You can still change it for a single place.">
+      <div style={{ display: 'flex', flexDirection: 'column', marginTop: 8 }}>
         {window.AXIS_ORDER.map(k => (
-          <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="sans" style={{ fontSize: 13, color: 'var(--ink)', width: 64 }}>{window.fmt.axis(k)}</span>
-            <input type="range" min="0" max="100" step="5" value={w[k]} onChange={e => setW({ ...w, [k]: Number(e.target.value) })} style={{ flex: 1 }} />
-            <span className="num" style={{ fontSize: 12, color: 'var(--ink-2)', width: 42, textAlign: 'right' }}>{w[k]}%</span>
+          <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--line-2)' }}>
+            <span className="serif" style={{ fontSize: 19, color: 'var(--ink)', width: 70 }}>{window.fmt.axis(k)}</span>
+            <input type="range" min="0" max="100" step="5" value={w[k]} onChange={e => setW({ ...w, [k]: Number(e.target.value) })} style={{ flex: 1 }} aria-label={window.fmt.axis(k) + ' weight'} />
+            <span className="score" style={{ fontSize: 20, color: 'var(--ink-2)', width: 44, textAlign: 'right' }}>{w[k]}%</span>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span className="num" style={{ fontSize: 12, color: wsum === 100 ? 'var(--ink-3)' : 'var(--spot-2)' }}>Total {wsum}%{wsum === 100 ? ' ✓' : ''}</span>
-        {wsum !== 100 && (
-          <button type="button" onClick={() => setW(window.evenWeights(w))} className="kl" style={{ background: 'var(--spot-soft)', color: 'var(--spot-2)', border: 'none', borderRadius: 999, padding: '6px 12px', cursor: 'pointer' }}>Even out to 100%</button>
-        )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, gap: 10 }}>
+        <span className="serif it" style={{ fontSize: 15, color: wsum === 100 ? 'var(--ink-3)' : 'var(--spot-2)' }}>Adds up to {wsum}%{wsum === 100 ? '' : ' — aim for 100'}</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {wsum !== 100 && (
+            <button type="button" onClick={() => setW(window.evenWeights(w))} className="sans" style={{ background: 'none', color: 'var(--ink)', border: '1px solid var(--line)', borderRadius: 999, padding: '8px 14px', cursor: 'pointer', fontSize: 13.5 }}>Even out</button>
+          )}
+          {dirty && (
+            <button disabled={busy} onClick={save} className="sans" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 16px', cursor: 'pointer', fontSize: 13.5, opacity: busy ? 0.6 : 1 }}>Save</button>
+          )}
+        </div>
       </div>
-      <button disabled={busy} onClick={save} className="kl" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '10px 0', cursor: 'pointer', opacity: busy ? 0.6 : 1 }}>Save weights</button>
-      {msg && <span className="sans" style={{ fontSize: 12.5, color: 'var(--spot-2)' }}>{msg}</span>}
-    </div>
+      {msg && <div className="serif it" style={{ fontSize: 15, color: 'var(--ink-2)', marginTop: 8 }}>{msg}</div>}
+    </SettingsSection>
   );
 }
 
@@ -2836,145 +2848,110 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
     e.target.value = '';
   };
 
-  const row = {
-    width: '100%', textAlign: 'left', background: 'var(--card)', border: '1px solid var(--line)',
-    borderRadius: 12, padding: '13px 15px', cursor: 'pointer', display: 'flex',
-    flexDirection: 'column', gap: 3,
+  const name = (profile && profile.name) || (userEmail || '').split('@')[0];
+  const nRev = (places || []).filter(p => p.status === 'reviewed').length;
+  const nWant = (places || []).filter(p => p.status === 'want').length;
+  const runTask = async (start, fn) => {
+    if (busy) return;
+    setBusy(true); setMsg(start);
+    try { await fn(); } catch (e) { setMsg('Failed: ' + e.message); }
+    setBusy(false);
   };
 
   return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        {hideBack ? <span style={{ width: 40 }}></span> : (
-          <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, padding: '6px 0' }}>
-            <span style={{ fontSize: 14 }}>‹</span> Back
-          </button>
-        )}
-        <window.KLabel>Account & Data</window.KLabel>
-        <span style={{ width: 40 }}></span>
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
+      <div style={{ padding: '14px 22px 0', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+          {hideBack ? <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel> : (
+            <button onClick={onClose} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', padding: '4px 0', fontSize: 14 }}>‹ Back</button>
+          )}
+        </div>
       </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px 32px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ ...row, cursor: 'default' }}>
-          <span className="kl" style={{ color: 'var(--ink-3)' }}>Signed in as</span>
-          <span className="sans" style={{ fontSize: 14, color: 'var(--ink)', fontWeight: 500 }}>{userEmail}</span>
-          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Your places live in your account and sync to any device you sign into.</span>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 22px 48px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 8 }}>
+          <span className="serif it" style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--paper-2)', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30, flexShrink: 0 }}>{(name || '?').charAt(0).toUpperCase()}</span>
+          <div style={{ minWidth: 0 }}>
+            <div className="serif" style={{ fontSize: 32, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+            <div className="sans" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{userEmail}</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', marginTop: 22, borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
+          {[[places.length, 'Places'], [nRev, 'Reviewed'], [nWant, 'Wishlist']].map(([n, l], i) => (
+            <div key={l} style={{ flex: 1, textAlign: 'center', padding: '14px 0 12px', borderLeft: i ? '1px solid var(--line-2)' : 'none' }}>
+              <div className="score" style={{ fontSize: 30, fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>{n}</div>
+              <div className="kl" style={{ marginTop: 6 }}>{l}</div>
+            </div>
+          ))}
         </div>
 
         {onSaveProfile ? <GuideShareCard profile={profile} onSaveProfile={onSaveProfile} /> : null}
         {onSaveProfile ? <GlobalWeightsCard profile={profile} onSaveProfile={onSaveProfile} /> : null}
 
-        {onStartTour && (
-          <button onClick={onStartTour} style={row}>
-            <span className="kl" style={{ color: 'var(--spot-2)' }}>Replay the guided tour</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>A quick walk through every part of the app.</span>
-          </button>
-        )}
-        <button onClick={() => window.dbExport(places)} style={row}>
-          <span className="kl" style={{ color: 'var(--ink)' }}>Export backup</span>
-          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Downloads a file of all {places.length} places. Still a good habit.</span>
-        </button>
+        <SettingsSection title="Your data" blurb="Everything syncs to your account. A backup file is still a good habit.">
+          <SettingsRow title="Export a backup" desc={'Download all ' + places.length + ' places as a file.'} onClick={() => window.dbExport(places)} />
+          <SettingsRow title="Import a backup" desc="Adds places from a backup file. Never deletes anything." disabled={busy} onClick={() => importRef.current && importRef.current.click()} />
+          <input ref={importRef} type="file" accept="application/json,.json" onChange={pickImport} style={{ display: 'none' }} />
+          <SettingsRow title="Import from a spreadsheet" desc="A CSV with Name, Category, Notes, Address — matched on Google Maps." disabled={busy} onClick={() => csvRef.current && csvRef.current.click()} />
+          <input ref={csvRef} type="file" accept=".csv,text/csv" onChange={pickCSV} style={{ display: 'none' }} />
+        </SettingsSection>
 
-        <button onClick={() => !busy && importRef.current && importRef.current.click()} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-          <span className="kl" style={{ color: 'var(--ink)' }}>Import backup</span>
-          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Adds places from a backup file to this account — including your Phase 1 data. Never deletes anything.</span>
-        </button>
-        <input ref={importRef} type="file" accept="application/json,.json" onChange={pickImport} style={{ display: 'none' }} />
-
-        <button onClick={() => !busy && csvRef.current && csvRef.current.click()} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-          <span className="kl" style={{ color: 'var(--ink)' }}>Import from CSV</span>
-          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Adds places from a spreadsheet (Name, Category, Notes, Address). Each one is matched on Google Maps to fill in the address, neighborhood, cuisine, price, and a photo. Added as “want to try.”</span>
-        </button>
-        <input ref={csvRef} type="file" accept=".csv,text/csv" onChange={pickCSV} style={{ display: 'none' }} />
-
-        {onRepairPhotos && window.GMAPS_KEY && (
-          <button onClick={async () => {
-            if (busy) return;
-            setBusy(true); setMsg('Scanning for missing photos…');
-            try {
-              const r = await onRepairPhotos((done, total, fixed) => setMsg('Restoring photos… ' + done + ' / ' + total + ' checked · ' + fixed + ' restored'));
-              if (r.scanned === 0) { setMsg('No missing photos found — everything has a picture.'); }
-              else {
+        {window.GMAPS_KEY && (onRepairPhotos || onRepairHours || onRepairWebsites) && (
+          <SettingsSection title="Tidy up" blurb="Fill gaps from Google for older places, in your journal and shared lists.">
+            {onRepairPhotos && (
+              <SettingsRow title="Restore missing photos" desc="Re-fetch pictures that are missing or broken." disabled={busy} onClick={() => runTask('Scanning for missing photos…', async () => {
+                const r = await onRepairPhotos((done, total, fixed) => setMsg('Restoring photos… ' + done + ' / ' + total + ' checked · ' + fixed + ' restored'));
+                if (r.scanned === 0) { setMsg('No missing photos — everything has a picture.'); return; }
                 const extra = [];
                 if (r.blocked) extra.push(r.blocked + ' blocked by permissions');
                 if (r.notFound) extra.push(r.notFound + ' not found on Google');
                 if (r.failed) extra.push(r.failed + ' failed' + (r.lastErr ? ' (' + r.lastErr + ')' : ''));
                 setMsg('Restored ' + r.fixed + ' of ' + r.scanned + (extra.length ? ' · ' + extra.join(' · ') : '') + '.');
-              }
-            } catch (e) { setMsg('Failed: ' + e.message); }
-            setBusy(false);
-          }} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-            <span className="kl" style={{ color: 'var(--ink)' }}>Restore missing photos</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Re-fetches a Google photo for every place — in your journal and your shared lists — whose picture is missing or broken. Uses each place's saved name and address.</span>
-          </button>
+              })} />
+            )}
+            {onRepairHours && (
+              <SettingsRow title="Fetch opening hours" desc="For places saved before hours were supported." disabled={busy} onClick={() => runTask('Scanning for missing hours…', async () => {
+                const r = await onRepairHours((done, total, fixed) => setMsg('Fetching hours… ' + done + ' / ' + total + ' checked · ' + fixed + ' updated'));
+                setMsg(r.scanned === 0 ? 'No places missing hours — everything is up to date.' : ('Added hours to ' + r.fixed + ' of ' + r.scanned + ' places.'));
+              })} />
+            )}
+            {onRepairWebsites && (
+              <SettingsRow title="Fetch websites" desc="For places saved before links were supported." disabled={busy} onClick={() => runTask('Scanning for missing websites…', async () => {
+                const r = await onRepairWebsites((done, total, fixed) => setMsg('Fetching websites… ' + done + ' / ' + total + ' checked · ' + fixed + ' updated'));
+                setMsg(r.scanned === 0 ? 'No places missing a website — everything is up to date.' : ('Added a website to ' + r.fixed + ' of ' + r.scanned + ' places.'));
+              })} />
+            )}
+          </SettingsSection>
         )}
 
-        {onRepairHours && window.GMAPS_KEY && (
-          <button onClick={async () => {
-            if (busy) return;
-            setBusy(true); setMsg('Scanning for missing hours…');
-            try {
-              const r = await onRepairHours((done, total, fixed) => setMsg('Fetching hours… ' + done + ' / ' + total + ' checked · ' + fixed + ' updated'));
-              setMsg(r.scanned === 0 ? 'No places missing hours — everything is up to date.' : ('Added hours to ' + r.fixed + ' of ' + r.scanned + ' places that were missing them.'));
-            } catch (e) { setMsg('Failed: ' + e.message); }
-            setBusy(false);
-          }} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-            <span className="kl" style={{ color: 'var(--ink)' }}>Fetch missing opening hours</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Looks up opening hours from Google for every place — in your journal and your shared lists — that doesn't have them yet. Useful for places added before hours were supported. Uses each place's saved name and address.</span>
-          </button>
-        )}
+        <SettingsSection title="Help">
+          {onStartTour && <SettingsRow title="Replay the guided tour" desc="A one-minute walk through the app." onClick={onStartTour} />}
+          {places.length === 0 && (
+            <SettingsRow title="Load sample places" desc="Twelve demo places to explore with." disabled={busy} onClick={() => runTask('Loading samples…', async () => { const n = await onLoadSamples(); setMsg('Added ' + n + ' sample places.'); })} />
+          )}
+          {onClearSamples && sampleCount > 0 && (
+            <SettingsRow danger title={confirmClear ? 'Tap again to remove ' + sampleCount + ' places' : 'Clear sample places'} desc={'Removes the ' + sampleCount + ' demo places. Your own are untouched.'} disabled={busy} onClick={() => {
+              if (!confirmClear) { setConfirmClear(true); return; }
+              setConfirmClear(false);
+              runTask('Removing sample places…', async () => { const n = await onClearSamples(); setMsg('Removed ' + n + ' sample places.'); });
+            }} />
+          )}
+        </SettingsSection>
 
-        {onRepairWebsites && window.GMAPS_KEY && (
-          <button onClick={async () => {
-            if (busy) return;
-            setBusy(true); setMsg('Scanning for missing websites…');
-            try {
-              const r = await onRepairWebsites((done, total, fixed) => setMsg('Fetching websites… ' + done + ' / ' + total + ' checked · ' + fixed + ' updated'));
-              setMsg(r.scanned === 0 ? 'No places missing a website — everything is up to date.' : ('Added a website to ' + r.fixed + ' of ' + r.scanned + ' places that were missing one.'));
-            } catch (e) { setMsg('Failed: ' + e.message); }
-            setBusy(false);
-          }} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-            <span className="kl" style={{ color: 'var(--ink)' }}>Fetch missing websites</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Looks up the website link from Google for every place — in your journal and your shared lists — that doesn't have one yet. Useful for places added before links were supported. Uses each place's saved name and address.</span>
-          </button>
-        )}
-
-        {places.length === 0 && (
-          <button onClick={async () => { setBusy(true); setMsg('Loading samples…'); try { const n = await onLoadSamples(); setMsg('Added ' + n + ' sample places.'); } catch (e) { setMsg('Failed: ' + e.message); } setBusy(false); }} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-            <span className="kl" style={{ color: 'var(--ink)' }}>Load sample collection</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Adds the 12 demo places to explore with. Delete them whenever.</span>
-          </button>
-        )}
-
-        {onClearSamples && sampleCount > 0 && (
-          <button onClick={async () => {
-            if (!confirmClear) { setConfirmClear(true); return; }
-            setConfirmClear(false); setBusy(true); setMsg('Removing sample places…');
-            try { const n = await onClearSamples(); setMsg('Removed ' + n + ' sample places.'); }
-            catch (e) { setMsg('Failed: ' + e.message); }
-            setBusy(false);
-          }} style={{ ...row, opacity: busy ? 0.6 : 1 }}>
-            <span className="kl" style={{ color: 'var(--spot-2)' }}>{confirmClear ? 'Tap again to remove ' + sampleCount + ' places' : 'Clear sample places'}</span>
-            <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Removes all {sampleCount} demo places from every stage in one go. Your own entries are untouched.</span>
-          </button>
-        )}
-
-        <button onClick={onSignOut} style={row}>
-          <span className="kl" style={{ color: 'var(--spot-2)' }}>Sign out</span>
-          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Your places stay safe in your account.</span>
-        </button>
-
-        {msg && (
-          <div className="sans" style={{ padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>
-        )}
-
-        <window.Rule style={{ marginTop: 8 }} />
-        <window.KLabel style={{ marginTop: 6 }}>About</window.KLabel>
-        <p className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.6, margin: 0, textWrap: 'pretty' }}>
-          The Standing Table · cloud edition. Places and photos are stored in your private account — only you can see them. Works offline for reading; changes need a connection.
-        </p>
+        <div style={{ textAlign: 'center', marginTop: 40 }}>
+          <button onClick={onSignOut} className="sans" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '11px 28px', cursor: 'pointer', color: 'var(--spot-2)', fontSize: 14.5 }}>Sign out</button>
+          <p className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)', lineHeight: 1.5, margin: '18px auto 0', maxWidth: 280, textWrap: 'pretty' }}>
+            The Standing Table. Your places and photos are private to your account; reading works offline.
+          </p>
+        </div>
       </div>
+
+      {msg && (
+        <div className="fade-up" style={{ position: 'absolute', left: 14, right: 14, bottom: 12, zIndex: 5, display: 'flex', alignItems: 'center', gap: 10, background: 'var(--ink)', color: 'var(--paper)', borderRadius: 14, padding: '12px 14px', boxShadow: '0 8px 26px rgba(0,0,0,0.18)' }}>
+          <span className="sans" style={{ flex: 1, fontSize: 13.5, lineHeight: 1.4 }}>{msg}</span>
+          {!busy && <button onClick={() => setMsg(null)} aria-label="Dismiss" style={{ background: 'none', border: 'none', color: 'var(--paper)', opacity: 0.7, cursor: 'pointer', fontSize: 18, padding: 0, lineHeight: 1 }}>×</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -4031,17 +4008,20 @@ function TableMeta({ table, members }) {
     );
   };
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 20px 12px', flexShrink: 0 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '8px 20px 4px', flexShrink: 0 }}>
       <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
         <button onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label={'Members — ' + members.length} className="sans" style={{
-          display: 'flex', alignItems: 'center', gap: 5, width: '100%', minWidth: 0,
-          background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', fontSize: 12,
+          display: 'flex', alignItems: 'center', gap: 10, width: '100%', minWidth: 0,
+          background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left',
         }}>
-          <span className="kl" style={{ color: 'var(--ink-2)', flexShrink: 0 }}>Members:</span>
-          <span style={{ color: 'var(--ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-            {members.map(m => m.name).join(' · ')}
+          <span style={{ display: 'flex', flexShrink: 0 }}>
+            {members.slice(0, 4).map((m, i) => (
+              <span key={m.id} className="serif it" style={{ width: 28, height: 28, borderRadius: '50%', marginLeft: i ? -8 : 0, background: 'var(--paper-2)', border: '1.5px solid var(--paper)', color: 'var(--ink-2)', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{(m.name || '?').charAt(0).toUpperCase()}</span>
+            ))}
           </span>
-          <span style={{ flexShrink: 0, fontSize: 8, color: 'var(--ink-3)', opacity: 0.75 }}>▾</span>
+          <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+            {members.length === 1 ? 'Just you so far' : members.map(m => m.name).join(', ')}
+          </span>
         </button>
         {open && (
           <>
@@ -4053,6 +4033,7 @@ function TableMeta({ table, members }) {
               minWidth: 180, maxWidth: 280, maxHeight: 240, overflowY: 'auto',
             }}>
               <div className="kl" style={{ color: 'var(--ink-3)', marginBottom: 8 }}>Members · {members.length}</div>
+              <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 8 }}>Invite code <span style={{ color: 'var(--ink)', letterSpacing: '0.08em' }}>{table.code}</span></div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {members.map(m => (
                   <span key={m.id} style={{ fontSize: 13.5, color: 'var(--ink)', wordBreak: 'break-word' }}>{m.name}</span>
@@ -4063,10 +4044,13 @@ function TableMeta({ table, members }) {
           </>
         )}
       </div>
-      <button onClick={copy} className="kl" style={{
-        flexShrink: 0, background: 'var(--spot-soft)', border: 'none', borderRadius: 999,
-        padding: '7px 13px', cursor: 'pointer', color: 'var(--spot-2)',
-      }}>{copied ? 'Copied!' : 'Invite · ' + table.code}</button>
+      <button onClick={copy} className="sans" title={'Invite code ' + table.code} style={{
+        flexShrink: 0, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
+        padding: '7px 14px', cursor: 'pointer', color: 'var(--ink)', fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6,
+      }}>
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6" cy="5.4" r="2.4" stroke="currentColor" strokeWidth="1.2" /><path d="M1.8 13.2c0-2.4 1.9-3.9 4.2-3.9s4.2 1.5 4.2 3.9M12.5 5v5M10 7.5h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>
+        {copied ? 'Copied' : 'Invite'}
+      </button>
     </div>
   );
 }
@@ -4085,76 +4069,63 @@ function TablesSheet({ tables, onCreate, onJoin, onLeave, onClose }) {
     catch (e) { setMsg(e.message || 'Something went wrong.'); }
     setBusy(false);
   };
+  const pill = (primary, disabled) => ({
+    flexShrink: 0, border: primary ? 'none' : '1px solid var(--ink)', borderRadius: 999, padding: '9px 18px', fontSize: 14,
+    background: primary ? 'var(--ink)' : 'transparent', color: primary ? 'var(--paper)' : 'var(--ink)',
+    cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.4 : 1, fontFamily: '"Jost",system-ui,sans-serif',
+  });
 
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '6px 0' }}>Cancel</button>
-        <window.KLabel>Shared Lists</window.KLabel>
-        <span style={{ width: 44 }}></span>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <window.AFTopBar title="Shared lists" onCancel={onClose} />
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 20px 32px' }}>
-        <p className="serif" style={{ fontSize: 15, fontStyle: 'italic', color: 'var(--ink-2)', lineHeight: 1.55, margin: 0, textWrap: 'pretty' }}>
-          A shared list is one your whole crew adds to — everyone gives their own verdict, scores average across the group.
+      <div style={{ flex: 1, overflowY: 'auto', padding: '10px 22px 40px' }}>
+        <p className="serif it" style={{ fontSize: 17, color: 'var(--ink-2)', lineHeight: 1.5, margin: '14px 0 0', textWrap: 'pretty' }}>
+          A shared list is one your whole crew adds to. Everyone gives their own verdict, and the scores average across the group.
         </p>
 
-        <window.AFField label="Start a new shared list">
-          <window.AFInput value={name} onChange={e => setName(e.target.value)} placeholder="e.g. The Dinner Crew" />
-          <button disabled={busy || !name.trim()} onClick={() => go(() => onCreate(name.trim()))} className="kl" style={{
-            marginTop: 9, width: '100%', background: 'var(--ink)', color: 'var(--paper)', border: 'none',
-            borderRadius: 12, padding: '13px 0', cursor: 'pointer', opacity: (busy || !name.trim()) ? 0.5 : 1,
-          }}>Create list</button>
-        </window.AFField>
+        <window.AFSection title="Start one">
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12 }}>
+            <div style={{ flex: 1 }}>
+              <window.AFField label="Name">
+                <window.AFInput value={name} onChange={e => setName(e.target.value)} placeholder="e.g. The Dinner Crew"
+                  className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19 }} />
+              </window.AFField>
+            </div>
+            <button disabled={busy || !name.trim()} onClick={() => go(() => onCreate(name.trim()))} style={pill(true, busy || !name.trim())}>Create</button>
+          </div>
+        </window.AFSection>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '24px 0 4px' }}>
-          <window.Rule style={{ flex: 1 }} />
-          <span className="kl" style={{ flexShrink: 0 }}>or</span>
-          <window.Rule style={{ flex: 1 }} />
-        </div>
+        <window.AFSection title="Join one">
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12 }}>
+            <div style={{ flex: 1 }}>
+              <window.AFField label="Invite code from a friend">
+                <window.AFInput value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ABC123"
+                  style={{ textTransform: 'uppercase', letterSpacing: '0.18em', fontSize: 18 }} />
+              </window.AFField>
+            </div>
+            <button disabled={busy || code.trim().length < 4} onClick={() => go(() => onJoin(code.trim()))} style={pill(false, busy || code.trim().length < 4)}>Join</button>
+          </div>
+        </window.AFSection>
 
-        <window.AFField label="Join with a code">
-          <window.AFInput value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6-letter code from a friend"
-            className="mono" style={{ textTransform: 'uppercase', letterSpacing: '0.1em' }} />
-          <button disabled={busy || code.trim().length < 4} onClick={() => go(() => onJoin(code.trim()))} className="kl" style={{
-            marginTop: 9, width: '100%', background: 'transparent', color: 'var(--ink)', border: '1px solid var(--ink)',
-            borderRadius: 12, padding: '13px 0', cursor: 'pointer', opacity: (busy || code.trim().length < 4) ? 0.5 : 1,
-          }}>Join list</button>
-        </window.AFField>
-
-        {msg && (
-          <div className="sans" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>
-        )}
+        {msg && <div className="serif it fade-up" style={{ marginTop: 18, fontSize: 16, color: 'var(--spot-2)' }}>{msg}</div>}
 
         {(tables && tables.length > 0) && (
-          <div style={{ marginTop: 28 }}>
-            <window.KLabel>Shared lists you're at</window.KLabel>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 10 }}>
-              {tables.map(t => (
-                <div key={t.id} style={{
-                  display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)',
-                  border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px',
-                }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <span className="sans" style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)' }}>{t.name}</span>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)', marginLeft: 8 }}>{t.code}</span>
-                  </div>
-                  {leaving === t.id ? (
-                    <button onClick={() => go(() => onLeave(t.id))} className="kl" style={{
-                      flexShrink: 0, background: 'var(--spot)', color: 'var(--paper)', border: 'none',
-                      borderRadius: 999, padding: '7px 12px', cursor: 'pointer',
-                    }}>Confirm leave</button>
-                  ) : (
-                    <button onClick={() => setLeaving(t.id)} className="kl" style={{
-                      flexShrink: 0, background: 'none', border: '1px solid var(--line)',
-                      borderRadius: 999, padding: '7px 12px', cursor: 'pointer', color: 'var(--ink-3)',
-                    }}>Leave</button>
-                  )}
+          <window.AFSection title="You're in">
+            {tables.map(t => (
+              <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 0', borderBottom: '1px solid var(--line-2)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="serif" style={{ fontSize: 19, color: 'var(--ink)' }}>{t.name}</div>
+                  <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 1, letterSpacing: '0.04em' }}>{t.code}</div>
                 </div>
-              ))}
-            </div>
-          </div>
+                {leaving === t.id ? (
+                  <button onClick={() => go(() => onLeave(t.id))} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot-2)', fontSize: 14, padding: 0 }}>Tap to confirm</button>
+                ) : (
+                  <button onClick={() => setLeaving(t.id)} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 14, padding: 0 }}>Leave</button>
+                )}
+              </div>
+            ))}
+          </window.AFSection>
         )}
       </div>
     </div>
@@ -4899,83 +4870,125 @@ function BottomTabs({ active, onPick, alert }) {
   );
 }
 
-// Tables landing (shared lists). "My Lists" section arrives in 7E.
-function TablesHome({ uid, lists, tables, freshIds, onOpen, onManage, onOpenList, onNewList, onDeleteList, onSetListPublic, onDeleteTable, onLeaveTable }) {
-  const [newName, setNewName] = React.useState('');
-  const [confirmList, setConfirmList] = React.useState(null);
-  const [confirmTbl, setConfirmTbl] = React.useState(null);
-  const [busy, setBusy] = React.useState(false);
-  const create = async () => { if (!newName.trim()) return; setBusy(true); try { await onNewList(newName.trim()); setNewName(''); } catch (e) {} setBusy(false); };
+// Lists landing: your private lists and the shared lists you belong to.
+// Quiet hairline rows; per-row actions (public/private, delete, leave) sit
+// behind a "⋯" menu.
+function ListRow({ thumb, title, sub, fresh, onOpen, onMore }) {
   return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '18px 20px 12px', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <div>
-          <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-          <div className="serif" style={{ fontSize: 26, fontWeight: 560, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 3, lineHeight: 1.05 }}>Lists</div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, borderBottom: '1px solid var(--line-2)' }}>
+      <button onClick={onOpen} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, background: 'none', border: 'none', cursor: 'pointer', padding: '14px 0', textAlign: 'left' }}>
+        {thumb}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="serif" style={{ fontSize: 21, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
+            {fresh && <span title="New activity" style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--spot)', flexShrink: 0 }} />}
+          </div>
+          <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>
         </div>
-        <button onClick={onManage} className="kl" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '9px 15px', cursor: 'pointer' }}>+ New / Join</button>
+      </button>
+      {onMore && (
+        <button onClick={onMore} aria-label={'More actions for ' + title} style={{ flexShrink: 0, width: 36, height: 36, borderRadius: '50%', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>
+          <svg width="16" height="4" viewBox="0 0 16 4" aria-hidden="true"><circle cx="2" cy="2" r="1.4" fill="var(--ink-3)" /><circle cx="8" cy="2" r="1.4" fill="var(--ink-3)" /><circle cx="14" cy="2" r="1.4" fill="var(--ink-3)" /></svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ListSectionHead({ title, blurb, action, onAction }) {
+  return (
+    <div style={{ marginTop: 30 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
+        <h2 className="serif" style={{ margin: 0, fontSize: 24, fontWeight: 500, color: 'var(--ink)' }}>{title}</h2>
+        {action && <button onClick={onAction} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 14, color: 'var(--spot)' }}>{action}</button>}
       </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
-      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px 28px' }}>
+      {blurb && <p className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>{blurb}</p>}
+    </div>
+  );
+}
 
-        <window.KLabel>My Lists</window.KLabel>
-        <p className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Your own groupings of places you've reviewed. Lists are <strong>private</strong> until you make them public — public lists appear on your guide once you publish it.</p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
-          {(lists || []).map(l => (
-            <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px' }}>
-              <button onClick={() => onOpenList(l.id)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                <span className="serif" style={{ fontSize: 17, fontWeight: 560, color: 'var(--ink)' }}>{l.name}</span>
-                <span className="num" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{(l.placeIds || []).length}</span>
-              </button>
-              <button onClick={async () => { setBusy(true); try { await onSetListPublic(l.id, !l.is_public); } catch (e) {} setBusy(false); }} disabled={busy} title={l.is_public ? 'Public — visible on your guide. Tap to make private.' : 'Private — only you can see it. Tap to make public.'} className="kl" style={{ flexShrink: 0, cursor: 'pointer', borderRadius: 999, padding: '6px 11px', border: '1px solid ' + (l.is_public ? 'var(--spot)' : 'var(--line)'), background: l.is_public ? 'var(--spot)' : 'transparent', color: l.is_public ? 'var(--paper)' : 'var(--ink-3)' }}>{l.is_public ? 'Public' : 'Private'}</button>
-              {confirmList === l.id ? (
-                <button onClick={async () => { setBusy(true); try { await onDeleteList(l.id); } catch (e) {} setConfirmList(null); setBusy(false); }} className="kl" style={{ flexShrink: 0, background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '6px 11px', cursor: 'pointer' }}>Delete ✓</button>
-              ) : (
-                <button onClick={() => setConfirmList(l.id)} className="kl" style={{ flexShrink: 0, background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '6px 11px', cursor: 'pointer', color: 'var(--ink-3)' }}>Delete</button>
-              )}
+function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, onOpenList, onNewList, onDeleteList, onSetListPublic, onDeleteTable, onLeaveTable }) {
+  const [newName, setNewName] = React.useState('');
+  const [adding, setAdding] = React.useState(false);
+  const [menu, setMenu] = React.useState(null); // { kind: 'list'|'table', item }
+  const [busy, setBusy] = React.useState(false);
+  const create = async () => { if (!newName.trim()) return; setBusy(true); try { await onNewList(newName.trim()); setNewName(''); setAdding(false); } catch (e) {} setBusy(false); };
+  const byId = {};
+  (places || []).forEach(p => { byId[p.id] = p; });
+  const listThumb = (l) => {
+    const withPhoto = (l.placeIds || []).map(id => byId[id]).find(p => p && p.photos && p.photos[0]);
+    return <window.PlaceThumb p={withPhoto || { name: l.name, photos: [] }} size={56} radius={12} />;
+  };
+  const run = async (fn) => { setBusy(true); try { await fn(); } catch (e) {} setBusy(false); };
+  let menuItems = [];
+  if (menu && menu.kind === 'list') {
+    const l = menu.item;
+    menuItems = [
+      { label: l.is_public ? 'Make private' : 'Make public on my guide', onClick: () => run(() => onSetListPublic(l.id, !l.is_public)) },
+      { label: 'Delete list', confirm: 'Tap again to delete “' + l.name + '”', danger: true, onClick: () => run(() => onDeleteList(l.id)) },
+    ];
+  } else if (menu && menu.kind === 'table') {
+    const t = menu.item; const mine = t.created_by === uid;
+    menuItems = [
+      mine
+        ? { label: 'Delete shared list', confirm: 'Tap again to delete it for everyone', danger: true, onClick: () => run(() => onDeleteTable(t.id)) }
+        : { label: 'Leave shared list', confirm: 'Tap again to leave', danger: true, onClick: () => run(() => onLeaveTable(t.id)) },
+    ];
+  }
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
+      <div style={{ padding: '14px 22px 0', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', minHeight: 38 }}>
+          <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
+        </div>
+        <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.05 }}>Lists</div>
+      </div>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 22px 40px' }}>
+
+        <ListSectionHead title="My lists" action={adding ? null : '+ New list'} onAction={() => setAdding(true)}
+          blurb="Private groupings of your places. Make one public and it appears on your guide." />
+        {adding && (
+          <div className="fade-up" style={{ display: 'flex', alignItems: 'flex-end', gap: 12, marginTop: 6 }}>
+            <div style={{ flex: 1 }}>
+              <window.AFInput autoFocus value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') create(); if (e.key === 'Escape') setAdding(false); }}
+                placeholder="Name the list, e.g. Date nights" className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19 }} />
             </div>
-          ))}
-          {!(lists && lists.length) && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>No lists yet.</span>}
-        </div>
-        <div style={{ display: 'flex', gap: 7, marginTop: 9 }}>
-          <window.AFInput value={newName} onChange={e => setNewName(e.target.value)} placeholder="New list name" />
-          <button onClick={create} disabled={busy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (busy || !newName.trim()) ? 0.5 : 1 }}>Add</button>
-        </div>
-
-        <window.Rule style={{ marginTop: 22 }} />
-
-        <window.KLabel style={{ marginTop: 16, display: 'block' }}>Shared Lists</window.KLabel>
-        <p className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Lists your whole crew adds to — everyone gives their own verdict.</p>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
-          {(tables || []).map(t => {
-            const mine = t.created_by === uid;
+            <button onClick={() => { setAdding(false); setNewName(''); }} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 14, padding: '8px 0' }}>Cancel</button>
+            <button onClick={create} disabled={busy || !newName.trim()} className="sans" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 14, cursor: 'pointer', opacity: (busy || !newName.trim()) ? 0.45 : 1 }}>Create</button>
+          </div>
+        )}
+        <div>
+          {(lists || []).map(l => {
+            const n = (l.placeIds || []).length;
             return (
-              <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px' }}>
-                <button onClick={() => onOpen(t.id)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                  <span className="serif" style={{ fontSize: 17, fontWeight: 560, color: 'var(--ink)' }}>{t.name}</span>
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{t.code}</span>
-                  {(freshIds || []).includes(t.id) && (
-                    <span className="kl" style={{ fontSize: 8, color: 'var(--spot)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--spot)', display: 'inline-block' }} />New
-                    </span>
-                  )}
-                </button>
-                {confirmTbl === t.id ? (
-                  <button onClick={async () => { setBusy(true); try { mine ? await onDeleteTable(t.id) : await onLeaveTable(t.id); } catch (e) {} setConfirmTbl(null); setBusy(false); }} className="kl" style={{ flexShrink: 0, background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '6px 11px', cursor: 'pointer' }}>{mine ? 'Delete ✓' : 'Leave ✓'}</button>
-                ) : (
-                  <button onClick={() => setConfirmTbl(t.id)} className="kl" style={{ flexShrink: 0, background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '6px 11px', cursor: 'pointer', color: 'var(--ink-3)' }}>{mine ? 'Delete' : 'Leave'}</button>
-                )}
-              </div>
+              <ListRow key={l.id} thumb={listThumb(l)} title={l.name}
+                sub={n + (n === 1 ? ' place' : ' places') + ' · ' + (l.is_public ? 'public on your guide' : 'private')}
+                onOpen={() => onOpenList(l.id)} onMore={() => setMenu({ kind: 'list', item: l })} />
             );
           })}
+          {!(lists && lists.length) && !adding && (
+            <div className="serif it" style={{ fontSize: 16, color: 'var(--ink-3)', padding: '18px 0 4px' }}>No lists yet — start one for date nights, brunch spots, out-of-towners…</div>
+          )}
+        </div>
+
+        <ListSectionHead title="Shared lists" action="+ Start or join" onAction={onManage}
+          blurb="Lists your whole crew adds to. Everyone gives their own verdict; scores average out." />
+        <div>
+          {(tables || []).map(t => (
+            <ListRow key={t.id} thumb={<window.PlaceThumb p={{ name: t.name, photos: [] }} size={56} radius={28} />} title={t.name}
+              sub={(t.created_by === uid ? 'Yours' : 'Joined') + ' · invite code ' + t.code}
+              fresh={(freshIds || []).includes(t.id)}
+              onOpen={() => onOpen(t.id)} onMore={() => setMenu({ kind: 'table', item: t })} />
+          ))}
           {!(tables && tables.length) && (
-            <div style={{ textAlign: 'center', padding: '28px 20px' }}>
-              <div className="serif" style={{ fontSize: 15, fontStyle: 'italic', color: 'var(--ink-3)' }}>No shared lists yet.</div>
-              <button onClick={onManage} className="kl" style={{ marginTop: 12, background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 16px', cursor: 'pointer', color: 'var(--ink-2)' }}>+ Start or join a shared list</button>
+            <div style={{ padding: '18px 0 4px' }}>
+              <div className="serif it" style={{ fontSize: 16, color: 'var(--ink-3)' }}>No shared lists yet.</div>
+              <button onClick={onManage} className="sans" style={{ marginTop: 14, background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '10px 18px', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 14 }}>Start or join a shared list</button>
             </div>
           )}
         </div>
       </div>
+      {menu && <window.DetailMenu items={menuItems} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -5031,7 +5044,7 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
   }
   if (listId) {
     const list = (lists || []).find(l => l.id === listId);
-    if (!list) { return <TablesHome uid={user.id} lists={lists} tables={tables} freshIds={freshIds} onOpen={(id) => setSpace(id)} onManage={() => setSheet(true)} onOpenList={(id) => setListId(id)} onNewList={(n) => org.newList(n)} onDeleteList={(id) => org.deleteList(id)} onSetListPublic={(id, pub) => org.setListPublic(id, pub)} onDeleteTable={(id) => org.deleteTable(id)} onLeaveTable={(id) => org.leaveTable(id)} />; }
+    if (!list) { return <TablesHome uid={user.id} lists={lists} tables={tables} places={col.places} freshIds={freshIds} onOpen={(id) => setSpace(id)} onManage={() => setSheet(true)} onOpenList={(id) => setListId(id)} onNewList={(n) => org.newList(n)} onDeleteList={(id) => org.deleteList(id)} onSetListPublic={(id, pub) => org.setListPublic(id, pub)} onDeleteTable={(id) => org.deleteTable(id)} onLeaveTable={(id) => org.leaveTable(id)} />; }
     return (
       <JournalSpace key={listId} user={user} col={col} org={org}
         listFilter={list} title={list.name}
@@ -5048,7 +5061,7 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
   }
   return (
     <TablesHome
-      uid={user.id} lists={lists} tables={tables} freshIds={freshIds}
+      uid={user.id} lists={lists} tables={tables} places={col.places} freshIds={freshIds}
       onOpen={(id) => setSpace(id)} onManage={() => setSheet(true)}
       onOpenList={(id) => setListId(id)}
       onNewList={(n) => org.newList(n)}
