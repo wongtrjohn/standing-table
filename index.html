@@ -4452,31 +4452,120 @@ const NUTS = [
 ];
 const NUT = {};
 NUTS.forEach(n => { NUT[n.k] = n; });
-// Goals that scale with body weight. Sources (checked Dec 2026):
-//  • kcal 30/kg: ESPEN geriatric guideline's "guiding value" for older adults, to be
-//    adjusted by weight trend (Volkert et al. 2019/2022).
-//  • protein 0.8 g/kg: the RDA, a minimum for healthy adults; 1.0–1.2 g/kg: PROT-AGE
-//    (Bauer 2013) for over-65s and ESCEO (2014) for bone health; 1.4–2.0 g/kg: ISSN
-//    position stand (2017) for people who exercise; ~1.6 g/kg: where extra protein stops
-//    adding muscle in Morton et al. 2018 (BJSM meta-analysis).
-//  • fluid 30 ml/kg: the usual clinical rule of thumb (30–35 ml/kg for adults, 25 ml/kg
-//    over 65, about 1 ml per kcal; AAFP 2021 nutrition support review). EFSA's fixed
-//    reference is 2.0 L (women) / 2.5 L (men) a day including water in food.
-const NUT_REC = {
-  kcal: { perKg: 30, type: 'target', note: 'About 30 kcal per kg is a rough starting point. Adjust it by how your weight trends.' },
-  protein: { perKg: 1.2, type: 'min', note: '0.8 g/kg is the minimum (RDA). 1.0–1.2 g/kg for over-65s and bone health. 1.4–2.0 g/kg if you exercise. Around 1.6 g/kg to build muscle.' },
-  fluid: { perKg: 30, type: 'min', note: 'About 30–35 ml per kg a day for adults (25 ml/kg over 65), more in heat or with fever. Only what you log counts.' },
+// ── Recommended amounts, with where they come from ──────────────────────────
+// Researched Dec 2026. Each nutrient says how guidelines express it:
+//   'kg'   = set per kg of body weight in the research (calories, protein, fluid)
+//   'kcal' = set as a share of calories (sugar, fat, saturated fat, carbs, fibre),
+//            so it follows your calorie goal, which itself follows body weight
+//   'day'  = a fixed daily amount that differs by sex and age (vitamins, minerals,
+//            sodium, potassium); no guideline scales these by body weight.
+// prof = { sex: 'm' | 'f' | null, age: number | null }. With no profile, the
+// values for men aged 19–50 are used.
+const SRC = {
+  espen: ['ESPEN guideline on nutrition in older people (Volkert et al.)', 'https://ueaeprints.uea.ac.uk/83181/7/1_s2.0_S0261561422000346_main.pdf'],
+  protage: ['PROT-AGE study group, Bauer et al. 2013', 'https://www.pubmed.gov/23867520/'],
+  morton: ['Morton et al. 2018, protein meta-analysis (BJSM)', 'https://pubmed.ncbi.nlm.nih.gov/28698222/'],
+  issn: ['ISSN position stand: protein and exercise (2017)', 'https://pubmed.ncbi.nlm.nih.gov/28642676/'],
+  hpbNns: ['Singapore National Nutrition Survey 2022 (protein 0.8 / 1.2 g/kg)', 'https://www.hpb.gov.sg/docs/default-source/pdf/nns-2022-report.pdf'],
+  hpbRda: ['Singapore HPB recommended dietary allowances', 'https://www.healthhub.sg/live-healthy/recommended_dietary_allowances'],
+  hpbLess: ['Singapore HealthHub: eat less salt and sugar', 'https://www.healthhub.sg/programmes/191/nutrition-hub/eat-less'],
+  aafp: ['AAFP 2021, nutrition support therapy (fluid by age)', 'https://www.aafp.org/pubs/afp/issues/2021/1200/p580.html'],
+  efsaWater: ['EFSA water reference values', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4473081/table/Tab1'],
+  whoSugar: ['WHO 2015 guideline: sugars intake for adults and children', 'https://www.who.int/publications/i/item/9789241549028'],
+  whoFats: ['WHO 2023 guidelines on fats and carbohydrates', 'https://www.who.int/news/item/17-07-2023-who-updates-guidelines-on-fats-and-carbohydrates'],
+  whoSodium: ['WHO 2012 guideline: sodium intake', 'https://www.who.int/publications/i/item/9789241504836'],
+  whoPotassium: ['WHO 2012 guideline: potassium intake', 'https://www.who.int/publications/i/item/9789241504829'],
+  nasemNaK: ['US National Academies 2019: sodium and potassium', 'https://nap.edu/25353'],
+  driTable: ['US National Academies DRI tables', 'https://nap.edu/read/11537/chapter/11'],
+  andFibre: ['Academy of Nutrition and Dietetics 2015: dietary fibre', 'https://pubmed.ncbi.nlm.nih.gov/26514720/'],
+  athletes: ['ACSM / Academy of Nutrition and Dietetics 2016, athletes (Thomas et al.)', 'https://pubmed.ncbi.nlm.nih.gov/26917108/'],
 };
-// Presets fill a goal set. main / show / items are optional; items override the
-// nutrient defaults, and perKg goals follow your latest weigh-in.
+const ods = (name, slug) => ['NIH Office of Dietary Supplements: ' + name, 'https://ods.od.nih.gov/factsheets/' + slug + '-HealthProfessional/'];
+const KCAL_PER_G = { carbs: 4, sugar: 4, protein: 4, fat: 9, satfat: 9 };
+// which bases each nutrient can use; kcal-based ones say how
+const NUT_BASES = { kcal: ['day', 'kg'], fluid: ['day', 'kg'], protein: ['day', 'kg', 'pct'], carbs: ['day', 'kg', 'pct'], sugar: ['day', 'kg', 'pct'], fat: ['day', 'kg', 'pct'], satfat: ['day', 'kg', 'pct'], fiber: ['day', 'kg', 'per1000'] };
+function nutBases(k) { return NUT_BASES[k] || ['day', 'kg']; }
+function profOf(st) { const p = (st && st.profile) || {}; return { sex: p.sex === 'f' ? 'f' : p.sex === 'm' ? 'm' : null, age: Number(p.age) > 0 ? Number(p.age) : null }; }
+// the recommended item for a nutrient: { type, perKg | pct | per1000 | goal }
+function nutRec(k, prof) {
+  const f = prof && prof.sex === 'f', a = (prof && prof.age) || 30;
+  switch (k) {
+    case 'kcal': return { type: 'target', perKg: 30 };
+    case 'fluid': return { type: 'min', perKg: a > 65 ? 25 : 30 };
+    case 'protein': return { type: 'min', perKg: a >= 50 ? 1.2 : 0.8 };
+    case 'carbs': return { type: 'target', pct: 50 };
+    case 'sugar': return { type: 'max', pct: 10 };
+    case 'fat': return { type: 'max', pct: 30 };
+    case 'satfat': return { type: 'max', pct: 10 };
+    case 'fiber': return { type: 'min', per1000: 14 };
+    case 'sodium': return { type: 'max', goal: 2000 };
+    case 'potassium': return { type: 'min', goal: f ? 2600 : 3400 };
+    case 'calcium': return { type: 'min', goal: (f && a > 50) || a > 70 ? 1200 : 1000 };
+    case 'vitd': return { type: 'min', goal: a > 70 ? 20 : 15 };
+    case 'vitk': return { type: 'min', goal: f ? 90 : 120 };
+    case 'vitc': return { type: 'min', goal: f ? 75 : 90 };
+    case 'b6': return { type: 'min', goal: a > 50 ? (f ? 1.5 : 1.7) : 1.3 };
+    case 'folate': return { type: 'min', goal: 400 };
+    case 'b12': return { type: 'min', goal: 2.4 };
+    case 'magnesium': return { type: 'min', goal: f ? (a < 31 ? 310 : 320) : (a < 31 ? 400 : 420) };
+    case 'iron': return { type: 'min', goal: f && a <= 50 ? 18 : 8 };
+    case 'phosphorus': return { type: 'min', goal: 700 };
+    case 'zinc': return { type: 'min', goal: f ? 8 : 11 };
+    case 'copper': return { type: 'min', goal: 0.9 };
+    case 'manganese': return { type: 'min', goal: f ? 1.8 : 2.3 };
+    case 'vita': return { type: 'min', goal: f ? 700 : 900 };
+    default: return { type: NUT[k] ? NUT[k].type : 'min', goal: NUT[k] ? NUT[k].goal : 0 };
+  }
+}
+// kg: is there research for setting it per kg of body weight?
+//   'yes' (calories, protein, fluid), 'athletes' (carbs), or 'no'
+// why: plain-language summary of the evidence, by group; src: where it comes from
+const NUT_INFO = {
+  kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.'], src: [SRC.espen] },
+  fluid: { kg: 'yes', why: ['Adults need about 30–35 ml per kg a day (35–40 under 30, about 30 from 55 to 65, 25 over 65). More with fever, heat, diarrhoea or exercise.', 'Fixed alternative: EFSA’s 2.0 L (women) or 2.5 L (men) of total water a day, about 80% of it from drinks.', 'Only what you log counts here, so log water and drinks. Some heart and kidney conditions need a fluid limit set by a doctor.'], src: [SRC.aafp, SRC.efsaWater] },
+  protein: { kg: 'yes', why: ['0.8 g per kg is the minimum for healthy adults (the RDA, and Singapore’s value under 50).', '1.0–1.2 g/kg from 50 or 65 (Singapore uses 1.2 g/kg from 50; PROT-AGE says 1.0–1.2 over 65, 1.2–1.5 when ill).', '1.4–2.0 g/kg if you exercise regularly (ISSN). About 1.6 g/kg is where extra protein stopped adding muscle in strength training (Morton 2018).', 'People with kidney disease may need less; check with your doctor.'], src: [SRC.hpbNns, SRC.protage, SRC.issn, SRC.morton] },
+  carbs: { kg: 'athletes', why: ['For most adults, carbohydrate is 45–65% of calories (US National Academies), with at least 130 g a day. The default is about half your calories.', 'For training, sports guidelines use body weight: 3–5 g/kg for light activity, 5–7 g/kg for about an hour a day, 6–10 g/kg for 1–3 hours, 8–12 g/kg for 4+ hours.', 'WHO 2023 says carbs should come mostly from whole grains, vegetables, fruit and pulses.'], src: [SRC.driTable, SRC.athletes, SRC.whoFats] },
+  sugar: { kg: 'no', why: ['WHO (strong recommendation): keep free sugars under 10% of calories. Below 5% (about 25 g, 6 teaspoons) brings extra benefits (conditional).', 'Singapore HPB uses the same 10% limit: about 50 g (10 teaspoons) on 2,000 kcal.', 'Free sugars are sugars added to food and drink, plus honey, syrups and fruit juice; not the sugar in whole fruit or milk. Labels list total sugars, so a milk drink can look higher than its free sugar.', 'No guideline sets sugar per kg. As a share of calories it follows your calorie goal, and so your body weight.'], src: [SRC.whoSugar, SRC.hpbLess] },
+  fat: { kg: 'no', why: ['WHO 2023 suggests total fat of 30% of calories or less (conditional). The US range is 20–35%.', 'Not a target to raise fat to if you eat less. Most should be unsaturated (oils, nuts, fish).', 'Harvard’s nutrition school disputes the 30% cap; the type of fat matters more than the amount.'], src: [SRC.whoFats, SRC.driTable] },
+  satfat: { kg: 'no', why: ['WHO 2023: under 10% of calories from saturated fat, for everyone over 2. Lower may help more.', 'Replace it with unsaturated fat or whole-grain carbs rather than refined carbs or sugar.'], src: [SRC.whoFats] },
+  fiber: { kg: 'no', why: ['14 g per 1,000 kcal (US National Academies): about 38 g for men and 25 g for women at 19–50, 30 g and 21 g over 50.', 'WHO 2023: at least 25 g a day for adults.', 'Set per 1,000 kcal, so it follows your calorie goal.'], src: [SRC.driTable, SRC.andFibre, SRC.whoFats] },
+  sodium: { kg: 'no', why: ['WHO and Singapore HPB: under 2,000 mg a day (5 g of salt, about one teaspoon). The US limit for lowering chronic disease risk is 2,300 mg.', '95% of Singapore residents go over; the average is about 4,000 mg. Sauces, soups and gravies are the big sources.'], src: [SRC.whoSodium, SRC.hpbLess, SRC.nasemNaK] },
+  potassium: { kg: 'no', why: ['US adequate intake: 3,400 mg (men), 2,600 mg (women). WHO: at least 3,510 mg for adults.', 'Raising potassium alongside cutting sodium helps blood pressure. People with kidney disease or on some blood-pressure drugs may need to limit it.'], src: [SRC.nasemNaK, SRC.whoPotassium] },
+  calcium: { kg: 'no', why: ['US: 1,000 mg at 19–50 and for men 51–70; 1,200 mg for women over 50 and everyone over 70. Upper limit 2,500 mg (2,000 mg over 50), from all sources.', 'Singapore HPB: 800 mg at 19–50, 1,000 mg from 51.'], src: [ods('Calcium', 'Calcium'), SRC.hpbRda] },
+  vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70. Upper limit 100 µg (4,000 IU).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda] },
+  vitk: { kg: 'no', why: ['Adequate intake: 120 µg (men), 90 µg (women). No upper limit set.', 'If you take warfarin, keep vitamin K steady day to day rather than raising it; ask your doctor.'], src: [ods('Vitamin K', 'VitaminK')] },
+  vitc: { kg: 'no', why: ['RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC')] },
+  b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women).', 'Upper limit 100 mg (nerve damage at high supplement doses).'], src: [ods('Vitamin B6', 'VitaminB6')] },
+  folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy).', 'Upper limit 1,000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate')] },
+  b12: { kg: 'no', why: ['RDA: 2.4 µg for adults.', 'Absorption falls with age and with metformin or acid-reducing drugs, so over-50s are advised to get some from fortified foods or supplements. No upper limit.'], src: [ods('Vitamin B12', 'VitaminB12')] },
+  magnesium: { kg: 'no', why: ['RDA: men 400 mg (19–30) or 420 mg (31+); women 310 mg or 320 mg.', 'The 350 mg upper limit applies to supplements and medicines only, not food.'], src: [ods('Magnesium', 'Magnesium')] },
+  iron: { kg: 'no', why: ['RDA: 8 mg for men and for women over 50; 18 mg for women 19–50.', 'Upper limit 45 mg. Vitamin C with a meal helps absorb iron from plants.'], src: [ods('Iron', 'Iron')] },
+  phosphorus: { kg: 'no', why: ['RDA: 700 mg for adults. Upper limit 4,000 mg (3,000 over 70).', 'Most people get enough; people with kidney disease often need to limit it.'], src: [ods('Phosphorus', 'Phosphorus'), SRC.driTable] },
+  zinc: { kg: 'no', why: ['RDA: 11 mg (men), 8 mg (women). Upper limit 40 mg.'], src: [ods('Zinc', 'Zinc')] },
+  copper: { kg: 'no', why: ['RDA: 0.9 mg (900 µg) for adults. Upper limit 10 mg.'], src: [ods('Copper', 'Copper')] },
+  manganese: { kg: 'no', why: ['Adequate intake: 2.3 mg (men), 1.8 mg (women). Upper limit 11 mg.'], src: [ods('Manganese', 'Manganese')] },
+  vita: { kg: 'no', why: ['RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Upper limit 3,000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA')] },
+};
+const KG_STATUS = { yes: 'Per kg of body weight: researched', athletes: 'Per kg: researched for training and sport', no: 'Per kg: no guideline sets it this way' };
+// what a basis value means, e.g. "10% of calories", "1.2 g/kg"
+function basisLabel(it, k) {
+  const u = NUT[k].u;
+  if (it.perKg != null) return it.perKg + ' ' + u + ' per kg';
+  if (it.pct != null) return it.pct + '% of calories';
+  if (it.per1000 != null) return it.per1000 + ' ' + u + ' per 1,000 kcal';
+  return fmtAmt(Number(it.goal), k) + ' ' + u;
+}
+// Presets fill a goal set. main / show / items are optional. Metrics without an
+// override follow the recommendation for your sex and age (nutRec); overrides are
+// fixed choices, e.g. Muscle's 1.6 g/kg protein.
 const TRACK_SETS = [
-  { id: 'basics', name: 'Basics', blurb: 'Calories by body weight, protein, carbs, fat, sodium', icon: 'egg', main: 'kcal', show: ['protein', 'carbs', 'fat', 'sodium'], keys: ['protein', 'carbs', 'fat', 'sodium'], items: { kcal: { perKg: 30, type: 'target' }, protein: { perKg: 0.8 } } },
-  { id: 'liquid', name: 'Liquid diet', blurb: 'Millilitres as the main goal, with calories and protein by body weight', icon: 'cup', main: 'fluid', show: ['kcal', 'protein', 'sugar', 'sodium'], keys: ['kcal', 'protein', 'sugar', 'sodium'], items: { fluid: { perKg: 30 }, kcal: { perKg: 30, type: 'target' }, protein: { perKg: 1.2 } } },
+  { id: 'basics', name: 'Basics', blurb: 'Calories and protein by body weight, carbs, fat, sodium', icon: 'egg', main: 'kcal', show: ['protein', 'carbs', 'fat', 'sodium'], keys: ['protein', 'carbs', 'fat', 'sodium'], },
+  { id: 'liquid', name: 'Liquid diet', blurb: 'Millilitres as the main goal, with calories and protein by body weight', icon: 'cup', main: 'fluid', show: ['kcal', 'protein', 'sugar', 'sodium'], keys: ['kcal', 'protein', 'sugar', 'sodium'], items: { protein: { perKg: 1.2, type: 'min' } } },
   { id: 'bone', name: 'Bone set', blurb: 'Calcium, D, K, C, B6, B9, B12, magnesium', icon: 'bone', keys: ['calcium', 'vitd', 'vitk', 'vitc', 'b6', 'folate', 'b12', 'magnesium'] },
   { id: 'bonefull', name: 'Bone, full', blurb: 'The bone set plus phosphorus, zinc, copper, manganese, A and potassium', icon: 'bone', keys: ['calcium', 'phosphorus', 'vitd', 'magnesium', 'vitk', 'vitc', 'zinc', 'copper', 'manganese', 'vita', 'b6', 'folate', 'b12', 'potassium'] },
-  { id: 'muscle', name: 'Muscle', blurb: 'Protein at 1.6 g per kg, magnesium, B12, iron', icon: 'egg', keys: ['protein', 'magnesium', 'b12', 'iron'], items: { protein: { perKg: 1.6 } } },
+  { id: 'muscle', name: 'Muscle', blurb: 'Protein at 1.6 g per kg, magnesium, B12, iron', icon: 'egg', keys: ['protein', 'magnesium', 'b12', 'iron'], items: { protein: { perKg: 1.6, type: 'min' } } },
   { id: 'heart', name: 'Heart', blurb: 'Sodium & saturated-fat ceilings, fibre, potassium', icon: 'heart', keys: ['sodium', 'satfat', 'fiber', 'potassium'] },
-  { id: 'sugar', name: 'Less sugar', blurb: 'A sugar ceiling, plus fibre', icon: 'drop', keys: ['sugar', 'fiber', 'carbs'] },
+  { id: 'sugar', name: 'Less sugar', blurb: 'Sugar under 5% of calories (WHO’s lower goal), fibre, carbs', icon: 'drop', keys: ['sugar', 'fiber', 'carbs'], items: { sugar: { pct: 5, type: 'max' } } },
   { id: 'iron', name: 'Iron & energy', blurb: 'Iron, B12, vitamin C, folate', icon: 'drop', keys: ['iron', 'b12', 'vitc', 'folate'] },
 ];
 const INTAKE_MAX_SETS = 5;
@@ -4521,14 +4610,29 @@ function roundGoal(v, k) {
   if (u === 'kcal' || u === 'ml' || (u === 'mg' && v >= 50)) return Math.round(v);
   return v >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
 }
-// the goal for one set item, worked out at a body weight
-function goalFromItem(it, k, kg) {
-  const d = NUT[k];
-  if (!it) return { goal: d.goal, type: d.type, perKg: null };
-  const perKg = it.perKg != null && it.perKg !== '' && isFinite(Number(it.perKg)) ? Number(it.perKg) : null;
-  let goal = it.goal != null && it.goal !== '' && isFinite(Number(it.goal)) ? Number(it.goal) : d.goal;
-  if (perKg != null) goal = roundGoal(perKg * (kg || 70), k);
-  return { goal: goal > 0 ? goal : d.goal, type: it.type || d.type, perKg };
+// The goal for one set item. ctx = { kg, kcal, prof }. An item is either
+// auto (follows nutRec for your profile) or fixed by one basis: perKg (× body
+// weight), pct (% of the calorie goal), per1000 (per 1,000 kcal) or goal.
+function itemBasis(it) { return it.perKg != null && it.perKg !== '' ? 'kg' : it.pct != null && it.pct !== '' ? 'pct' : it.per1000 != null && it.per1000 !== '' ? 'per1000' : 'day'; }
+function goalFromItem(it, k, ctx) {
+  const d = NUT[k], c = ctx || {};
+  if (!it) return { goal: d.goal, type: d.type, basis: 'day' };
+  const src = it.auto ? nutRec(k, c.prof) : it;
+  const n = (v) => (v != null && v !== '' && isFinite(Number(v)) ? Number(v) : null);
+  const kg = c.kg || 70, kcal = c.kcal || 2100;
+  let goal = n(src.goal), basis = 'day';
+  if (n(src.perKg) != null) { basis = 'kg'; goal = roundGoal(n(src.perKg) * kg, k); }
+  else if (n(src.pct) != null && KCAL_PER_G[k]) { basis = 'pct'; goal = roundGoal(n(src.pct) / 100 * kcal / KCAL_PER_G[k], k); }
+  else if (n(src.per1000) != null) { basis = 'per1000'; goal = roundGoal(n(src.per1000) * kcal / 1000, k); }
+  if (goal == null || !(goal > 0)) goal = d.goal;
+  return { goal, type: src.type || d.type, basis, perKg: n(src.perKg), pct: n(src.pct), per1000: n(src.per1000), auto: !!it.auto };
+}
+// body weight, profile and the calorie goal that %-of-calorie goals use
+function goalCtx(st, items, body) {
+  const prof = profOf(st);
+  const kcalIt = (items || []).find(x => x && x.k === 'kcal');
+  const base = { kg: body.kg, prof };
+  return { ...base, kcal: goalFromItem(kcalIt || { k: 'kcal', auto: true }, 'kcal', base).goal };
 }
 function metGoal(v, g) {
   if (v == null) return false;
@@ -4553,8 +4657,9 @@ function intakeGoals(intake) {
   const main = NUT[set.main] ? set.main : 'kcal';
   const keys = items.map(it => it.k).filter(k => k !== main);
   const show = (set.show || []).filter(k => NUT[k] && k !== main).slice(0, 4);
-  return { set, name: set.name || 'My set', icon: set.icon || 'leaf', main, show: show.length ? show : keys.slice(0, 4), keys, body,
-    goal: (k) => goalFromItem(byK[k], k, body.kg) };
+  const ctx = goalCtx(st, items, body);
+  return { set, name: set.name || 'My set', icon: set.icon || 'leaf', main, show: show.length ? show : keys.slice(0, 4), keys, body, ctx,
+    goal: (k) => goalFromItem(byK[k], k, ctx) };
 }
 // "kcal", "ml", "g protein"
 function mainUnit(k) {
@@ -6080,9 +6185,12 @@ function IntakeWeight({ intake, onClose }) {
 }
 
 // ── My Nutrition Goals: up to 5 sets, each built from presets and metrics ──
+// An item with no override follows the recommendation (auto); presets with an
+// override (e.g. Muscle's 1.6 g/kg protein) store it as a fixed choice.
 function setItemDefault(k, over) {
-  const r = NUT_REC[k] || {}, o = over || {};
-  return { k, type: o.type || r.type || NUT[k].type, perKg: o.perKg != null ? o.perKg : (r.perKg != null ? r.perKg : null), goal: o.goal != null ? o.goal : NUT[k].goal };
+  if (!over) return { k, auto: true };
+  const r = nutRec(k, null);
+  return { k, auto: false, type: over.type || r.type, perKg: over.perKg != null ? over.perKg : null, pct: over.pct != null ? over.pct : null, per1000: over.per1000 != null ? over.per1000 : null, goal: over.goal != null ? over.goal : null };
 }
 function applyPreset(d, p) {
   const items = d.items.slice();
@@ -6100,27 +6208,63 @@ function applyPreset(d, p) {
 }
 const GOAL_TYPES = { min: 'at least', max: 'at most', target: 'about' };
 const NEXT_TYPE = { min: 'max', max: 'target', target: 'min' };
+const BASIS_LABEL = { day: 'Per day', kg: 'Per kg', pct: '% of kcal', per1000: 'Per 1,000 kcal' };
+// "at least 1.2 g per kg (87 g)"
+function recSummary(k, ctx) {
+  const r = nutRec(k, ctx.prof), g = goalFromItem({ k, auto: true }, k, ctx), u = NUT[k].u;
+  return GOAL_TYPES[r.type] + ' ' + basisLabel(r, k) + (g.basis !== 'day' ? ' (' + fmtAmt(g.goal, k) + ' ' + u + ')' : '');
+}
+function profLabel(prof) {
+  if (!prof.sex && !prof.age) return 'Not set, so values for men aged 19–50 are used';
+  return (prof.sex === 'f' ? 'Woman' : prof.sex === 'm' ? 'Man' : 'Sex not set') + (prof.age ? ', ' + prof.age : ', age not set');
+}
+function NutWhy({ k }) {
+  const info = NUT_INFO[k];
+  if (!info) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', background: WM.bg, borderRadius: 12 }}>
+      <span style={{ ...chipSt(info.kg === 'no' ? WM.peach2 : WM.oliveT, info.kg === 'no' ? WM.ink2 : WM.olive2), alignSelf: 'flex-start', minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{KG_STATUS[info.kg]}</span>
+      {info.why.map((w, i) => <span key={i} style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5 }}>{w}</span>)}
+      <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: 2 }}>Sources</span>
+      {info.src.map(([label, url]) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: WM.clay2, lineHeight: 1.4, wordBreak: 'break-word' }}>{label} ↗</a>)}
+    </div>
+  );
+}
 
 function IntakeGoalsScreen({ intake, onClose }) {
   const st = intake.settings;
   const sets = st.sets || [];
   const body = intakeBodyKg(intake);
+  const prof = profOf(st);
   const [editing, setEditing] = React.useState(null); // a set, or 'new'
   const [kgText, setKgText] = React.useState(st.bodyKg ? String(st.bodyKg) : '');
+  const [ageText, setAgeText] = React.useState(prof.age ? String(prof.age) : '');
+  const [srcOpen, setSrcOpen] = React.useState(false);
+  const [why, setWhy] = React.useState(null);
   if (editing) return <IntakeSetEditor intake={intake} set={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />;
   const full = sets.length >= INTAKE_MAX_SETS;
+  const saveProf = (patch) => { const n = { ...prof, ...patch }; intake.saveSettings({ profile: { sex: n.sex, age: n.age } }); };
+  const ctx0 = goalCtx(st, [], body);
+  const chip = (on) => ({ ...wBtn, minHeight: 40, padding: '0 16px', borderRadius: 20, background: on ? WM.clay : WM.cream, color: on ? WM.cream : WM.ink, fontSize: 13.5, fontWeight: 600 });
   return (
     <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       <WTop onBack={onClose} title="My Nutrition Goals" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ background: WM.honeyT, borderRadius: 20, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}><Ic d={IP.scale} size={17} c={WM.honey2} />
-            {body.from === 'weigh-in' ? 'Goals by body weight use ' + body.kg.toFixed(1) + ' kg' : body.kg ? 'Goals by body weight use ' + body.kg + ' kg' : 'Add your weight for goals by body weight'}</span>
-          <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{body.from === 'weigh-in' ? 'Your latest weigh-in. Log a new weight and these goals follow it.' : 'No weigh-ins yet, so type your weight. Once you log weigh-ins, the latest one is used.'}</span>
+        <div style={{ background: WM.honeyT, borderRadius: 20, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5, fontWeight: 600 }}><Ic d={IP.scale} size={17} c={WM.honey2} />About you</span>
+          <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>Recommended amounts depend on sex and age, and some on body weight. {profLabel(prof)}.</span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }} role="radiogroup" aria-label="Sex">
+            <button role="radio" aria-checked={prof.sex === 'm'} onClick={() => saveProf({ sex: prof.sex === 'm' ? null : 'm' })} style={chip(prof.sex === 'm')}>Male</button>
+            <button role="radio" aria-checked={prof.sex === 'f'} onClick={() => saveProf({ sex: prof.sex === 'f' ? null : 'f' })} style={chip(prof.sex === 'f')}>Female</button>
+            <span style={{ flex: 1 }} />
+            <input value={ageText} onChange={e => setAgeText(e.target.value)} onBlur={() => { const v = parseInt(ageText, 10); saveProf({ age: v >= 14 && v <= 120 ? v : null }); }} inputMode="numeric" placeholder="Age" aria-label="Your age" style={{ width: 70, minHeight: 40, borderRadius: 12, border: 0, background: WM.cream, textAlign: 'right', padding: '0 10px', fontFamily: WM_MONO, fontSize: 14 }} />
+            <span style={{ fontSize: 12.5, color: WM.ink3 }}>years</span>
+          </div>
+          <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{body.from === 'weigh-in' ? 'Goals by body weight use ' + body.kg.toFixed(1) + ' kg, your latest weigh-in, and follow new weigh-ins.' : body.kg ? 'Goals by body weight use ' + body.kg + ' kg. Once you log weigh-ins, the latest one is used.' : 'Goals by body weight need your weight. Log a weigh-in, or type it here.'}</span>
           {body.from !== 'weigh-in' && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <WInput value={kgText} onChange={setKgText} inputMode="decimal" placeholder="Your weight in kg" label="Your weight in kg" />
-              <WPill kind="soft" onClick={() => { const v = parseFloat(kgText); intake.saveSettings({ bodyKg: v > 20 && v < 400 ? v : null }); }} style={{ minHeight: 44, fontSize: 14 }}>Set</WPill>
+              <WPill kind="soft" onClick={() => { const v = parseFloat(kgText); intake.saveSettings({ bodyKg: v > 20 && v < 400 ? v : null }); }} style={{ minHeight: 44, fontSize: 14, background: WM.cream }}>Set</WPill>
             </div>
           )}
         </div>
@@ -6138,12 +6282,12 @@ function IntakeGoalsScreen({ intake, onClose }) {
         {sets.map(x => {
           const on = x.id === st.activeSet;
           const main = NUT[x.main] ? x.main : 'kcal';
-          const g = goalFromItem((x.items || []).find(it => it.k === main), main, body.kg);
+          const g = goalFromItem((x.items || []).find(it => it.k === main), main, goalCtx(st, x.items, body));
           return (
             <div key={x.id} style={{ background: on ? WM.peach : WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.clay : '1px ' + WM.line), padding: '12px 12px 12px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15.5, fontWeight: 600 }}>{x.name}{on && <span style={{ ...chipSt(WM.clay, WM.cream), minHeight: 22, fontSize: 11, padding: '0 8px' }}>In use</span>}</span>
-                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.perKg != null ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more'}</span>
+                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{NUT[main].label + ' ' + GOAL_TYPES[g.type] + ' ' + fmtAmt(g.goal, main) + ' ' + NUT[main].u + (g.basis === 'kg' ? ' (' + g.perKg + '/kg)' : '') + ' · ' + Math.max(0, (x.items || []).length - 1) + ' more'}</span>
               </span>
               {!on && <button onClick={() => intake.saveSettings({ activeSet: x.id })} style={{ ...wBtn, minHeight: 40, padding: '0 14px', borderRadius: 20, background: WM.clay, color: WM.cream, fontSize: 13, fontWeight: 600 }}>Use</button>}
               <button onClick={() => setEditing(x)} aria-label={'Edit ' + x.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: on ? WM.cream : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={16} c={WM.ink2} /></button>
@@ -6152,7 +6296,32 @@ function IntakeGoalsScreen({ intake, onClose }) {
         })}
         <WPill onClick={() => setEditing('new')} disabled={full} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.2} />New set</WPill>
         {full && <span style={{ fontSize: 12.5, color: WM.ink3, textAlign: 'center' }}>You have 5 sets, the most for now. Delete one to make another.</span>}
-        <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>Goals are general reference values for adults, a starting point and not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease or a fluid limit.</span>
+
+        <button onClick={() => setSrcOpen(o => !o)} aria-expanded={srcOpen} style={{ ...wBtn, minHeight: 52, padding: '0 14px', borderRadius: 18, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', marginTop: 4 }}>
+          <Ic d={IP.leaf} size={17} c={WM.olive2} />
+          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14.5, fontWeight: 600 }}>Where the numbers come from</span><span style={{ fontSize: 12, color: WM.ink3 }}>Every recommendation, which are set by body weight, and sources</span></span>
+          <Ic d={srcOpen ? IP.up : IP.down} size={16} c={WM.ink3} />
+        </button>
+        {srcOpen && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5, margin: '0 4px 4px' }}>Only calories, protein and fluid (and carbs for sport) are set per kg of body weight in the research. Sugar, fat, saturated fat, carbs and fibre are set as a share of calories, so they follow your calorie goal, which follows your weight. Vitamins, minerals, sodium and potassium are fixed daily amounts by sex and age.</span>
+            {NUTS.map(n => (
+              <div key={n.k} style={{ background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <button onClick={() => setWhy(w => w === n.k ? null : n.k)} aria-expanded={why === n.k} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', minHeight: 36 }}>
+                  <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
+                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 14, fontWeight: 600 }}>{n.label}</span>
+                    <span style={{ fontSize: 12, color: WM.ink2 }}>{recSummary(n.k, ctx0)}</span>
+                  </span>
+                  {NUT_INFO[n.k] && NUT_INFO[n.k].kg !== 'no' && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 22, fontSize: 10.5, padding: '0 7px', whiteSpace: 'nowrap' }}>{NUT_INFO[n.k].kg === 'athletes' ? 'per kg · sport' : 'per kg'}</span>}
+                  <Ic d={why === n.k ? IP.up : IP.down} size={14} c={WM.ink3} />
+                </button>
+                {why === n.k && <NutWhy k={n.k} />}
+              </div>
+            ))}
+          </div>
+        )}
+        <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>These are general reference values for healthy adults: a starting point, not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease, diabetes or a fluid limit, or are pregnant.</span>
       </div>
     </div>
   );
@@ -6167,26 +6336,36 @@ function IntakeSetEditor({ intake, set, onClose }) {
   const [presetsOpen, setPresetsOpen] = React.useState(!set);
   const [adding, setAdding] = React.useState(false);
   const [mainPick, setMainPick] = React.useState(false);
+  const [why, setWhy] = React.useState(null);
   const [useNow, setUseNow] = React.useState(!set || set.id === st.activeSet || !st.activeSet);
   const [confirmDel, setConfirmDel] = React.useState(false);
   const [msg, setMsg] = React.useState('');
+  const ctx = goalCtx(st, d.items, body);
   const has = (k) => d.items.some(x => x.k === k);
-  const upd = (k, patch) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { ...it, ...patch } : it) }));
-  const computed = (it) => goalFromItem({ ...it, goal: parseFloat(it.goal), perKg: it.perKg === '' || it.perKg == null ? null : parseFloat(it.perKg) }, it.k, kg).goal;
   const suggested = d.presets.map(id => (TRACK_SETS.find(p => p.id === id) || {}).name).filter(Boolean).join(' + ') || 'My set';
+  // an auto item becomes a fixed copy of the recommendation before it's edited
+  const materialize = (it) => it.auto ? { k: it.k, auto: false, perKg: null, pct: null, per1000: null, goal: null, ...nutRec(it.k, ctx.prof) } : it;
+  const upd = (k, fn) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? fn(materialize(it)) : it) }));
   const setMain = (k) => setD(x => ({ ...x, main: k, items: x.items.some(it => it.k === k) ? x.items : [setItemDefault(k)].concat(x.items), show: x.show.filter(s => s !== k) }));
   const toggleShow = (k) => setD(x => x.show.includes(k) ? { ...x, show: x.show.filter(s => s !== k) } : x.show.length >= 4 ? x : { ...x, show: x.show.concat([k]) });
   const remove = (k) => setD(x => ({ ...x, items: x.items.filter(it => it.k !== k), show: x.show.filter(s => s !== k) }));
-  const togglePerKg = (it) => {
-    if (it.perKg != null && it.perKg !== '') upd(it.k, { perKg: null, goal: computed(it) });
-    else { const r = NUT_REC[it.k]; const g = parseFloat(it.goal) || NUT[it.k].goal; upd(it.k, { perKg: r && r.perKg != null ? r.perKg : Math.round(g / kg * 100) / 100 }); }
-  };
+  const useRec = (k) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { k, auto: true } : it) }));
+  const setBasis = (it, b) => upd(it.k, (m) => {
+    const cur = goalFromItem(m, m.k, ctx).goal, r = nutRec(m.k, ctx.prof), f = KCAL_PER_G[m.k];
+    const out = { ...m, perKg: null, pct: null, per1000: null, goal: null };
+    if (b === 'kg') out.perKg = r.perKg != null ? r.perKg : Math.round(cur / kg * 100) / 100;
+    else if (b === 'pct') out.pct = r.pct != null ? r.pct : Math.round(cur * f / ctx.kcal * 1000) / 10;
+    else if (b === 'per1000') out.per1000 = r.per1000 != null ? r.per1000 : Math.round(cur / ctx.kcal * 10000) / 10;
+    else out.goal = cur;
+    return out;
+  });
   const save = () => {
     const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
     const items = d.items.filter(it => NUT[it.k]).slice(0, 40).map(it => {
-      const perKg = it.perKg == null || it.perKg === '' ? null : num(it.perKg, 0.001, 1000);
-      const goal = num(it.goal, 0.001, 100000);
-      return { k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg, goal: perKg != null ? computed({ ...it, perKg }) : (goal != null ? goal : NUT[it.k].goal) };
+      if (it.auto) return { k: it.k, auto: true };
+      const out = { k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg: num(it.perKg, 0.001, 1000), pct: KCAL_PER_G[it.k] ? num(it.pct, 0.1, 100) : null, per1000: num(it.per1000, 0.01, 1000), goal: num(it.goal, 0.001, 100000) };
+      if (out.perKg == null && out.pct == null && out.per1000 == null && out.goal == null) out.goal = goalFromItem(it, it.k, ctx).goal;
+      return out;
     });
     if (!items.some(it => it.k === d.main)) { setMsg('Choose a main metric.'); return; }
     const id = d.id || 'set-' + Date.now().toString(36);
@@ -6204,10 +6383,16 @@ function IntakeSetEditor({ intake, set, onClose }) {
   };
   const numBox = { width: 74, minHeight: 38, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 13.5, boxSizing: 'border-box' };
   const sectionHead = (t, right) => <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '6px 4px 0' }}><span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600 }}>{t}</span>{right}</div>;
+  const unitFor = (b, k) => (b === 'kg' ? NUT[k].u + '/kg' : b === 'pct' ? '% kcal' : b === 'per1000' ? NUT[k].u + '/1k kcal' : NUT[k].u);
 
   const row = (it, isMain) => {
-    const k = it.k, n = NUT[k], pk = it.perKg != null && it.perKg !== '';
+    const k = it.k, n = NUT[k];
+    const g = goalFromItem(it, k, ctx), b = g.basis;
+    const val = it.auto ? (b === 'kg' ? g.perKg : b === 'pct' ? g.pct : b === 'per1000' ? g.per1000 : g.goal) : (b === 'kg' ? it.perKg : b === 'pct' ? it.pct : b === 'per1000' ? it.per1000 : it.goal);
+    const field = b === 'kg' ? 'perKg' : b === 'pct' ? 'pct' : b === 'per1000' ? 'per1000' : 'goal';
     const shown = d.show.includes(k);
+    const r = nutRec(k, ctx.prof);
+    const off = (it.auto ? false : (g.type !== r.type || basisLabel(g, k) !== basisLabel({ ...r, goal: r.goal }, k)));
     return (
       <div key={k} style={{ padding: '10px 12px', background: isMain ? WM.peach : WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + (isMain ? 'rgba(168,64,28,0.2)' : WM.line), display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
@@ -6219,16 +6404,21 @@ function IntakeSetEditor({ intake, set, onClose }) {
           </>)}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button onClick={() => upd(k, { type: NEXT_TYPE[it.type] || 'min' })} aria-label={n.label + ': ' + GOAL_TYPES[it.type] + '. Tap to change'} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: it.type === 'max' ? WM.roseT : it.type === 'target' ? WM.honeyT : WM.oliveT, color: it.type === 'max' ? WM.rose : it.type === 'target' ? WM.honey2 : WM.olive2, fontSize: 11.5, fontWeight: 600, flexShrink: 0 }}>{GOAL_TYPES[it.type] || 'at least'}</button>
-          <input value={pk ? it.perKg : it.goal} onChange={e => upd(k, pk ? { perKg: e.target.value } : { goal: e.target.value })} inputMode="decimal" aria-label={n.label + (pk ? ' per kg of body weight' : ' goal')} style={numBox} />
-          <span style={{ fontSize: 12, color: WM.ink3, flexShrink: 0 }}>{pk ? n.u + '/kg' : n.u}</span>
-          <span style={{ flex: 1 }} />
-          <button role="switch" aria-checked={pk} onClick={() => togglePerKg(it)} aria-label={'Tie ' + n.label + ' to body weight'} style={{ ...wBtn, minHeight: 32, display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: WM.ink2, flexShrink: 0 }}>
-            <span style={{ width: 34, height: 20, borderRadius: 10, background: pk ? WM.olive : '#D8CBB8', position: 'relative', transition: 'background .15s' }}><span style={{ position: 'absolute', top: 2, left: pk ? 16 : 2, width: 16, height: 16, borderRadius: 8, background: WM.cream, transition: 'left .15s' }} /></span>per kg
-          </button>
+          <button onClick={() => upd(k, m => ({ ...m, type: NEXT_TYPE[m.type] || 'min' }))} aria-label={n.label + ': ' + GOAL_TYPES[g.type] + '. Tap to change'} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: g.type === 'max' ? WM.roseT : g.type === 'target' ? WM.honeyT : WM.oliveT, color: g.type === 'max' ? WM.rose : g.type === 'target' ? WM.honey2 : WM.olive2, fontSize: 11.5, fontWeight: 600, flexShrink: 0 }}>{GOAL_TYPES[g.type] || 'at least'}</button>
+          <input value={val == null ? '' : val} onChange={e => { const v = e.target.value; upd(k, m => ({ ...m, perKg: null, pct: null, per1000: null, goal: null, [field]: v })); }} inputMode="decimal" aria-label={n.label + ' ' + BASIS_LABEL[b].toLowerCase()} style={numBox} />
+          <span style={{ fontSize: 12, color: WM.ink3, flexShrink: 0 }}>{unitFor(b, k)}</span>
+          {b !== 'day' && <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: WM.olive2, textAlign: 'right', whiteSpace: 'nowrap' }}>{'= ' + fmtAmt(g.goal, k) + ' ' + n.u}</span>}
         </div>
-        {pk && <span style={{ fontSize: 12, color: WM.olive2 }}>{'= ' + fmtAmt(computed(it), k) + ' ' + n.u + ' a day at ' + (body.kg ? kg.toFixed(1) + ' kg' : '70 kg (add your weight)')}</span>}
-        {NUT_REC[k] && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.45 }}>{NUT_REC[k].note}</span>}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="radiogroup" aria-label={n.label + ': how the goal is set'}>
+          {nutBases(k).map(x => <button key={x} role="radio" aria-checked={b === x} onClick={() => b !== x && setBasis(it, x)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, fontSize: 11.5, fontWeight: 600, background: b === x ? WM.ink : WM.bg, color: b === x ? WM.cream : WM.ink2, boxShadow: b === x ? 'none' : 'inset 0 0 0 1px ' + WM.line }}>{BASIS_LABEL[x]}</button>)}
+        </div>
+        {b !== 'day' && <span style={{ fontSize: 12, color: WM.ink3 }}>{b === 'kg' ? fmtAmt(g.goal, k) + ' ' + n.u + ' a day at ' + (body.kg ? kg.toFixed(1) + ' kg' : '70 kg (add your weight)') : fmtAmt(g.goal, k) + ' ' + n.u + ' a day on your ' + fmtInt(ctx.kcal) + ' kcal goal'}</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ flex: 1, minWidth: 160, fontSize: 12, color: !off ? WM.olive2 : WM.ink2, lineHeight: 1.4 }}>{(!off ? '✓ Recommended' : 'Recommended') + (ctx.prof.sex || ctx.prof.age ? ' for you' : '') + ': ' + recSummary(k, ctx)}</span>
+          {!it.auto && off && <button onClick={() => useRec(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: WM.oliveT, color: WM.olive2, fontSize: 11.5, fontWeight: 600 }}>Use recommended</button>}
+          <button onClick={() => setWhy(w => w === k ? null : k)} aria-expanded={why === k} style={{ ...wBtn, minHeight: 30, padding: '0 4px', fontSize: 11.5, fontWeight: 600, color: WM.clay2 }}>{why === k ? 'Hide why' : 'Why & sources'}</button>
+        </div>
+        {why === k && <NutWhy k={k} />}
       </div>
     );
   };
@@ -6244,7 +6434,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
 
         {sectionHead('Presets', <button onClick={() => setPresetsOpen(o => !o)} aria-expanded={presetsOpen} style={{ ...wBtn, minHeight: 32, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{presetsOpen ? 'Hide' : 'Add a preset'}</button>)}
         {presetsOpen && (<>
-          <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Add one or more. Where two presets set the same metric, the one added last wins. Goals marked per kg follow your body weight.</span>
+          <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Add one or more. Where two presets set the same metric, the one added last wins. Metrics follow the recommendation for your sex, age and weight unless the preset says otherwise.</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
             {TRACK_SETS.map(p => {
               const added = d.presets.includes(p.id);
@@ -6275,20 +6465,16 @@ function IntakeSetEditor({ intake, set, onClose }) {
         {adding && (
           <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '4px 4px' }}>
             {addable.length === 0 && <div style={{ padding: 12, fontSize: 13, color: WM.ink3 }}>Every metric is already in this set.</div>}
-            {addable.map(n => {
-              const it = setItemDefault(n.k);
-              const g = goalFromItem(it, n.k, kg);
-              return (
-                <button key={n.k} onClick={() => setD(x => ({ ...x, items: x.items.concat([setItemDefault(n.k)]), show: x.show.length < 4 ? x.show.concat([n.k]) : x.show }))} aria-label={'Add ' + n.label} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', borderBottom: '1px solid ' + WM.line2 }}>
-                  <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
-                  <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span style={{ fontSize: 14 }}>{n.label}</span>
-                    <span style={{ fontSize: 11.5, color: WM.ink3 }}>{GOAL_TYPES[it.type] + ' ' + (it.perKg != null ? it.perKg + ' ' + n.u + '/kg · ' + fmtAmt(g.goal, n.k) + ' ' + n.u : fmtAmt(g.goal, n.k) + ' ' + n.u)}</span>
-                  </span>
-                  <Ic d={IP.plus} size={15} c={WM.clay2} sw={2} />
-                </button>
-              );
-            })}
+            {addable.map(n => (
+              <button key={n.k} onClick={() => setD(x => ({ ...x, items: x.items.concat([setItemDefault(n.k)]), show: x.show.length < 4 ? x.show.concat([n.k]) : x.show }))} aria-label={'Add ' + n.label} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', borderBottom: '1px solid ' + WM.line2 }}>
+                <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: 14 }}>{n.label}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{recSummary(n.k, ctx)}</span>
+                </span>
+                <Ic d={IP.plus} size={15} c={WM.clay2} sw={2} />
+              </button>
+            ))}
           </div>
         )}
 
@@ -6776,7 +6962,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_REC, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
