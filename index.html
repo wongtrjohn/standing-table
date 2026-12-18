@@ -2847,6 +2847,7 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
     try {
       const rows = window.parseCSV(await f.text());
       if (!rows.length) throw new Error('No rows found. Expecting columns: Name, Category, Notes, Address.');
+      if (rows.length > 100 && !window.confirm('This file has ' + rows.length + ' places. Each one is a Google Maps lookup plus a photo, and Google’s free monthly allowance covers about 1,000 to 5,000 of each. Import them all?')) { setMsg('Import cancelled.'); setBusy(false); e.target.value = ''; return; }
       const { places, matched, total } = await window.csvRowsToPlaces(rows, {
         status: 'want', photos: true,
         onProgress: (done, t, name) =>
@@ -2909,7 +2910,7 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
         </SettingsSection>
 
         {window.GMAPS_KEY && (onRepairPhotos || onRepairHours || onRepairWebsites) && (
-          <SettingsSection title="Tidy up" blurb="Fill gaps from Google for older places, in your journal and shared lists.">
+          <SettingsSection title="Tidy up" blurb="Fill gaps from Google for older places, in your journal and shared lists. Places Google can’t fill are skipped for 30 days.">
             {onRepairPhotos && (
               <SettingsRow title="Restore missing photos" desc="Re-fetch pictures that are missing or broken." disabled={busy} onClick={() => runTask('Scanning for missing photos…', async () => {
                 const r = await onRepairPhotos((done, total, fixed) => setMsg('Restoring photos… ' + done + ' / ' + total + ' checked · ' + fixed + ' restored'));
@@ -3006,7 +3007,14 @@ const G_PRICE_MAP = {
 };
 
 // ── API calls ─────────────────────────────────────────────────────────────
-async function gAutocomplete(input) {
+// Session tokens: autocomplete requests that end in a Place Details call with
+// the same token are billed as one session (the typing is free), instead of
+// one paid request per keystroke.
+function gNewSessionToken() {
+  try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+}
+async function gAutocomplete(input, sessionToken) {
   // No includedPrimaryTypes: Google's "primary type" excludes many eateries
   // (ice-cream shops, fine-dining, pubs, food courts, places tagged as a
   // tourist attraction, etc.), so restricting it hid valid restaurants. We let
@@ -3014,7 +3022,7 @@ async function gAutocomplete(input) {
   const res = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': window.GMAPS_KEY },
-    body: JSON.stringify({ input }),
+    body: JSON.stringify(sessionToken ? { input, sessionToken } : { input }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -3071,8 +3079,8 @@ async function gPhotoDataUrl(photoName) {
   }
 }
 
-async function gDetails(placeId) {
-  const res = await fetch('https://places.googleapis.com/v1/places/' + placeId, {
+async function gDetails(placeId, sessionToken) {
+  const res = await fetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(placeId) + (sessionToken ? '?sessionToken=' + encodeURIComponent(sessionToken) : ''), {
     headers: {
       'X-Goog-Api-Key': window.GMAPS_KEY,
       'X-Goog-FieldMask': 'id,displayName,formattedAddress,addressComponents,types,priceLevel,photos,location,regularOpeningHours,utcOffsetMinutes,websiteUri',
@@ -3135,23 +3143,32 @@ function LiveSearch({ onPick, onManual, onClose }) {
   const [error, setError] = React.useState(null);
   const timer = React.useRef(null);
   const seq = React.useRef(0);
+  const token = React.useRef(gNewSessionToken());
+  const cache = React.useRef(new Map()); // query → results, so backspacing costs nothing
 
   const search = (q) => {
     setQuery(q);
     if (timer.current) clearTimeout(timer.current);
     if (q.trim().length < 3) { setResults([]); setState('idle'); return; }
+    const key = q.trim().toLowerCase();
+    if (cache.current.has(key)) { ++seq.current; setResults(cache.current.get(key)); setState('idle'); return; }
     timer.current = setTimeout(async () => {
       const mySeq = ++seq.current;
       setState('searching');
       try {
-        let r = await gAutocomplete(q.trim());
+        let r = await gAutocomplete(q.trim(), token.current);
         // Autocomplete missed it? Fall back to full Text Search (finds the
-        // places CSV import can but typeahead can't).
-        if (!r.length) {
+        // places CSV import can but typeahead can't). Text Search is billed per
+        // call, so only once typing has paused, and only for 4+ characters.
+        if (!r.length && key.length >= 4) {
+          await new Promise(res => setTimeout(res, 700));
+          if (seq.current !== mySeq) return; // still typing
           try { r = await gTextSearchPredictions(q.trim()); } catch (e2) { /* keep autocomplete's empty result */ }
         }
         if (seq.current !== mySeq) return; // stale response
-        setResults(r.slice(0, 6));
+        r = r.slice(0, 6);
+        cache.current.set(key, r);
+        setResults(r);
         setState('idle');
       } catch (e) {
         if (seq.current !== mySeq) return;
@@ -3163,7 +3180,8 @@ function LiveSearch({ onPick, onManual, onClose }) {
   const pick = async (r) => {
     setState('picking');
     try {
-      const prefill = await gDetails(r.placeId);
+      const prefill = await gDetails(r.placeId, token.current);
+      token.current = gNewSessionToken(); // a token covers one session only
       onPick(prefill);
     } catch (e) {
       // details failed — still useful: pass what autocomplete knew
@@ -4525,8 +4543,17 @@ function intakeMissingTable(err) {
   const m = (err && (err.message || '')) + ' ' + (err && err.code ? err.code : '');
   return /42P01|PGRST205|does not exist|schema cache|Could not find the table/i.test(m);
 }
+// Only the recent window is loaded in full when the app opens; older days
+// load as daily totals when the calendar opens, or in full when you open one.
+// This keeps every app open small, however long you've been logging.
+const INTAKE_RECENT_DAYS = 45;
+const INTAKE_HISTORY_DAYS = 400;
+const INTAKE_MAX_PRODUCTS = 300;
 function useIntake(user) {
   const [entries, setEntries] = React.useState(null);
+  const [history, setHistory] = React.useState(null);
+  const historyAsked = React.useRef(false);
+  const daysLoaded = React.useRef({});
   const [saved, setSaved] = React.useState([]);
   const [weights, setWeights] = React.useState([]);
   const [settings, setSettingsState] = React.useState(INTAKE_DEFAULTS);
@@ -4535,7 +4562,7 @@ function useIntake(user) {
   const fail = (what, e) => { if (intakeMissingTable(e)) setMissing(true); else setError(what + ' — ' + (e && e.message ? e.message : 'unknown error')); };
 
   const load = React.useCallback(async () => {
-    const since = isoOf(new Date(Date.now() - 420 * 86400000));
+    const since = isoOf(new Date(Date.now() - INTAKE_RECENT_DAYS * 86400000));
     try {
       const [e, s, w, st] = await Promise.all([
         sb.from('intake_entries').select('*').eq('owner', user.id).gte('day', since).order('created_at', { ascending: true }),
@@ -4553,11 +4580,27 @@ function useIntake(user) {
     } catch (e) { fail('Could not load your intake', e); setEntries([]); }
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
+  const recentFrom = isoOf(new Date(Date.now() - INTAKE_RECENT_DAYS * 86400000));
+  const loadHistory = async () => {
+    if (historyAsked.current) return;
+    historyAsked.current = true;
+    const from = isoOf(new Date(Date.now() - INTAKE_HISTORY_DAYS * 86400000));
+    const { data, error } = await sb.from('intake_entries').select('day,n').eq('owner', user.id).gte('day', from).lt('day', recentFrom);
+    if (error) { historyAsked.current = false; return; }
+    setHistory(intakeDayTotals(data || []));
+  };
+  const loadDay = async (day) => {
+    if (!day || day >= recentFrom || daysLoaded.current[day]) return;
+    daysLoaded.current[day] = true;
+    const { data, error } = await sb.from('intake_entries').select('*').eq('owner', user.id).eq('day', day).order('created_at', { ascending: true });
+    if (error) { daysLoaded.current[day] = false; return; }
+    setEntries(prev => { const have = {}; (prev || []).forEach(r => { have[r.id] = 1; }); return (prev || []).concat((data || []).filter(r => !have[r.id])); });
+  };
 
   const addItems = async (day, slot, items, meta) => {
     const m = meta || {};
     const rows = items.map(it => ({
-      owner: user.id, day, slot, name: it.name || 'Something', qty: it.qty || 1,
+      owner: user.id, day, slot, name: String(it.name || 'Something').slice(0, 160), qty: it.qty || 1,
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
       place_id: m.place_id || null, visit_id: m.visit_id || null,
     }));
@@ -4581,7 +4624,7 @@ function useIntake(user) {
     if (error) fail('Could not change the amount', error);
   };
   const saveMeal = async (name, slot, items) => {
-    const row = { owner: user.id, name: name || 'My meal', slot: slot || null, items: items.map(it => ({ name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null })) };
+    const row = { owner: user.id, name: String(name || 'My meal').slice(0, 120), slot: slot || null, items: items.slice(0, 60).map(it => ({ name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null })) };
     const { data, error } = await sb.from('saved_meals').insert(row).select().single();
     if (error) { fail('Could not save the meal', error); throw error; }
     setSaved(prev => [data].concat(prev));
@@ -4608,7 +4651,7 @@ function useIntake(user) {
     const { error } = await sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
     if (error) fail('Could not save your trackers', error);
   };
-  return { entries, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
+  return { entries, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
 }
 
 // per-day totals + status against the calorie target
@@ -4837,7 +4880,9 @@ function chipSt(bg, fg) { return { minHeight: 28, padding: '0 10px', borderRadiu
 function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedLog, onChrome }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
+  React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
   const [calOpen, setCalOpen] = React.useState(false);
+  React.useEffect(() => { if (calOpen && intake.loadHistory) intake.loadHistory(); }, [calOpen]);
   const [macros, setMacros] = React.useState(false);
   const [pin, setPin] = React.useState(null);
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
@@ -4855,7 +4900,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeTrackers intake={intake} onClose={() => setScreen(null)} />;
 
-  const totals = intakeDayTotals(intake.entries);
+  const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
   const t = totals[viewDay] || {};
   const target = st.kcal || 2100;
@@ -5108,6 +5153,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
   const saveProduct = (prod, andAdd) => {
     const list = (intake.settings.products || []).slice();
     const i = list.findIndex(x => x.id === prod.id);
+    if (i < 0 && list.length >= INTAKE_MAX_PRODUCTS) { setEditing(null); setMsg('You have ' + INTAKE_MAX_PRODUCTS + ' products, the most this keeps. Remove a few you no longer use, then add this one.'); return; }
     if (i >= 0) list[i] = prod; else list.unshift(prod);
     intake.saveSettings({ products: list });
     setEditing(null); setTab('products');
@@ -5389,7 +5435,8 @@ function ProductEditor({ product, onSave, onDelete, onClose }) {
   const preview = parsed ? labelColumn(parsed, useCol) : {};
   const fill = (n, replace) => setVals(v => { const out = replace ? {} : { ...v }; Object.keys(n).forEach(k => { out[k] = String(n[k]); }); return out; });
   const lookup = async (code) => {
-    const c = String(code || barcode).replace(/\D/g, '');
+    if (look && look.busy) return; // one lookup at a time
+    const c = String(code || barcode).replace(/\D/g, '').slice(0, 14);
     setBarcode(c); setScan(false); setLook({ busy: true });
     try {
       const r = await offLookup(c);
@@ -5410,11 +5457,11 @@ function ProductEditor({ product, onSave, onDelete, onClose }) {
     setPer100('');
   };
   const n = {};
-  Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (!isNaN(v)) n[k] = v; });
+  Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = v; });
   const ok = name.trim() && n.kcal != null;
   const save = (andAdd) => {
     if (!ok) return;
-    const out = { id: p0.sample || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim(), brand: brand.trim(), serving: serving.trim(), barcode: barcode.trim(), note: note.trim(), n };
+    const out = { id: p0.sample || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim().slice(0, 120), brand: brand.trim().slice(0, 80), serving: serving.trim().slice(0, 80), barcode: barcode.replace(/\D/g, '').slice(0, 14), note: note.trim().slice(0, 1000), n };
     if (p0.sample) out.fromSample = p0.id; else if (p0.fromSample) out.fromSample = p0.fromSample;
     onSave(out, andAdd);
   };
@@ -5438,7 +5485,7 @@ function ProductEditor({ product, onSave, onDelete, onClose }) {
 
         <div style={card}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 600 }}><Ic d={IP.paste} size={17} c={WM.clay2} />Paste the label <span style={{ fontWeight: 400, color: WM.ink3, fontSize: 12.5 }}>· fills the form</span></span>
-          <textarea value={paste} onChange={e => { setPaste(e.target.value); setCol(null); }} aria-label="Pasted nutrition label" rows={4} placeholder={'Paste a nutrition panel, e.g.\nEnergy 400 kcal\nProtein 18 g\nCalcium 350 mg\nVitamin D 3.4 µg'} style={{ width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.bg, fontFamily: WM_SANS, fontSize: 14, color: WM.ink, padding: '10px 12px', outline: 'none', resize: 'vertical', lineHeight: 1.45 }} />
+          <textarea value={paste} onChange={e => { setPaste(e.target.value.slice(0, 20000)); setCol(null); }} aria-label="Pasted nutrition label" rows={4} placeholder={'Paste a nutrition panel, e.g.\nEnergy 400 kcal\nProtein 18 g\nCalcium 350 mg\nVitamin D 3.4 µg'} style={{ width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.bg, fontFamily: WM_SANS, fontSize: 14, color: WM.ink, padding: '10px 12px', outline: 'none', resize: 'vertical', lineHeight: 1.45 }} />
           {parsed && nFound === 0 && <span style={{ fontSize: 12.5, color: WM.ink3 }}>No nutrients recognised yet. Put one per line, with the number and unit.</span>}
           {parsed && nFound > 0 && parsed.cols > 1 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -5610,7 +5657,7 @@ function FoodSearch({ onAdd, intake, initial }) {
   const prods = ql.length > 1 ? intakeProducts(intake).filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(ql)).map(p => ({ name: p.name, base: p.n, src: 'Product', sub: 'Product · ' + (p.serving || 'per serving') })) : [];
   const mine = ql.length > 1 ? prods.concat(intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(ql) && !prods.some(p => p.name.toLowerCase() === f.name.toLowerCase()))).slice(0, 6) : [];
   const run = async () => {
-    if (!q.trim()) return;
+    if (!q.trim() || busy) return;
     setBusy(true); setErr(null); setPick(null);
     try { setRes(await usdaSearch(q.trim())); } catch (e) { setErr(e.message || 'Lookup failed'); setRes([]); }
     setBusy(false);
@@ -5651,8 +5698,8 @@ function QuickAdd({ onAdd, initialName }) {
   const add = () => {
     if (!ok) return;
     const base = {};
-    Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (!isNaN(v)) base[k] = v; });
-    onAdd({ name: name.trim(), base, src: 'Yours' });
+    Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) base[k] = v; });
+    onAdd({ name: name.trim().slice(0, 160), base, src: 'Yours' });
     setName(''); setVals({});
   };
   return (
@@ -6225,7 +6272,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
@@ -7724,14 +7771,14 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
       const flags = await Promise.all(cands.map(broken));
       return cands.filter((p, i) => flags[i]);
     };
-    const journalVictims = await flagBroken((col.places || []).filter(p => p.name));
+    const journalVictims = (await flagBroken((col.places || []).filter(p => p.name))).filter(p => !gRecent('photo', p.id));
     let sharedVictims = [];
     try {
       const tQ = await window.sb.from('shared_table_members').select('table_id').eq('user_id', user.id);
       const tids = (tQ.data || []).map(r => r.table_id);
       if (tids.length) {
         const sQ = await window.sb.from('shared_places').select('id,name,address,hood,photos').in('table_id', tids);
-        sharedVictims = await flagBroken((sQ.data || []).filter(p => p.name));
+        sharedVictims = (await flagBroken((sQ.data || []).filter(p => p.name))).filter(p => !gRecent('photo', p.id));
       }
     } catch (e) { /* tables unreachable — repair the journal at least */ }
 
@@ -7751,14 +7798,14 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
       try {
         const photos = await lookup(p);
         if (photos) { col.updatePlace(p.id, { photos }); fixed++; }
-        else notFound++;
+        else { notFound++; gMark('photo', p.id); }
       } catch (e) { failed++; lastErr = (e && e.message) || String(e); }
       done++; onProgress && onProgress(done, scanned, fixed);
     }
     for (const p of sharedVictims) {
       try {
         const dataUrls = await lookup(p);
-        if (!dataUrls) { notFound++; }
+        if (!dataUrls) { notFound++; gMark('photo', p.id); }
         else {
           const photos = await window.cloudUploadPhotos(user.id, dataUrls);
           // .select() returns the rows actually changed — an RLS-blocked update
@@ -7774,10 +7821,17 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
     return { fixed, scanned, notFound, blocked, failed, lastErr };
   };
 
+  // Places Google couldn't fill are skipped for 30 days, so tapping a tidy-up
+  // twice doesn't pay for the same misses again.
+  const G_CHECK_DAYS = 30;
+  const gChecked = (kind) => { try { return JSON.parse(localStorage.getItem('st7-gchecked-' + kind) || '{}'); } catch (e) { return {}; } };
+  const gRecent = (kind, id) => { const t = gChecked(kind)[id]; return t && Date.now() - t < G_CHECK_DAYS * 86400000; };
+  const gMark = (kind, id) => { try { const m = gChecked(kind); m[id] = Date.now(); localStorage.setItem('st7-gchecked-' + kind, JSON.stringify(m)); } catch (e) {} };
+
   // Backfill opening hours for places saved before the hours feature (or any
   // that never matched). Re-finds each place on Google by name + address.
   const repairHours = async (onProgress) => {
-    const needs = (p) => !window.hasHours(p.hours) && p.name;
+    const needs = (p) => !window.hasHours(p.hours) && p.name && !gRecent('hours', p.id);
     const journalVictims = (col.places || []).filter(needs);
     let sharedVictims = [];
     try {
@@ -7795,6 +7849,7 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
     const lookup = async (p) => {
       const q = [p.name, p.address || p.hood || ''].filter(Boolean).join(', ');
       if (!q) return null;
+      gMark('hours', p.id);
       const g = await window.gTextSearch(q, false, true);
       if (!g) return null;
       const pf = await window.gPlaceToPrefill(g, false, true);
@@ -7820,7 +7875,7 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
 
   // Backfill the website link for places saved before websites were supported.
   const repairWebsites = async (onProgress) => {
-    const needs = (p) => !p.website && p.name;
+    const needs = (p) => !p.website && p.name && !gRecent('website', p.id);
     const journalVictims = (col.places || []).filter(needs);
     let sharedVictims = [];
     try {
@@ -7838,6 +7893,7 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
     const lookup = async (p) => {
       const q = [p.name, p.address || p.hood || ''].filter(Boolean).join(', ');
       if (!q) return null;
+      gMark('website', p.id);
       const g = await window.gTextSearch(q, false, false, true);
       if (!g) return null;
       const pf = await window.gPlaceToPrefill(g, false, false, true);
