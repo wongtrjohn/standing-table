@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Hanken+Grotesk:wght@400;450;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet" />
 <style>
   html, body { margin:0; padding:0; background:#ECE8DF; height:100%; }
   * { -webkit-font-smoothing:antialiased; }
@@ -34,7 +34,7 @@
       overflow:hidden; box-shadow:0 12px 40px rgba(28,24,21,0.10);
     }
   }
-  input[type="date"] { font-family:"Spline Sans Mono",ui-monospace,monospace; }
+  input[type="date"] { font-family:"Jost",system-ui,sans-serif; }
 </style>
 </head>
 <body>
@@ -72,12 +72,21 @@
     --green:#3E6B4F; --gold:#B7873B;
   }
   .serif{font-family:"Cormorant Garamond",Georgia,serif;}
-  .sans{font-family:"Hanken Grotesk",system-ui,sans-serif;}
-  .mono{font-family:"Spline Sans Mono",ui-monospace,monospace;}
+  .sans{font-family:"Jost",system-ui,sans-serif;}
+  .mono{font-family:"Jost",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;}
   .fl *{box-sizing:border-box;}
-  .kl{font-family:"Spline Sans Mono",monospace;text-transform:uppercase;
-      letter-spacing:0.16em;font-size:10px;font-weight:500;color:var(--ink-3);}
-  .num{font-family:"Spline Sans Mono",monospace;font-variant-numeric:tabular-nums;}
+  .fl input[type=range],.fl input[type=checkbox],.fl input[type=radio]{accent-color:var(--ink);}
+  .kl{font-family:"Jost",system-ui,sans-serif;text-transform:uppercase;
+      letter-spacing:0.15em;font-size:10px;font-weight:500;color:var(--ink-3);}
+  .num{font-family:"Jost",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;}
+  .score{font-family:"Cormorant Garamond",Georgia,serif;font-variant-numeric:lining-nums;font-weight:600;letter-spacing:-0.01em;}
+  .it{font-style:italic;}
+  .fl input::placeholder,.fl textarea::placeholder{color:var(--ink-3);opacity:0.8;}
+  .fl .hscroll{scrollbar-width:none;}
+  .fl .hscroll::-webkit-scrollbar{display:none;}
+  @keyframes flFadeUp{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+  .fl .fade-up{animation:flFadeUp .35s ease both;}
+  @media (prefers-reduced-motion: reduce){ .fl .fade-up{animation:none;} }
   .fl button,.fl [role="button"]{transition:transform .09s ease, filter .09s ease;}
   .fl button:active,.fl [role="button"]:active{transform:scale(0.96);filter:brightness(0.97);}
   @media (prefers-reduced-motion: reduce){
@@ -515,7 +524,7 @@ function WeightStrip({ s, weights }) {
 function OverallBadge({ value, size = 64, sub = 'Overall', align = 'flex-start', showTier = false }) {
   return (
     <div style={{ display:'flex', flexDirection:'column', alignItems:align, lineHeight:1 }}>
-      <span className="num" style={{ fontSize:size, fontWeight:600, color:'var(--ink)', letterSpacing:'-0.03em' }}>
+      <span className="score" style={{ fontSize:Math.round(size*1.15), color:'var(--ink)', letterSpacing:'-0.02em' }}>
         {value == null ? '—' : value.toFixed(1)}
       </span>
       {showTier && value != null && (
@@ -576,7 +585,7 @@ function Radar({ s, size = 132, accent = 'var(--spot)', avgScores }) {
               textAnchor="middle" dominantBaseline="middle" style={{textTransform:'uppercase',letterSpacing:'0.12em'}}>{l}</text>
             <text x={x} y={y+5} fill={T().ink} fontSize="8.5" fontWeight="600"
               textAnchor="middle" dominantBaseline="middle"
-              style={{fontFamily:'"Spline Sans Mono",monospace'}}>{s[k].toFixed(1)}</text>
+              style={{fontFamily:'"Jost",system-ui,sans-serif'}}>{s[k].toFixed(1)}</text>
           </g>
         );
       })}
@@ -846,74 +855,137 @@ Object.assign(window, { useCollection, compressPhoto, dbExport, dbImportFile, ne
 // Depends on ds.jsx, atoms.jsx, store.jsx. Exports: AppPipeline, AppDetail, AppWelcome, AppSettings
 
 // ── card (reads real data: photos[], ISO dates) ───────────────────────────
-function AppCard({ p, onTap, selecting, selected, onToggleFav }) {
-  const reviewed = p.status === 'reviewed';
+// Quiet editorial row: thumbnail · name · one meta line · date, with the score
+// and a few small icons (go again / pass / verdicts / favourite) on the right.
+function niceDay(iso) {
+  if (!iso) return null;
+  const parts = String(iso).split('-');
+  if (parts.length !== 3) return iso;
+  const m = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(parts[1], 10) - 1];
+  const y = parseInt(parts[0], 10);
+  return parseInt(parts[2], 10) + ' ' + m + (y !== new Date().getFullYear() ? ' ' + y : '');
+}
+
+function IconAgain({ size = 15 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="var(--green)" strokeWidth="1.1" />
+      <path d="M5 8.3l2 2 4-4.4" stroke="var(--green)" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+function IconPass({ size = 15 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="var(--ink-3)" strokeWidth="1.1" />
+      <path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="var(--ink-3)" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+function IconPeople({ size = 15, color = 'var(--ink-2)' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="6" cy="5.4" r="2.3" stroke={color} strokeWidth="1.15" />
+      <path d="M1.8 13c0-2.4 1.9-3.9 4.2-3.9s4.2 1.5 4.2 3.9" stroke={color} strokeWidth="1.15" strokeLinecap="round" />
+      <path d="M10.6 3.3a2.2 2.2 0 0 1 0 4.3M12.2 9.4c1.2.5 2 1.6 2 3.4" stroke={color} strokeWidth="1.15" strokeLinecap="round" />
+    </svg>
+  );
+}
+function IconStar({ size = 15, filled }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.9l1.8 3.8 4.1.5-3 2.9.8 4.1L8 11.2l-3.7 2 .8-4.1-3-2.9 4.1-.5z"
+        fill={filled ? 'var(--spot)' : 'none'} stroke={filled ? 'var(--spot)' : 'var(--ink-3)'} strokeOpacity={filled ? 1 : 0.6} strokeWidth="1.1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// photo thumbnail — or, with no photo, a quiet serif monogram
+function PlaceThumb({ p, size = 64, radius = 12 }) {
   const photo = (p.photos && p.photos[0]) || null;
-  const hasMeta = p.date || p.again != null || p.byline || (p.status === 'want' && p.tags && p.tags[0]);
+  if (photo) return (
+    <div style={{ width: size, height: size, borderRadius: radius, flexShrink: 0,
+      backgroundImage: 'url(' + photo + ')', backgroundSize: 'cover', backgroundPosition: 'center',
+      backgroundColor: 'var(--paper-2)' }} />
+  );
+  return (
+    <div className="serif" style={{ width: size, height: size, borderRadius: radius, flexShrink: 0,
+      background: 'var(--paper-2)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+      fontSize: size * 0.42, fontStyle: 'italic', color: 'var(--ink-3)', lineHeight: 1 }}>
+      {(p.name || '·').trim().charAt(0).toUpperCase()}
+    </div>
+  );
+}
+
+function AppCard({ p, onTap, selecting, selected, onToggleFav }) {
+  const scored = p.status === 'reviewed' && p.overall != null;
+  const verdicts = Array.isArray(p.reviews) ? p.reviews.length : 0;
   // Favourite star: a tappable toggle when onToggleFav is provided (journal /
   // private lists), otherwise a read-only marker only when already favourited.
   const showStar = !!onToggleFav || !!p.fav || p.favCount > 0;
+  const meta = [p.cuisine, p.hood].filter(Boolean).join(' · ');
+  const when = niceDay(p.date);
+  const sub = [when, p.addedBy ? 'via ' + p.addedBy : null].filter(Boolean).join(' · ');
   return (
     <button onClick={onTap} style={{
-      width: '100%', textAlign: 'left', background: 'var(--card)',
-      border: '1px solid ' + (selected ? 'var(--spot)' : 'var(--line)'),
-      borderRadius: 14, padding: 0, cursor: 'pointer', display: 'flex', overflow: 'hidden',
-      flexShrink: 0, minHeight: 86, boxShadow: '0 1px 0 rgba(28,24,21,0.03)',
+      width: '100%', textAlign: 'left', background: selected ? 'var(--paper-2)' : 'transparent',
+      border: 'none', borderBottom: '1px solid var(--line-2)', borderRadius: 0,
+      padding: '14px 2px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0,
     }}>
       {selecting && (
-        <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 13 }}>
-          <span style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0, border: '1.5px solid ' + (selected ? 'var(--spot)' : 'var(--line)'), background: selected ? 'var(--spot)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {selected ? <span style={{ color: 'var(--paper)', fontSize: 13, lineHeight: 1 }}>✓</span> : null}
-          </span>
-        </div>
+        <span style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0, border: '1.2px solid ' + (selected ? 'var(--spot)' : 'var(--ink-3)'), background: selected ? 'var(--spot)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {selected ? <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" stroke="var(--paper)" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
+        </span>
       )}
-      <div style={{ flex: 1, padding: '13px 14px', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-          <div className="serif" style={{ fontSize: 17, fontWeight: 560, color: 'var(--ink)', lineHeight: 1.15, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{p.name}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {showStar && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
-                <span
-                  role="button"
-                  tabIndex={onToggleFav ? 0 : -1}
-                  aria-label={p.fav ? 'Remove favourite' : 'Mark as favourite'}
-                  aria-pressed={!!p.fav}
-                  onClick={onToggleFav ? (e) => { e.stopPropagation(); onToggleFav(); } : undefined}
-                  style={{
-                    fontSize: 16, lineHeight: 1, userSelect: 'none',
-                    cursor: onToggleFav ? 'pointer' : 'default',
-                    color: p.fav ? 'var(--spot)' : 'var(--ink-3)',
-                  }}>{p.fav ? '★' : '☆'}</span>
-                {p.favCount > 0 && <span className="num" title={p.favCount + (p.favCount === 1 ? ' favourite' : ' favourites')} style={{ fontSize: 11.5, fontWeight: 600, color: p.fav ? 'var(--spot)' : 'var(--ink-3)' }}>{p.favCount}</span>}
-              </span>
-            )}
-            {reviewed && p.overall != null
-              ? <div className="num" style={{ fontSize: 21, fontWeight: 600, color: 'var(--spot)', letterSpacing: '-0.02em' }}>{p.overall.toFixed(1)}</div>
-              : <window.PriceLevel level={p.price} size={12} color="var(--ink-3)" />}
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 7, minWidth: 0 }}>
-          <window.CuisineDot cuisine={p.cuisine} showLabel />
-          {p.hood ? <span style={{ color: 'var(--line)' }}>·</span> : null}
-          {p.hood ? <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{p.hood}</span> : null}
-        </div>
-        {hasMeta && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-            {p.date && <span className="kl">{p.status === 'want' ? 'Added' : 'Visited'} · {window.fmtDay(p.date)}</span>}
-            {p.again != null && <window.AgainTag again={p.again} compact />}
-            {p.byline ? <window.KLabel>{p.byline}</window.KLabel> : null}
-            {p.status === 'want' && p.tags && p.tags[0] && <window.KLabel>{p.tags[0]}</window.KLabel>}
-          </div>
-        )}
+      <PlaceThumb p={p} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="serif" style={{ fontSize: 19, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.12, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{p.name}</div>
+        {meta && <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>}
+        {sub && <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</div>}
       </div>
-      {photo && (
-        <div style={{
-          width: 96, flexShrink: 0, alignSelf: 'stretch',
-          backgroundImage: 'url(' + photo + ')', backgroundSize: 'cover', backgroundPosition: 'center',
-          borderLeft: '1px solid var(--line-2)',
-        }} />
-      )}
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center', gap: 7, flexShrink: 0, minWidth: 40 }}>
+        {scored
+          ? <span className="score" style={{ fontSize: 29, color: 'var(--spot)', lineHeight: 0.9 }}>{p.overall.toFixed(1)}</span>
+          : <window.PriceLevel level={p.price} size={12} color="var(--ink-2)" />}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          {p.again === true && <span title="Would go again" style={{ display: 'inline-flex' }}><IconAgain /></span>}
+          {p.again === false && <span title="Would pass" style={{ display: 'inline-flex' }}><IconPass /></span>}
+          {verdicts > 0 && (
+            <span title={verdicts + (verdicts === 1 ? ' verdict' : ' verdicts')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <IconPeople />
+              <span className="num" style={{ fontSize: 11.5, color: 'var(--ink-2)' }}>{verdicts}</span>
+            </span>
+          )}
+          {showStar && (
+            <span
+              role="button"
+              tabIndex={onToggleFav ? 0 : -1}
+              aria-label={p.fav ? 'Remove favourite' : 'Mark as favourite'}
+              aria-pressed={!!p.fav}
+              onClick={onToggleFav ? (e) => { e.stopPropagation(); onToggleFav(); } : undefined}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 6, margin: -6, cursor: onToggleFav ? 'pointer' : 'default', userSelect: 'none' }}>
+              <IconStar filled={!!p.fav} />
+              {p.favCount > 0 && <span className="num" title={p.favCount + (p.favCount === 1 ? ' favourite' : ' favourites')} style={{ fontSize: 11.5, color: p.fav ? 'var(--spot)' : 'var(--ink-3)' }}>{p.favCount}</span>}
+            </span>
+          )}
+        </div>
+      </div>
     </button>
+  );
+}
+
+// legend for the card icons — shown on demand from the list header
+function CardLegend({ shared }) {
+  const item = (icon, label) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{icon}<span>{label}</span></span>
+  );
+  return (
+    <div className="sans fade-up" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 16px', fontSize: 12, color: 'var(--ink-2)', padding: '10px 0 2px' }}>
+      {item(<IconAgain />, 'Would go again')}
+      {item(<IconPass />, 'Would pass')}
+      {item(<IconStar filled />, 'Favourite')}
+      {shared && item(<IconPeople />, 'Verdicts')}
+    </div>
   );
 }
 
@@ -939,9 +1011,9 @@ function FilterPill({ label, value, options, onChange, formatValue }) {
   const shown = active ? (formatValue ? formatValue(value) : value) : label;
   return (
     <div style={{ position: 'relative', flexShrink: 0 }}>
-      <button onClick={() => setOpen(o => !o)} className="kl" aria-label={'Filter by ' + label} style={{
-        display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 11px',
-        borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap', fontSize: 10.5,
+      <button onClick={() => setOpen(o => !o)} className="sans" aria-label={'Filter by ' + label} style={{
+        display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 13px',
+        borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap', fontSize: 12.5,
         border: '1px solid ' + (active ? 'var(--ink)' : 'var(--line)'),
         background: active ? 'var(--ink)' : 'transparent',
         color: active ? 'var(--paper)' : 'var(--ink-2)',
@@ -972,32 +1044,67 @@ function FilterPill({ label, value, options, onChange, formatValue }) {
 
 // ── pipeline ──────────────────────────────────────────────────────────────
 const APP_LANES = [
-  { key: 'want', label: 'Want to try', accent: 'var(--ink-3)' },
-  { key: 'visited', label: 'Visited · needs review', accent: 'var(--ink-2)' },
-  { key: 'reviewed', label: 'Reviewed', accent: 'var(--spot)' },
+  { key: 'want', label: 'Want to try', tab: 'Wishlist', accent: 'var(--ink-3)', blurb: 'Places you are saving for later' },
+  { key: 'visited', label: 'Visited · needs review', tab: 'Visited', accent: 'var(--ink-2)', blurb: 'Been there — verdict pending' },
+  { key: 'reviewed', label: 'Reviewed', tab: 'Reviewed', accent: 'var(--spot)', blurb: 'Scored and remembered' },
 ];
+window.APP_LANES = APP_LANES;
 
-function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav }) {
+// small round icon button used in screen headers
+function HeadIconBtn({ onClick, label, filled, children, tour, active }) {
+  return (
+    <button onClick={onClick} aria-label={label} data-tour={tour} style={{
+      width: 38, height: 38, borderRadius: '50%', cursor: 'pointer', flexShrink: 0, padding: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: filled ? 'var(--ink)' : (active ? 'var(--paper-2)' : 'transparent'),
+      border: filled ? 'none' : '1px solid var(--line)',
+    }}>{children}</button>
+  );
+}
+function SearchGlyph({ color = 'var(--ink-2)' }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.8" stroke={color} strokeWidth="1.3" />
+      <path d="M10.6 10.6l3.4 3.4" stroke={color} strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+function PlusGlyph({ color = 'var(--paper)' }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M8 2.5v11M2.5 8h11" stroke={color} strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+Object.assign(window, { HeadIconBtn, SearchGlyph, PlusGlyph, PlaceThumb, niceDay, IconAgain, IconPass, IconPeople, IconStar });
+
+function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav, lane: laneProp, onLane, onHome, homeLabel, startSearch }) {
   const canBatch = !!(onBatchOrganize || onBatchDelete);
   const [selecting, setSelecting] = React.useState(false);
   const [sel, setSel] = React.useState(() => new Set());
   const [confirmDel, setConfirmDel] = React.useState(false);
   const [q, setQ] = React.useState('');
+  const [searchOpen, setSearchOpen] = React.useState(!!startSearch);
+  const [refineOpen, setRefineOpen] = React.useState(false);
+  const [legendOpen, setLegendOpen] = React.useState(false);
   // overview filters — each null = "all". Verdict: 'again' | 'pass'.
   const [fCuisine, setFCuisine] = React.useState(null);
   const [fLoc, setFLoc] = React.useState(null);
   const [fPrice, setFPrice] = React.useState(null);
   const [fVerdict, setFVerdict] = React.useState(null);
-  const anyFilter = fCuisine != null || fLoc != null || fPrice != null || fVerdict != null;
+  const nFilters = [fCuisine, fLoc, fPrice, fVerdict].filter(v => v != null).length;
+  const anyFilter = nFilters > 0;
   const clearFilters = () => { setFCuisine(null); setFLoc(null); setFPrice(null); setFVerdict(null); };
   const toggleSel = (id) => setSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const exitSelect = () => { setSelecting(false); setSel(new Set()); setConfirmDel(false); };
-  const [active, setActive] = React.useState(() => {
+  const [ownActive, setOwnActive] = React.useState(() => {
     const counts = APP_LANES.map(l => places.filter(p => p.status === l.key).length);
     if (counts[2]) return 'reviewed';
     if (counts[1]) return 'visited';
     return 'want';
   });
+  const active = laneProp || ownActive;
+  const setActive = (k) => { setOwnActive(k); onLane && onLane(k); };
   // dropdown options, derived from the actual collection so menus only show real values
   const uniqSorted = (vals) => [...new Set(vals.filter(v => v != null && v !== ''))];
   const cuisineOpts = uniqSorted(places.map(p => p.cuisine)).sort().map(c => ({ val: c, label: c }));
@@ -1027,7 +1134,6 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
       .sort((a, b) => (favScore(b[0]) - favScore(a[0])) || (a[1] - b[1]))
       .map(x => x[0]);
   };
-  const lane = APP_LANES.find(l => l.key === active);
   const ql = q.trim().toLowerCase();
   const list = ql
     ? byStatus(active).filter(p => [p.name, p.hood, p.cuisine, p.dish, p.note, p.address]
@@ -1040,116 +1146,104 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
     else list.forEach(p => n.add(p.id));                                 // select this lane
     return n;
   });
+  const shared = places.some(p => Array.isArray(p.reviews));
+  const textBtn = { background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', fontSize: 13, color: 'var(--ink-2)', fontFamily: '"Jost",system-ui,sans-serif' };
 
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '18px 20px 12px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-              {onTour && (
-                <button onClick={onTour} aria-label="Guided tour" className="kl" style={{ width: 16, height: 16, borderRadius: 999, border: '1px solid var(--spot)', background: 'transparent', color: 'var(--spot)', fontSize: 10, lineHeight: 1, cursor: 'pointer', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>?</button>
-              )}
-            </span>
-            <div className="serif" style={{ fontSize: 26, fontWeight: 560, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 3, lineHeight: 1.05 }}>{title || 'Field Notes'}</div>
-          </div>
+      <div style={{ padding: '14px 20px 4px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, minHeight: 38 }}>
+          {onHome
+            ? <button onClick={onHome} className="sans" style={{ ...textBtn, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <svg width="8" height="13" viewBox="0 0 8 13" aria-hidden="true"><path d="M6.5 1.5L1.8 6.5l4.7 5" stroke="var(--ink-2)" strokeWidth="1.3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                {homeLabel || 'Home'}
+              </button>
+            : <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button onClick={onSettings} aria-label="Backup and settings" style={{
-              background: 'transparent', border: '1px solid var(--line)', borderRadius: 999,
-              width: 34, height: 34, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <svg width="14" height="14" viewBox="0 0 14 14">
-                <circle cx="7" cy="7" r="2.2" stroke="var(--ink-2)" strokeWidth="1.3" fill="none"></circle>
-                <path d="M7 1.2v2M7 10.8v2M1.2 7h2M10.8 7h2M2.9 2.9l1.4 1.4M9.7 9.7l1.4 1.4M11.1 2.9L9.7 4.3M4.3 9.7l-1.4 1.4" stroke="var(--ink-2)" strokeWidth="1.3" strokeLinecap="round"></path>
-              </svg>
-            </button>
-            {!hideLog && (
-            <button onClick={onLog} data-tour="log" style={{
-              background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999,
-              padding: '9px 15px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0,
-            }}>
-              <span style={{ fontSize: 16, lineHeight: 1 }}>+</span>
-              <span className="kl" style={{ color: 'var(--paper)' }}>Add Place</span>
-            </button>
-            )}
+            <HeadIconBtn label="Search" active={searchOpen} onClick={() => { if (searchOpen) setQ(''); setSearchOpen(o => !o); }}><SearchGlyph /></HeadIconBtn>
+            {!hideLog && <HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><PlusGlyph /></HeadIconBtn>}
           </div>
         </div>
+        <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.05 }}>{title || 'The Collection'}</div>
       </div>
 
       {switcher || null}
 
-      <div data-tour="lanes" style={{ display: 'flex', gap: 6, padding: '0 20px 12px', flexShrink: 0 }}>
+      <div data-tour="lanes" style={{ display: 'flex', gap: 22, padding: '10px 20px 0', flexShrink: 0, borderBottom: '1px solid var(--line)', margin: '0 20px', paddingLeft: 0, paddingRight: 0 }}>
         {APP_LANES.map(l => {
           const on = active === l.key;
           return (
-            <button key={l.key} onClick={() => setActive(l.key)} style={{
-              flex: 1, background: on ? 'var(--ink)' : 'transparent',
-              border: `1px solid ${on ? 'var(--ink)' : 'var(--line)'}`, borderRadius: 999,
-              padding: '7px 4px', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+            <button key={l.key} onClick={() => setActive(l.key)} aria-pressed={on} style={{
+              background: 'none', border: 'none', cursor: 'pointer', padding: '6px 0 10px', marginBottom: -1,
+              borderBottom: '1.5px solid ' + (on ? 'var(--ink)' : 'transparent'),
+              display: 'flex', alignItems: 'baseline', gap: 5,
             }}>
-              <span className="kl" style={{ color: on ? 'var(--paper)' : 'var(--ink-2)', fontSize: 9 }}>{l.key}</span>
-              <span className="num" style={{ fontSize: 13, fontWeight: 600, color: on ? 'var(--paper)' : 'var(--ink)' }}>{laneCount(l.key)}</span>
+              <span className="serif" style={{ fontSize: 18, fontWeight: on ? 600 : 500, color: on ? 'var(--ink)' : 'var(--ink-3)' }}>{l.tab}</span>
+              <span className="num" style={{ fontSize: 11, color: on ? 'var(--spot)' : 'var(--ink-3)' }}>{laneCount(l.key)}</span>
             </button>
           );
         })}
       </div>
 
-      <div style={{ padding: '0 20px 10px', flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '8px 11px' }}>
-          <svg width="14" height="14" viewBox="0 0 14 14" style={{ flexShrink: 0 }}>
-            <circle cx="6" cy="6" r="4.2" stroke="var(--ink-3)" strokeWidth="1.4" fill="none" />
-            <path d="M9.2 9.2l3 3" stroke="var(--ink-3)" strokeWidth="1.4" strokeLinecap="round" />
-          </svg>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search places…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Hanken Grotesk",sans-serif', fontSize: 14, color: 'var(--ink)' }} />
-          {q && (
-            <button onClick={() => setQ('')} aria-label="Clear search" style={{ background: 'var(--paper-2)', border: 'none', cursor: 'pointer', width: 20, height: 20, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <span style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1 }}>×</span>
-            </button>
+      {searchOpen && (
+        <div className="fade-up" style={{ padding: '12px 20px 0', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 14px' }}>
+            <SearchGlyph color="var(--ink-3)" />
+            <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, dish, area…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)' }} />
+            {q && (
+              <button onClick={() => setQ('')} aria-label="Clear search" style={{ background: 'var(--paper-2)', border: 'none', cursor: 'pointer', width: 20, height: 20, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <span style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1 }}>×</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div style={{ padding: '10px 20px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, gap: 10 }}>
+        <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)' }}>
+          {list.length} {list.length === 1 ? 'place' : 'places'}{active === 'reviewed' && list.length > 1 ? ', best first' : ''}
+        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <button onClick={() => setRefineOpen(o => !o)} aria-expanded={refineOpen} style={{ ...textBtn, color: anyFilter ? 'var(--spot)' : 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M1.5 3.5h11M3.5 7h7M5.5 10.5h3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /></svg>
+            Refine{anyFilter ? ' · ' + nFilters : ''}
+          </button>
+          <button onClick={() => setLegendOpen(o => !o)} aria-expanded={legendOpen} style={textBtn}>Key</button>
+          {canBatch && <button onClick={() => selecting ? exitSelect() : setSelecting(true)} style={{ ...textBtn, color: selecting ? 'var(--spot)' : 'var(--ink-2)' }}>{selecting ? 'Done' : 'Select'}</button>}
+        </div>
+      </div>
+
+      {(refineOpen || anyFilter) && (
+        <div className="fade-up" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 20px 0', flexShrink: 0, alignItems: 'center' }}>
+          <FilterPill label="Cuisine" value={fCuisine} options={cuisineOpts} onChange={setFCuisine} />
+          <FilterPill label="Area" value={fLoc} options={locOpts} onChange={setFLoc} />
+          <FilterPill label="Price" value={fPrice} options={priceOpts} onChange={setFPrice} formatValue={priceText} />
+          <FilterPill label="Verdict" value={fVerdict} options={verdictOpts} onChange={setFVerdict} formatValue={verdictText} />
+          {anyFilter && (
+            <button onClick={clearFilters} style={{ ...textBtn, color: 'var(--spot)', padding: '6px 6px', fontSize: 12.5 }}>Clear</button>
           )}
         </div>
-      </div>
+      )}
+      {legendOpen && <div style={{ padding: '0 20px', flexShrink: 0 }}><CardLegend shared={shared} /></div>}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 20px 12px', flexShrink: 0, alignItems: 'center' }}>
-        <FilterPill label="Cuisine" value={fCuisine} options={cuisineOpts} onChange={setFCuisine} />
-        <FilterPill label="Location" value={fLoc} options={locOpts} onChange={setFLoc} />
-        <FilterPill label="Price" value={fPrice} options={priceOpts} onChange={setFPrice} formatValue={priceText} />
-        <FilterPill label="Verdict" value={fVerdict} options={verdictOpts} onChange={setFVerdict} formatValue={verdictText} />
-        {anyFilter && (
-          <button onClick={clearFilters} className="kl" style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px', borderRadius: 999,
-            border: 'none', background: 'none', cursor: 'pointer', color: 'var(--spot)', fontSize: 10.5, flexShrink: 0,
-          }}>Clear ×</button>
-        )}
-      </div>
-
-      <div style={{ padding: '0 20px 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-        <window.KLabel style={{ color: lane.accent }}>{lane.label}</window.KLabel>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <window.KLabel>{list.length} {list.length === 1 ? 'place' : 'places'}</window.KLabel>
-          {canBatch && <button onClick={() => selecting ? exitSelect() : setSelecting(true)} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: 0 }}>{selecting ? 'Done' : 'Select'}</button>}
-        </div>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 20px 32px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 32px', display: 'flex', flexDirection: 'column' }}>
         {list.map(p => <AppCard key={p.id} p={p} selecting={selecting} selected={sel.has(p.id)} onTap={() => selecting ? toggleSel(p.id) : onOpenPlace(p.id)} onToggleFav={(!selecting && onToggleFav) ? () => onToggleFav(p.id) : null} />)}
         {!list.length && (
-          <div style={{ textAlign: 'center', padding: '48px 24px' }}>
-            <div className="serif" style={{ fontSize: 17, fontStyle: 'italic', color: 'var(--ink-3)' }}>
+          <div style={{ textAlign: 'center', padding: '56px 24px' }}>
+            <div className="serif it" style={{ fontSize: 19, color: 'var(--ink-3)' }}>
               {ql ? 'No places match “' + q.trim() + '”.' : (anyFilter ? 'No places match these filters.' : (active === 'want' ? 'Nothing on the wishlist yet.' : active === 'visited' ? 'No visits waiting for a review.' : 'No reviews yet.'))}
             </div>
             {anyFilter && !ql && (
-            <button onClick={clearFilters} className="kl" style={{
-              marginTop: 14, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
-              padding: '9px 16px', cursor: 'pointer', color: 'var(--ink-2)',
+            <button onClick={clearFilters} className="sans" style={{
+              marginTop: 16, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
+              padding: '9px 18px', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 13,
             }}>Clear filters</button>
             )}
             {!hideLog && !ql && !anyFilter && (
-            <button onClick={onLog} className="kl" style={{
-              marginTop: 14, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
-              padding: '9px 16px', cursor: 'pointer', color: 'var(--ink-2)',
-            }}>+ Add a place</button>
+            <button onClick={onLog} className="sans" style={{
+              marginTop: 16, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
+              padding: '9px 18px', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 13,
+            }}>Add a place</button>
             )}
           </div>
         )}
@@ -1171,6 +1265,181 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
   );
 }
 
+// ── home (landing page of the Overview tab) ───────────────────────────────
+// A calm front page: greeting, one featured card, the collection index,
+// your top three, and a strip of recent additions. Everything else lives one
+// tap deeper in the Collection screen.
+function greetingFor(d) {
+  const h = d.getHours();
+  if (h < 5) return 'Good evening';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function HomeSection({ title, action, onAction, children, tour }) {
+  return (
+    <section data-tour={tour} style={{ padding: '0 22px', marginTop: 34 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+        <window.KLabel style={{ color: 'var(--ink-2)' }}>{title}</window.KLabel>
+        {action && <button onClick={onAction} className="serif it" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 15, color: 'var(--spot)' }}>{action}</button>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function HomeFeature({ kicker, title, line, cta, photo, onClick }) {
+  const dark = true;
+  return (
+    <button onClick={onClick} className="fade-up" style={{
+      position: 'relative', width: '100%', height: 216, border: 'none', borderRadius: 18, overflow: 'hidden',
+      padding: 0, cursor: 'pointer', textAlign: 'left', display: 'block',
+      background: photo ? 'var(--ink) center/cover no-repeat url(' + photo + ')' : 'var(--ink)',
+    }}>
+      <div style={{ position: 'absolute', inset: 0, background: photo
+        ? 'linear-gradient(180deg, rgba(20,17,15,0.05) 0%, rgba(20,17,15,0.25) 45%, rgba(20,17,15,0.82) 100%)'
+        : 'radial-gradient(120% 90% at 100% 0%, rgba(194,69,30,0.35), transparent 60%)' }} />
+      <div style={{ position: 'absolute', left: 20, right: 20, bottom: 18, color: '#FAF7F0' }}>
+        <div className="kl" style={{ color: 'rgba(250,247,240,0.78)' }}>{kicker}</div>
+        <div className="serif" style={{ fontSize: 30, fontWeight: 500, lineHeight: 1.05, marginTop: 6, color: '#FAF7F0' }}>{title}</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 10 }}>
+          <span className="serif it" style={{ fontSize: 15.5, color: 'rgba(250,247,240,0.82)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{line}</span>
+          {cta && <span className="sans" style={{ flexShrink: 0, fontSize: 13, color: '#FAF7F0', borderBottom: '1px solid rgba(250,247,240,0.5)', paddingBottom: 1 }}>{cta} →</span>}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, onOpenPlace, onLog, onSearch }) {
+  const now = new Date();
+  const dateLine = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const first = (name || '').trim().split(/\s+/)[0];
+  const count = (k) => places.filter(p => p.status === k).length;
+  const byDateDesc = (a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || ''));
+  const visited = places.filter(p => p.status === 'visited').sort(byDateDesc);
+  const wants = places.filter(p => p.status === 'want');
+  const top = places.filter(p => p.status === 'reviewed' && p.overall != null)
+    .sort((a, b) => b.overall - a.overall).slice(0, 3);
+  const recent = places.slice().sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''))).slice(0, 8);
+  // featured card: a pending verdict first, else a wishlist pick that changes daily
+  let feature = null;
+  if (visited.length) {
+    const p = visited[0];
+    feature = { kicker: visited.length > 1 ? visited.length + ' awaiting your verdict' : 'Awaiting your verdict', title: p.name,
+      line: [p.cuisine, window.niceDay(p.date) ? 'visited ' + window.niceDay(p.date) : null].filter(Boolean).join(' · '),
+      cta: 'Review', photo: p.photos && p.photos[0], onClick: () => onOpenPlace(p.id) };
+  } else if (wants.length) {
+    const withPhoto = wants.filter(p => p.photos && p.photos[0]);
+    const pool = withPhoto.length ? withPhoto : wants;
+    const dayNo = Math.floor(now.getTime() / 86400000);
+    const p = pool[dayNo % pool.length];
+    feature = { kicker: 'From your wishlist', title: p.name,
+      line: [p.cuisine, p.hood].filter(Boolean).join(' · ') || 'Perhaps this week?',
+      cta: 'Open', photo: p.photos && p.photos[0], onClick: () => onOpenPlace(p.id) };
+  }
+  const statusWord = { want: 'Wishlist', visited: 'Visited', reviewed: 'Reviewed' };
+
+  return (
+    <div className="fl sans" style={{ height: '100%', overflowY: 'auto', background: 'var(--paper)', paddingBottom: 40 }}>
+      <div style={{ padding: '14px 22px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 38 }}>
+          <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <window.HeadIconBtn label="Search your places" onClick={onSearch}><window.SearchGlyph /></window.HeadIconBtn>
+            <window.HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><window.PlusGlyph /></window.HeadIconBtn>
+          </div>
+        </div>
+        <div className="kl" style={{ marginTop: 22 }}>{dateLine}</div>
+        <h1 className="serif" style={{ margin: '8px 0 0', fontSize: 40, fontWeight: 500, lineHeight: 1.02, color: 'var(--ink)', letterSpacing: '-0.01em' }}>
+          {greetingFor(now)}{first ? ',' : '.'}
+          {first && <><br /><span style={{ fontStyle: 'italic', color: 'var(--spot)' }}>{first}.</span></>}
+        </h1>
+      </div>
+
+      {resume && resume.label && (
+        <div style={{ padding: '18px 22px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line-2)', borderBottom: '1px solid var(--line-2)', padding: '10px 0' }}>
+            <button onClick={() => onResume && onResume(resume)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', flexShrink: 0 }}>Continue in</span>
+              <span className="serif" style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resume.label}</span>
+              <span style={{ color: 'var(--spot)', fontSize: 14 }}>→</span>
+            </button>
+            {onDismissResume && <button onClick={onDismissResume} aria-label="Dismiss" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 18, lineHeight: 1, padding: '0 2px' }}>×</button>}
+          </div>
+        </div>
+      )}
+
+      <div style={{ padding: '22px 22px 0' }}>
+        {feature
+          ? <HomeFeature {...feature} />
+          : (
+            <div className="fade-up" style={{ border: '1px solid var(--line)', borderRadius: 18, padding: '28px 22px', textAlign: 'center', background: 'var(--card)' }}>
+              <div className="serif" style={{ fontSize: 26, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>Your first page is blank.</div>
+              <div className="serif it" style={{ fontSize: 16, color: 'var(--ink-3)', marginTop: 8 }}>Log a place you love, or one you are longing to try.</div>
+              <button onClick={onLog} className="sans" style={{ marginTop: 18, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '11px 22px', fontSize: 14, cursor: 'pointer' }}>Add a place</button>
+            </div>
+          )}
+      </div>
+
+      <HomeSection title="Your collection" tour="lanes">
+        {window.APP_LANES.map(l => (
+          <button key={l.key} onClick={() => onOpenLane(l.key)} style={{
+            width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
+            borderBottom: '1px solid var(--line-2)', padding: '15px 0', cursor: 'pointer', textAlign: 'left',
+          }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="serif" style={{ fontSize: 23, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>{l.tab}</div>
+              <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2 }}>{l.blurb}</div>
+            </div>
+            <span className="score" style={{ fontSize: 30, fontWeight: 500, color: l.key === 'visited' && count('visited') ? 'var(--spot)' : 'var(--ink-2)' }}>{count(l.key)}</span>
+            <svg width="7" height="12" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1l4.6 5-4.6 5" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        ))}
+      </HomeSection>
+
+      {top.length > 0 && (
+        <HomeSection title="Your finest" action="See all" onAction={() => onOpenLane('reviewed')}>
+          {top.map((p, i) => (
+            <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{
+              width: '100%', display: 'flex', alignItems: 'center', gap: 14, background: 'none', border: 'none',
+              borderBottom: i < top.length - 1 ? '1px solid var(--line-2)' : 'none', padding: '13px 0', cursor: 'pointer', textAlign: 'left',
+            }}>
+              <span className="serif it" style={{ width: 18, fontSize: 22, color: 'var(--ink-3)', textAlign: 'center', flexShrink: 0 }}>{i + 1}</span>
+              <window.PlaceThumb p={p} size={48} radius={10} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="serif" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[p.cuisine, p.hood].filter(Boolean).join(' · ')}</div>
+              </div>
+              <span className="score" style={{ fontSize: 26, color: 'var(--spot)' }}>{p.overall.toFixed(1)}</span>
+            </button>
+          ))}
+        </HomeSection>
+      )}
+
+      {recent.length > 0 && (
+        <section style={{ marginTop: 34 }}>
+          <div style={{ padding: '0 22px' }}>
+            <div style={{ paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+              <window.KLabel style={{ color: 'var(--ink-2)' }}>Recently added</window.KLabel>
+            </div>
+          </div>
+          <div className="hscroll" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '16px 22px 4px', scrollSnapType: 'x mandatory', scrollPaddingLeft: 22 }}>
+            {recent.map(p => (
+              <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{ flex: '0 0 132px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', scrollSnapAlign: 'start' }}>
+                <window.PlaceThumb p={p} size={132} radius={14} />
+                <div className="serif" style={{ fontSize: 16.5, fontWeight: 600, color: 'var(--ink)', marginTop: 8, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 1 }}>{statusWord[p.status] || ''}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
 // ── detail ────────────────────────────────────────────────────────────────
 function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav }) {
   const photo = (p.photos && p.photos[0]) || null;
@@ -1178,7 +1447,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
       <div style={{ padding: '14px 18px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
         <button onClick={onBack} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, padding: '6px 0' }}>
-          <span style={{ fontSize: 14 }}>‹</span> Pipeline
+          <span style={{ fontSize: 14 }}>‹</span> Back
         </button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {onToggleFav && (
@@ -1456,7 +1725,7 @@ function AppSettings({ places, onClose, onImport, onLoadSamples }) {
   );
 }
 
-Object.assign(window, { AppPipeline, AppDetail, AppWelcome, AppSettings, AppCard });
+Object.assign(window, { AppPipeline, AppDetail, AppWelcome, AppSettings, AppCard, AppHome, CardLegend });
 
 </script>
 <script type="text/babel">
@@ -1480,7 +1749,7 @@ function AFField({ label, children, style }) {
 const afInputStyle = {
   width: '100%', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px',
   background: 'var(--card)', color: 'var(--ink)', fontSize: 15, outline: 'none',
-  fontFamily: '"Hanken Grotesk",system-ui,sans-serif',
+  fontFamily: '"Jost",system-ui,sans-serif',
 };
 
 function AFInput(props) {
@@ -1751,7 +2020,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
                   <window.KLabel style={{ color: 'rgba(250,247,240,0.6)' }}>Weighted overall</window.KLabel>
                   <div className="serif" style={{ fontSize: 12, color: 'rgba(250,247,240,0.5)', fontStyle: 'italic', marginTop: 3 }}>{window.scoreTier(overall)}</div>
                 </div>
-                <div className="num" style={{ fontSize: 38, fontWeight: 600, color: 'var(--paper)', letterSpacing: '-0.02em' }}>{overall.toFixed(1)}</div>
+                <div className="score" style={{ fontSize: 46, color: 'var(--paper)', lineHeight: 1 }}>{overall.toFixed(1)}</div>
               </div>
             </div>
 
@@ -2165,7 +2434,7 @@ function CloudSignIn() {
               style={{
                 width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 12,
                 padding: '13px 14px', background: 'var(--card)', color: 'var(--ink)', fontSize: 15,
-                outline: 'none', textAlign: 'center', fontFamily: '"Hanken Grotesk",system-ui,sans-serif',
+                outline: 'none', textAlign: 'center', fontFamily: '"Jost",system-ui,sans-serif',
               }} />
             <button onClick={send} disabled={state === 'busy'} className="kl" style={{
               background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 12,
@@ -2259,7 +2528,7 @@ function GuideShareCard({ profile, onSaveProfile }) {
   const inputStyle = {
     width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10,
     padding: '10px 12px', background: 'var(--paper)', color: 'var(--ink)', fontSize: 14,
-    outline: 'none', fontFamily: '"Hanken Grotesk",system-ui,sans-serif',
+    outline: 'none', fontFamily: '"Jost",system-ui,sans-serif',
   };
 
   const copy = () => {
@@ -2777,7 +3046,7 @@ function LiveSearch({ onPick, onManual, onClose }) {
             placeholder="Search Google Maps…"
             style={{
               flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0,
-              fontFamily: '"Hanken Grotesk",sans-serif', fontSize: 15, color: 'var(--ink)',
+              fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)',
             }} />
           {query ? (
             <button onClick={() => search('')} aria-label="Clear" style={{
@@ -3363,6 +3632,7 @@ function useSharedTable(tableId, user) {
           myReview: rv.find(r => r.user_id === user.id) || null,
           fav: myFavs.has(sp.id),
           favCount: favCounts[sp.id] || 0,
+          addedBy: nameOf(sp.created_by),
           byline: 'via ' + nameOf(sp.created_by) + (n ? ' · ' + n + (n === 1 ? ' verdict' : ' verdicts') : ''),
         };
       });
@@ -3477,7 +3747,7 @@ function GuideRow({ p, rank }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
           <span className="serif" style={{ fontSize: 19, fontWeight: 560, color: 'var(--ink)', lineHeight: 1.1 }}>{p.name}</span>
-          <span className="num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--spot)', letterSpacing: '-0.02em', flexShrink: 0 }}>
+          <span className="score" style={{ fontSize: 25, color: 'var(--spot)', flexShrink: 0 }}>
             {p.overall != null ? p.overall.toFixed(1) : '—'}
           </span>
         </div>
@@ -3836,7 +4106,7 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
                       ) : null}
                     </div>
                     {r.again != null && <window.AgainTag again={r.again} compact />}
-                    <span className="num" style={{ fontSize: 18, fontWeight: 600, color: 'var(--spot)', flexShrink: 0 }}>{r.overall.toFixed(1)}</span>
+                    <span className="score" style={{ fontSize: 22, color: 'var(--spot)', flexShrink: 0 }}>{r.overall.toFixed(1)}</span>
                   </div>
                 ))}
               </div>
@@ -4017,7 +4287,7 @@ function VerdictForm({ place, onSave, onCancel }) {
             <window.KLabel style={{ color: 'rgba(250,247,240,0.6)' }}>My weighted overall</window.KLabel>
             <div className="serif" style={{ fontSize: 12, color: 'rgba(250,247,240,0.5)', fontStyle: 'italic', marginTop: 3 }}>{done ? window.scoreTier(overall) : 'rate all four axes below'}</div>
           </div>
-          <div className="num" style={{ fontSize: 38, fontWeight: 600, color: done ? 'var(--paper)' : 'rgba(250,247,240,0.35)', letterSpacing: '-0.02em' }}>{done ? overall.toFixed(1) : '—'}</div>
+          <div className="score" style={{ fontSize: 46, lineHeight: 1, color: done ? 'var(--paper)' : 'rgba(250,247,240,0.35)' }}>{done ? overall.toFixed(1) : '—'}</div>
         </div>
 
         <window.KLabel style={{ color: 'var(--spot)' }}>Rate each axis</window.KLabel>
@@ -4330,10 +4600,19 @@ function ErrorBanner({ message }) {
   );
 }
 
-function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilter, title, onExit, openId, onConsumed, openLog, onConsumedLog, onTour, resume, onResume, onDismissResume }) {
-  const [view, setView] = React.useState({ screen: 'pipeline', placeId: null, forceStatus: null });
+function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilter, title, onExit, openId, onConsumed, openLog, onConsumedLog, onTour, resume, onResume, onDismissResume, homeNonce, greetName }) {
+  const rootScreen = listFilter ? 'pipeline' : 'home';
+  const [view, setView] = React.useState({ screen: rootScreen, placeId: null, forceStatus: null });
   const go = (screen, extra) => setView({ screen, placeId: null, forceStatus: null, ...(extra || {}) });
-  React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail'); }, [view.screen]);
+  // where "back" leads from a place: the Home page or the Collection list
+  const backRef = React.useRef(rootScreen);
+  if (view.screen === 'home' || view.screen === 'pipeline') backRef.current = view.screen;
+  const back = () => go(backRef.current);
+  const [lane, setLane] = React.useState(null);        // Collection lane chosen from Home
+  const [startSearch, setStartSearch] = React.useState(false);
+  React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail' || view.screen === 'home'); }, [view.screen]);
+  // tapping the Home tab again returns to the landing page
+  React.useEffect(() => { if (homeNonce && !listFilter) go('home'); }, [homeNonce]);
   React.useEffect(() => { if (openId) { setView({ screen: 'detail', placeId: openId, forceStatus: null }); onConsumed && onConsumed(); } }, [openId]);
   React.useEffect(() => { if (openLog) { go(window.GMAPS_KEY ? 'search' : 'form'); onConsumedLog && onConsumedLog(); } }, [openLog]);
 
@@ -4353,7 +4632,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
       <window.LiveSearch
         onPick={(prefill) => setView({ screen: 'form', placeId: null, forceStatus: null, prefill })}
         onManual={() => go('form')}
-        onClose={() => go('pipeline')} />
+        onClose={back} />
     );
   }
   if (view.screen === 'form') {
@@ -4366,7 +4645,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
           if (place) { col.updatePlace(place.id, data); go('detail', { placeId: place.id }); }
           else { const id = col.addPlace(data); go('detail', { placeId: id }); }
         }}
-        onCancel={() => place ? go('detail', { placeId: place.id }) : go('pipeline')} />
+        onCancel={() => place ? go('detail', { placeId: place.id }) : back()} />
     );
   }
   if (view.screen === 'organize' && place && org) {
@@ -4380,42 +4659,42 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
       <window.AppDetail
         place={place}
         avgScores={avgScores}
-        onBack={() => go('pipeline')}
+        onBack={back}
         onEdit={() => go('form', { placeId: place.id })}
         onReview={() => go('form', { placeId: place.id, forceStatus: 'reviewed' })}
         onAddTo={org ? () => go('organize', { placeId: place.id }) : null}
         onRemoveFromList={listFilter ? () => { org.removeFromList(listFilter.id, place.id); go('pipeline'); } : null}
         onToggleFav={() => col.updatePlace(place.id, { fav: !place.fav })}
-        onDelete={() => { col.deletePlace(place.id); go('pipeline'); }} />
+        onDelete={() => { col.deletePlace(place.id); back(); }} />
     );
   }
-  const resumeBar = (!listFilter && resume && resume.label) ? (
-    <div style={{ padding: '0 20px 12px', flexShrink: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--spot-soft)', border: '1px solid rgba(194,69,30,0.28)', borderRadius: 12, padding: '9px 11px 9px 13px' }}>
-        <button onClick={() => onResume && onResume(resume)} className="sans" style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-          <div className="kl" style={{ color: 'var(--spot-2)', fontSize: 8.5 }}>Continue where you left off</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 2 }}>
-            <span style={{ color: 'var(--spot)', fontSize: 13 }}>↩</span>
-            <span className="serif" style={{ fontSize: 16, fontWeight: 560, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resume.label}</span>
-          </div>
-        </button>
-        {onDismissResume && (
-          <button onClick={onDismissResume} aria-label="Dismiss" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 17, lineHeight: 1, padding: '2px 4px' }}>×</button>
-        )}
-      </div>
-    </div>
-  ) : null;
-  const head = listFilter ? (
-    <div style={{ padding: '0 20px 10px', flexShrink: 0 }}>
-      <button onClick={onExit} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', padding: '2px 0' }}>‹ My Lists</button>
-    </div>
-  ) : (resumeBar || switcher);
+  if (view.screen === 'home' && !listFilter) {
+    return (
+      <window.AppHome
+        places={col.places}
+        name={greetName}
+        resume={resume}
+        onResume={onResume}
+        onDismissResume={onDismissResume}
+        onOpenLane={(k) => { setLane(k); setStartSearch(false); go('pipeline'); }}
+        onSearch={() => { setStartSearch(true); go('pipeline'); }}
+        onOpenPlace={(id) => go('detail', { placeId: id })}
+        onLog={() => go(window.GMAPS_KEY ? 'search' : 'form')} />
+    );
+  }
+  const head = listFilter ? null : switcher;
   return (
     <window.AppPipeline
+      key={startSearch ? 'search' : 'list'}
       places={visible}
       switcher={head}
       title={title}
       hideLog={!!listFilter}
+      lane={listFilter ? null : lane}
+      onLane={setLane}
+      startSearch={startSearch}
+      onHome={listFilter ? onExit : () => { setStartSearch(false); go('home'); }}
+      homeLabel={listFilter ? 'My Lists' : 'Home'}
       onOpenPlace={(id) => go('detail', { placeId: id })}
       onLog={() => go(window.GMAPS_KEY ? 'search' : 'form')}
       onBatchOrganize={org ? (ids) => go('batch', { ids }) : null}
@@ -4427,7 +4706,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
 }
 
 // ── a shared list: group list + verdicts ─────────────────────────────────
-function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, openPlaceId, onConsumedPlace, onNavigate }) {
+function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, openPlaceId, onConsumedPlace, onNavigate, onExit }) {
   const tbl = window.useSharedTable(tableId, user);
   const [view, setView] = React.useState(() => openPlaceId
     ? { screen: 'detail', placeId: openPlaceId, prefill: null }
@@ -4529,6 +4808,8 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
       <window.AppPipeline
         places={tbl.data.places}
         title={tbl.data.table.name}
+        onHome={onExit}
+        homeLabel="All lists"
         switcher={
           <React.Fragment>
             {switcher}
@@ -4556,11 +4837,12 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
 // ── signed-in shell: journal ↔ shared lists, settings, table sheet ──────
 // ── bottom tab bar + tab screens (Phase 7D) ───────────────────────────────
 function TabIcon({ tab, on }) {
-  const c = on ? 'var(--spot)' : 'var(--ink-3)';
-  const sw = 1.4;
+  const c = on ? 'var(--ink)' : 'var(--ink-3)';
+  const sw = 1.25;
   if (tab === 'overview') return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-      <path d="M4 5.5h12M4 10h12M4 14.5h8" stroke={c} strokeWidth={sw} strokeLinecap="round" />
+      <path d="M3.5 9.2L10 3.8l6.5 5.4M5.3 7.9V16h9.4V7.9" stroke={c} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.4 16v-4h3.2v4" stroke={c} strokeWidth={sw} strokeLinejoin="round" />
     </svg>
   );
   if (tab === 'tables') return (
@@ -4584,7 +4866,7 @@ function TabIcon({ tab, on }) {
 }
 
 function BottomTabs({ active, onPick, alert }) {
-  const items = [['overview', 'Overview'], ['tables', 'Lists'], ['map', 'Map'], ['account', 'Account']];
+  const items = [['overview', 'Home'], ['tables', 'Lists'], ['map', 'Map'], ['account', 'Account']];
   return (
     <div className="fl sans" style={{ flexShrink: 0, display: 'flex', borderTop: '1px solid var(--line)', background: 'var(--paper)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {items.map(([k, label]) => {
@@ -4600,7 +4882,7 @@ function BottomTabs({ active, onPick, alert }) {
                 <span style={{ position: 'absolute', top: -2, right: -5, width: 8, height: 8, borderRadius: '50%', background: 'var(--spot)', border: '1.5px solid var(--paper)' }} />
               )}
             </span>
-            <span className="kl" style={{ fontSize: 9, color: on ? 'var(--spot)' : 'var(--ink-3)' }}>{label}</span>
+            <span className="sans" style={{ fontSize: 11, letterSpacing: '0.02em', fontWeight: on ? 500 : 400, color: on ? 'var(--ink)' : 'var(--ink-3)' }}>{label}</span>
           </button>
         );
       })}
@@ -4751,11 +5033,8 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
     return (
       <TableSpace key={space} user={user} tableId={space} col={col} org={org} onChrome={onChrome} onSettings={onOpenAccount}
         openPlaceId={spacePlace} onConsumedPlace={() => setSpacePlace(null)} onNavigate={onNavigate}
-        switcher={
-          <div style={{ padding: '0 20px 10px', flexShrink: 0 }}>
-            <button onClick={() => { setSpace(null); onChrome && onChrome(true); }} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', padding: '2px 0' }}>‹ All lists</button>
-          </div>
-        } />
+        onExit={() => { setSpace(null); onChrome && onChrome(true); }}
+        switcher={null} />
     );
   }
   return (
@@ -4832,7 +5111,7 @@ function flInfoHtml(p) {
   const ov = (p.overall != null) ? Number(p.overall).toFixed(1) : '—';
   const price = '$'.repeat(p.price || 0);
   const again = p.again === true ? 'Go again' : (p.again === false ? 'Skip next time' : '');
-  return '<div style="font-family:\'Hanken Grotesk\',system-ui,sans-serif;min-width:150px;max-width:230px;padding:2px 2px 4px;">'
+  return '<div style="font-family:\'Jost\',system-ui,sans-serif;min-width:150px;max-width:230px;padding:2px 2px 4px;">'
     + '<div style="font-family:\'Cormorant Garamond\',Georgia,serif;font-size:19px;font-weight:600;color:#1C1815;line-height:1.1;">' + flEsc(p.name) + '</div>'
     + '<div style="font-size:10.5px;color:#938B7E;text-transform:uppercase;letter-spacing:0.09em;margin-top:3px;">' + flEsc(p.cuisine) + (p.hood ? ' &middot; ' + flEsc(p.hood) : '') + '</div>'
     + '<div style="display:flex;gap:10px;align-items:baseline;margin-top:6px;">'
@@ -5108,7 +5387,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
                 </div>
                 <div className="kl" style={{ color: 'var(--ink-3)', marginTop: 4 }}>{c.cuisine}{c.hood ? ' · ' + c.hood : ''}{c.kind === 'shared' ? ' · ' + c.tableName : ''}</div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginTop: 6 }}>
-                  {c.overall != null && <span className="num" style={{ fontSize: 20, fontWeight: 600, color: 'var(--spot)' }}>{Number(c.overall).toFixed(1)}</span>}
+                  {c.overall != null && <span className="score" style={{ fontSize: 24, color: 'var(--spot)' }}>{Number(c.overall).toFixed(1)}</span>}
                   <span className="num" style={{ fontSize: 12, color: 'var(--ink-2)' }}>{'$'.repeat(c.price || 0)}</span>
                   {c.again === true && <span className="kl" style={{ color: 'var(--green)' }}>Go again</span>}
                 </div>
@@ -5362,10 +5641,10 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
 const TOUR_STEPS = [
   { kicker: 'Welcome', tab: 'overview', target: 'tab-overview', title: 'Welcome to The Standing Table',
     body: <span>Your private field journal for the places you eat — log them, rate them, and keep verdicts you and your friends can actually trust. Here's the one-minute tour.</span> },
-  { kicker: 'Overview', tab: 'overview', target: 'lanes', title: 'Your pipeline',
-    body: <span>The <strong>Overview</strong> tab holds every place across three stages — <strong>Want</strong>, <strong>Visited</strong> and <strong>Reviewed</strong>. Tap the stage chips to switch, and tap any card to open it. When you review, you score <strong>Food, Value, Vibe and Service</strong> — weighted your way (set it under <strong>Account → Rating weights</strong>).</span> },
+  { kicker: 'Home', tab: 'overview', target: 'lanes', title: 'Your collection',
+    body: <span><strong>Home</strong> is your front page. Every place sits in one of three stages — <strong>Wishlist</strong>, <strong>Visited</strong> and <strong>Reviewed</strong>. Tap a stage to open it, and tap any place to see its notes. When you review, you score <strong>Food, Value, Vibe and Service</strong> — weighted your way (set it under <strong>Account → Rating weights</strong>).</span> },
   { kicker: 'Logging', tab: 'overview', target: 'log', title: 'Always log from Google',
-    body: <span>Tap <strong>+ Log</strong> (top right) and <strong>search for the place in Google</strong>, then pick it from the results. That auto-fills the name, cuisine and address <em>and</em> saves its location — which is what places it on your Map. Typing by hand skips the map pin.</span> },
+    body: <span>Tap <strong>+</strong> (top right) and <strong>search for the place in Google</strong>, then pick it from the results. That auto-fills the name, cuisine and address <em>and</em> saves its location — which is what places it on your Map. Typing by hand skips the map pin.</span> },
   { kicker: 'Lists', tab: 'tables', target: 'tab-tables', title: 'Start with a List',
     body: <span>The <strong>Lists</strong> tab has your private <strong>Lists</strong> and the <strong>Shared Lists</strong> your crew builds together. <strong>We'd recommend creating a List first</strong> — grouping your reviews makes organising and sharing your reviews easier. Lists start <strong>private</strong>; flip one to <strong>Public</strong> and it'll appear on your guide once you publish it. From any place, tap <strong>Add to a list</strong> to file it (or copy it into a shared list).</span> },
   { kicker: 'Map', tab: 'map', target: 'tab-map', title: 'See everything on the map',
@@ -5385,21 +5664,20 @@ const TOUR_STEPS = [
 
 function TourPill({ onStart, onStartWithSamples, busy, onDismiss }) {
   return (
-    <div className="sans" style={{ margin: '12px 16px 2px', flexShrink: 0, background: 'var(--spot-soft)', border: '1px solid rgba(194,69,30,0.28)', borderRadius: 14, padding: '12px 14px' }}>
+    <div className="sans" style={{ margin: '12px 22px 2px', flexShrink: 0, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '13px 14px 13px 16px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="kl" style={{ color: 'var(--spot-2)' }}>First time here?</div>
-          <div className="serif" style={{ fontSize: 16, color: 'var(--ink)', marginTop: 2, lineHeight: 1.1 }}>Take a quick guided tour.</div>
+          <div className="kl" style={{ color: 'var(--spot)' }}>First time here?</div>
+          <div className="serif" style={{ fontSize: 18, color: 'var(--ink)', marginTop: 3, lineHeight: 1.1 }}>Take the one-minute tour.</div>
         </div>
-        <button onClick={onStart} disabled={busy} className="kl" style={{ flexShrink: 0, background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '9px 15px', cursor: 'pointer', opacity: busy ? 0.6 : 1 }}>Start</button>
+        <button onClick={onStart} disabled={busy} className="sans" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '9px 18px', fontSize: 13, cursor: 'pointer', opacity: busy ? 0.6 : 1 }}>Start</button>
         <button onClick={onDismiss} disabled={busy} aria-label="Dismiss" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 19, lineHeight: 1, padding: 0 }}>×</button>
       </div>
       {onStartWithSamples && (
-        <button onClick={onStartWithSamples} disabled={busy} className="kl" style={{
-          marginTop: 10, width: '100%', background: 'transparent', color: 'var(--spot-2)',
-          border: '1px dashed rgba(194,69,30,0.4)', borderRadius: 10, padding: '9px 0',
-          cursor: 'pointer', opacity: busy ? 0.6 : 1,
-        }}>{busy ? 'Adding sample places…' : 'Start with sample places to explore'}</button>
+        <button onClick={onStartWithSamples} disabled={busy} className="serif it" style={{
+          marginTop: 8, background: 'none', color: 'var(--spot)', border: 'none', padding: 0,
+          fontSize: 15, cursor: 'pointer', opacity: busy ? 0.6 : 1,
+        }}>{busy ? 'Adding sample places…' : 'or explore with sample places →'}</button>
       )}
     </div>
   );
@@ -5489,6 +5767,7 @@ function SignedApp({ user }) {
   const [pendingList, setPendingList] = React.useState(null); // open this personal list
   const [pendingLog, setPendingLog] = React.useState(false);
   const [resume, setResume] = React.useState(null);          // "continue where you left off" target
+  const [homeNonce, setHomeNonce] = React.useState(0);        // bump → Overview returns to its Home page
   const locRef = React.useRef(null);                          // the current non-overview location
   const [tour, setTour] = React.useState(null);
   const [pill, setPill] = React.useState(false);
@@ -5566,6 +5845,7 @@ function SignedApp({ user }) {
     if (t === 'overview' && tab !== 'overview' && locRef.current && locRef.current.tab !== 'overview') {
       setResume(locRef.current);
     }
+    if (t === 'overview' && tab === 'overview') setHomeNonce(n => n + 1);
     selectTab(t);
   };
   const resumeTo = (r) => {
@@ -5622,9 +5902,12 @@ function SignedApp({ user }) {
     };
   }
 
+  // greet by the profile name, unless it is just the email's local part
+  const emailLocal = ((user && user.email) || '').split('@')[0];
+  const greetName = profile && profile.name && profile.name !== emailLocal ? profile.name : '';
   let body;
   if (tab === 'overview') {
-    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} />;
+    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} />;
   } else if (tab === 'tables') {
     body = <TablesTab user={user} col={col} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {
