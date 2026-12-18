@@ -5273,6 +5273,15 @@ function MapStatusMark({ status, on }) {
   return <span style={{ ...base, border: '1.5px solid var(--paper)' }} />;
 }
 
+// buttons on the place card: quiet outlines, a warm "Next nearby", ink "Open"
+function mapCardBtn(kind) {
+  const base = { flex: kind === 'next' ? 1.25 : 1, minWidth: 0, borderRadius: 999, padding: '9px 6px', fontSize: 13.5, cursor: 'pointer',
+    textAlign: 'center', textDecoration: 'none', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, boxSizing: 'border-box' };
+  if (kind === 'next') return { ...base, background: 'var(--spot-soft)', color: 'var(--spot-2)', border: '1px solid transparent', fontWeight: 500 };
+  if (kind === 'primary') return { ...base, background: 'var(--ink)', color: 'var(--paper)', border: '1px solid var(--ink)', padding: '11px 6px', fontSize: 14.5 };
+  return { ...base, background: 'var(--card)', color: 'var(--ink)', border: '1px solid var(--line)', boxShadow: '0 1px 2px rgba(28,24,21,0.06)' };
+}
+
 function MapChoice({ options, value, onChange }) {
   return (
     <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 10 }}>
@@ -5677,14 +5686,13 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
                   : <window.PriceLevel level={c.price} size={12} color="var(--ink-2)" />}
               </div>
             </div>
-            {window.openStatus && window.openStatus(c.hours) ? <div style={{ marginTop: 8 }}><window.OpenBadge hours={c.hours} showDetail={false} /></div> : null}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--line-2)' }}>
-              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" className="sans" style={{ fontSize: 14, color: 'var(--ink-2)', textDecoration: 'none' }}>Directions</a>
-              <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 14, color: 'var(--ink-2)' }}>Zoom in</button>
-              {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 14, color: 'var(--ink-2)' }}>Next nearby →</button>}
-              <span style={{ flex: 1 }} />
-              <button onClick={() => openEntry(c)} className="sans" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 14, cursor: 'pointer' }}>Open</button>
+            {window.openStatus && window.openStatus(c.hours) ? <div style={{ marginTop: 8 }}><window.OpenBadge hours={c.hours} /></div> : null}
+            <div style={{ display: 'flex', gap: 7, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line-2)' }}>
+              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" role="button" className="sans" style={mapCardBtn('quiet')}>Directions</a>
+              <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={mapCardBtn('quiet')}>Zoom in</button>
+              {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={mapCardBtn('next')}>Next nearby <span aria-hidden="true">→</span></button>}
             </div>
+            <button onClick={() => openEntry(c)} className="sans" style={{ ...mapCardBtn('primary'), width: '100%', marginTop: 7 }}>Open {c.kind === 'shared' ? 'on ' + c.tableName : 'the place'}</button>
             {selected.entries.length > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginTop: 10 }}>
                 <button onClick={() => setSelected(s0 => ({ ...s0, idx: (s0.idx - 1 + s0.entries.length) % s0.entries.length }))} aria-label="Previous place here" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 16, padding: '0 6px' }}>‹</button>
