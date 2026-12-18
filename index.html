@@ -88,6 +88,10 @@
   .fl .hscroll::-webkit-scrollbar{display:none;}
   @keyframes flFadeUp{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
   .fl .fade-up{animation:flFadeUp .35s ease both;}
+  @keyframes flPulse{0%{box-shadow:0 0 0 0 rgba(28,24,21,0.28);}100%{box-shadow:0 0 0 12px rgba(28,24,21,0);}}
+  .fl .pulse{animation:flPulse .75s ease-out 2;border-radius:50%;}
+  .fl .pulse-pill{animation:flPulse .75s ease-out 2 both;border-radius:999px;display:inline-flex;}
+  @media (prefers-reduced-motion: reduce){ .fl .pulse,.fl .pulse-pill{animation:none;} }
   @media (prefers-reduced-motion: reduce){ .fl .fade-up{animation:none;} }
   .fl button,.fl [role="button"]{transition:transform .09s ease, filter .09s ease;}
   .fl button:active,.fl [role="button"]:active{transform:scale(0.96);filter:brightness(0.97);}
@@ -6682,38 +6686,61 @@ const MAP_STYLE = [
   { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#E7E6DC' }] },
 ];
 
-const MAP_PIN = { again: '#3E6B4F', pass: '#5B544B', open: '#C2451E', ink: '#1C1815', ring: '#938B7E', paper: '#FAF7F0' };
+// opening view: Singapore with Johor Bahru, before any filter is touched
+const MAP_HOME = { center: { lat: 1.385, lng: 103.815 }, zoom: 11 };
+
+const MAP_PIN = { ink: '#1C1815', ring: '#938B7E', paper: '#FAF7F0' };
+
+// Pin colour follows the score. 9 and above gets its own deep green; below
+// that the colour slides from sage through ochre and amber down to brick.
+const MAP_TOP = '#1F5C42';
+const MAP_SCALE = [[8.9, '#5F8240'], [8.0, '#9C8226'], [7.0, '#B86A28'], [6.0, '#A23B2E']];
+function flMix(a, b, t) {
+  const h = (x, k) => parseInt(x.slice(k, k + 2), 16);
+  return '#' + [1, 3, 5].map(k => Math.round(h(a, k) + (h(b, k) - h(a, k)) * t).toString(16).padStart(2, '0')).join('');
+}
+function flScoreColor(v) {
+  v = Number(v);
+  if (v >= 9) return MAP_TOP;
+  if (v >= MAP_SCALE[0][0]) return MAP_SCALE[0][1];
+  for (let k = 0; k < MAP_SCALE.length - 1; k++) {
+    const [hi, ca] = MAP_SCALE[k], [lo, cb] = MAP_SCALE[k + 1];
+    if (v >= lo) return flMix(ca, cb, (hi - v) / (hi - lo));
+  }
+  return MAP_SCALE[MAP_SCALE.length - 1][1];
+}
 
 function flEsc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-function flPinColor(p) { return p.again === true ? MAP_PIN.again : (p.again === false ? MAP_PIN.pass : MAP_PIN.open); }
 
-// SVG for a pin. Rated places get a small score tag, coloured by verdict;
-// the rest get a quiet dot that matches the app's status marks
+// SVG for a pin: a teardrop. Rated places carry their score in it, coloured
+// on the score scale; the rest get a smaller pin with the app's status mark
 // (open ring = wishlist, half-filled = visited).
 function flPinSvg(p, big) {
+  const k = big ? 1.18 : 1;
   if (p.overall != null && p.status === 'reviewed') {
     const label = Number(p.overall).toFixed(1);
-    const w = big ? 46 : 40, h = big ? 34 : 30, r = big ? 13 : 11.5, fs = big ? 15 : 13;
-    const body = h - 7;
+    const w = Math.round(44 * k), h = Math.round(53 * k);
+    const fs = label.length > 3 ? 14 : 16.5;
     return {
       w, h, ax: w / 2, ay: h - 1,
-      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '">'
-        + '<rect x="1.5" y="1.5" width="' + (w - 3) + '" height="' + (body - 2) + '" rx="' + r + '" fill="' + flPinColor(p) + '" stroke="' + MAP_PIN.paper + '" stroke-width="2"/>'
-        + '<path d="M' + (w / 2 - 5) + ' ' + (body - 1) + 'L' + (w / 2) + ' ' + (h - 1.5) + 'L' + (w / 2 + 5) + ' ' + (body - 1) + 'z" fill="' + flPinColor(p) + '"/>'
-        + '<text x="' + (w / 2) + '" y="' + (body / 2 + fs * 0.36 + 0.5) + '" text-anchor="middle" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="' + fs + '" font-weight="600" fill="#FFFFFF">' + label + '</text></svg>',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 44 53">'
+        + '<path d="M22 1.5C10.7 1.5 2.5 9.8 2.5 20.4 2.5 34.2 22 51.5 22 51.5S41.5 34.2 41.5 20.4C41.5 9.8 33.3 1.5 22 1.5z" fill="' + flScoreColor(p.overall) + '" stroke="' + MAP_PIN.paper + '" stroke-width="2.5"/>'
+        + '<text x="22" y="' + (20.4 + fs * 0.36) + '" text-anchor="middle" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="' + fs + '" font-weight="700" fill="#FFFFFF">' + label + '</text></svg>',
     };
   }
-  const s = big ? 26 : 20, c = s / 2, rr = big ? 7.5 : 5.5;
   const half = p.status === 'visited';
+  const w = Math.round(28 * k), h = Math.round(36 * k);
   return {
-    w: s, h: s, ax: c, ay: c,
-    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + s + '" height="' + s + '" viewBox="0 0 ' + s + ' ' + s + '">'
-      + '<circle cx="' + c + '" cy="' + c + '" r="' + (rr + 3) + '" fill="' + MAP_PIN.paper + '" fill-opacity="0.95"/>'
-      + '<circle cx="' + c + '" cy="' + c + '" r="' + rr + '" fill="' + MAP_PIN.paper + '" stroke="' + (half ? MAP_PIN.ink : MAP_PIN.ring) + '" stroke-width="1.8"/>'
-      + (half ? '<path d="M' + c + ' ' + (c - rr) + 'A' + rr + ' ' + rr + ' 0 0 0 ' + c + ' ' + (c + rr) + 'z" fill="' + MAP_PIN.ink + '"/>' : '')
+    w, h, ax: w / 2, ay: h - 1,
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 28 36">'
+      + '<path d="M14 1.2C7 1.2 1.6 6.4 1.6 13.1 1.6 22 14 34.8 14 34.8S26.4 22 26.4 13.1C26.4 6.4 21 1.2 14 1.2z" fill="' + (half ? MAP_PIN.ink : '#7A7268') + '" stroke="' + MAP_PIN.paper + '" stroke-width="2"/>'
+      + '<circle cx="14" cy="13" r="5" fill="' + MAP_PIN.paper + '"/>'
+      + (half ? '<path d="M14 8A5 5 0 0 0 14 18z" fill="' + MAP_PIN.ink + '"/>' : '')
       + '</svg>',
   };
 }
+// better scores sit on top where pins overlap
+function flPinZ(p) { return (p.overall != null && p.status === 'reviewed') ? 10 + Math.round(Number(p.overall) * 10) : 1; }
 function flPinIcon(maps, p, big) {
   const d = flPinSvg(p, big);
   return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(d.svg), scaledSize: new maps.Size(d.w, d.h), anchor: new maps.Point(d.ax, d.ay) };
@@ -6757,10 +6784,28 @@ function RefineGlyph({ color = 'var(--ink-2)' }) {
 }
 
 // bottom sheet shell shared by Refine and the key
-function MapSheet({ title, action, onAction, onClose, children, footer }) {
+// closing: null | 'press' (footer button holds its pressed look) |
+// 'tuck' (sheet shrinks into the Refine button) | 'slide' (drops away)
+function MapSheet({ title, action, onAction, onClose, children, footer, closing, tuckTo }) {
+  const panel = React.useRef(null);
+  const [origin, setOrigin] = React.useState(null);
+  React.useLayoutEffect(() => {
+    if (closing !== 'tuck' || !panel.current || !tuckTo || !tuckTo.current) return;
+    const a = panel.current.getBoundingClientRect(), b = tuckTo.current.getBoundingClientRect();
+    setOrigin((b.left + b.width / 2 - a.left) + 'px ' + (b.top + b.height / 2 - a.top) + 'px');
+  }, [closing]);
+  const tucking = closing === 'tuck' && origin;
+  const leaving = tucking || closing === 'slide';
   return (
-    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(20,17,15,0.32)', display: 'flex', alignItems: 'flex-end' }}>
-      <div onClick={(e) => e.stopPropagation()} className="sans fade-up" style={{ width: '100%', maxHeight: '86%', display: 'flex', flexDirection: 'column', background: 'var(--paper)', borderRadius: '20px 20px 0 0', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)' }}>
+    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 20, background: leaving ? 'rgba(20,17,15,0)' : 'rgba(20,17,15,0.32)', transition: 'background .45s ease', display: 'flex', alignItems: 'flex-end' }}>
+      <div ref={panel} onClick={(e) => e.stopPropagation()} className={'sans' + (closing ? '' : ' fade-up')} style={{
+        width: '100%', maxHeight: '86%', display: 'flex', flexDirection: 'column', background: 'var(--paper)', borderRadius: '20px 20px 0 0', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)',
+        transformOrigin: origin || '50% 100%',
+        transform: tucking ? 'scale(0.04)' : (closing === 'slide' ? 'translateY(100%)' : 'none'),
+        opacity: tucking ? 0 : 1,
+        transition: tucking ? 'transform .55s cubic-bezier(.55,0,.25,1), opacity .35s ease .2s' : 'transform .28s ease',
+        overflow: 'hidden',
+      }}>
         <div style={{ width: 36, height: 4, borderRadius: 4, background: 'var(--line)', margin: '10px auto 0', flexShrink: 0 }} />
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', padding: '12px 22px 12px', borderBottom: '1px solid var(--line-2)', flexShrink: 0 }}>
           <div className="serif" style={{ fontSize: 24, fontWeight: 500, color: 'var(--ink)' }}>{title}</div>
@@ -6771,6 +6816,24 @@ function MapSheet({ title, action, onAction, onClose, children, footer }) {
       </div>
     </div>
   );
+}
+
+// status mark drawn for a dark (pressed) button
+function MapStatusMark({ status, on }) {
+  if (!on) return <window.StatusDot status={status} size={9} />;
+  const base = { width: 9, height: 9, borderRadius: '50%', display: 'inline-block', flexShrink: 0 };
+  if (status === 'reviewed') return <span style={{ ...base, background: 'var(--spot)', boxShadow: '0 0 0 1.5px var(--paper)' }} />;
+  if (status === 'visited') return <span style={{ ...base, border: '1.5px solid var(--paper)', background: 'linear-gradient(90deg, var(--paper) 50%, transparent 50%)' }} />;
+  return <span style={{ ...base, border: '1.5px solid var(--paper)' }} />;
+}
+
+// buttons on the place card: quiet outlines, a warm "Next nearby", ink "Open"
+function mapCardBtn(kind) {
+  const base = { flex: kind === 'next' ? 1.25 : 1, minWidth: 0, borderRadius: 999, padding: '9px 6px', fontSize: 13.5, cursor: 'pointer',
+    textAlign: 'center', textDecoration: 'none', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, boxSizing: 'border-box' };
+  if (kind === 'next') return { ...base, background: 'var(--spot-soft)', color: 'var(--spot-2)', border: '1px solid transparent', fontWeight: 500 };
+  if (kind === 'primary') return { ...base, background: 'var(--ink)', color: 'var(--paper)', border: '1px solid var(--ink)', padding: '11px 6px', fontSize: 14.5 };
+  return { ...base, background: 'var(--card)', color: 'var(--ink)', border: '1px solid var(--line)', boxShadow: '0 1px 2px rgba(28,24,21,0.06)' };
 }
 
 function MapChoice({ options, value, onChange }) {
@@ -6808,7 +6871,12 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
   const [errMsg, setErrMsg] = React.useState(null);
   const [attempt, setAttempt] = React.useState(0);
   const [selected, setSelected] = React.useState(null);
-  const [sheet, setSheet] = React.useState(null);   // 'refine' | 'key' | null
+  // Refine opens by default each time the Map tab is opened (if there's anything to refine)
+  const [sheet, setSheet] = React.useState(() => ((places || []).some(p => p.lat != null) ? 'refine' : null));   // 'refine' | 'key' | null
+  const [closing, setClosing] = React.useState(null);
+  const [pulse, setPulse] = React.useState(false);
+  const refineBtn = React.useRef(null);
+  const lastFit = React.useRef(null);   // filters the map was last framed for
   const [myLoc, setMyLoc] = React.useState(null);   // { lat, lng } once located
   const [locating, setLocating] = React.useState(false);
   const [locErr, setLocErr] = React.useState(null);
@@ -6853,6 +6921,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     return true;
   };
   const filtered = all.filter(matches);
+  const filterSig = [filterVal, cuisine, price, again, favOnly, q.trim(), statuses.want, statuses.visited, statuses.reviewed].join('|');
   const refineCount = (filterVal !== 'all') + (cuisine !== 'all') + (price !== 'all') + (again !== 'all') + (favOnly ? 1 : 0);
   const resetRefine = () => { setFilterVal('all'); setCuisine('all'); setPrice('all'); setAgain('all'); setFavOnly(false); };
 
@@ -6879,9 +6948,8 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     window.loadGoogleMaps().then(maps => {
       if (!alive || !mapEl.current) return;
       if (window.__gmapsAuthFailed) { setState('auth'); return; }
-      const first = groups[0] || { lat: Number(all[0].lat), lng: Number(all[0].lng) };
       mapObj.current = new maps.Map(mapEl.current, {
-        center: { lat: first.lat, lng: first.lng }, zoom: 13,
+        center: MAP_HOME.center, zoom: MAP_HOME.zoom,
         mapTypeControl: false, streetViewControl: false, fullscreenControl: false,
         zoomControl: false, cameraControl: false, rotateControl: false,
         clickableIcons: false, styles: MAP_STYLE, gestureHandling: 'greedy',
@@ -6917,12 +6985,16 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     groups.forEach(g => {
       const pos = { lat: g.lat, lng: g.lng };
       const top = g.entries.find(e => e.overall != null && e.status === 'reviewed') || g.entries[0];
-      const m = new maps.Marker({ position: pos, map: mapObj.current, title: top.name, icon: flPinIcon(maps, top, false), zIndex: top.overall != null ? 2 : 1 });
+      const m = new maps.Marker({ position: pos, map: mapObj.current, title: top.name, icon: flPinIcon(maps, top, false), zIndex: flPinZ(top) });
       m.__key = g.key; m.__entry = top;
       m.addListener('click', () => setSelected({ key: g.key, entries: g.entries, idx: 0 }));
       markers.current.push(m);
       bounds.extend(pos);
     });
+    // open on Singapore; only re-frame to the pins once a filter changes
+    if (lastFit.current === null) { lastFit.current = filterSig; mapObj.current.setCenter(MAP_HOME.center); mapObj.current.setZoom(MAP_HOME.zoom); return; }
+    if (lastFit.current === filterSig) return;
+    lastFit.current = filterSig;
     if (groups.length === 1) { mapObj.current.setCenter(bounds.getCenter()); mapObj.current.setZoom(15); }
     else if (groups.length > 1) { mapObj.current.fitBounds(bounds, { top: 40, right: 40, bottom: 60, left: 40 }); }
   }, [state, groups]);
@@ -6934,7 +7006,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     markers.current.forEach(m => {
       const on = !!selected && m.__key === selected.key;
       m.setIcon(flPinIcon(maps, m.__entry, on));
-      m.setZIndex(on ? 50 : (m.__entry.overall != null ? 2 : 1));
+      m.setZIndex(on ? 1000 : flPinZ(m.__entry));
     });
   }, [selected && selected.key, state, groups]);
 
@@ -7018,16 +7090,33 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
     : showing + ' of ' + all.length + ' places' + (listName ? ' · ' + listName : '');
   const mapDown = state === 'auth' || state === 'error';
 
-  const statusToggle = (k, l) => {
+  const reduceMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+  // tuck: hold the pressed button a beat, then shrink the sheet into the
+  // Refine button, which pulses so you can see where it went
+  const closeSheet = (tuck) => {
+    if (closing) return;
+    if (reduceMotion()) { setSheet(null); return; }
+    if (!tuck) { setClosing('slide'); setTimeout(() => { setSheet(null); setClosing(null); }, 280); return; }
+    setClosing('press');
+    setTimeout(() => setClosing('tuck'), 260);
+    setTimeout(() => { setSheet(null); setClosing(null); setPulse(true); setTimeout(() => setPulse(false), 1900); }, 260 + 560);
+  };
+
+  const statusToggle = (k, l, n) => {
     const on = statuses[k];
     return (
-      <button key={k} type="button" onClick={() => setStatuses(s => ({ ...s, [k]: !s[k] }))} aria-pressed={on} className="sans" style={{
-        background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', display: 'inline-flex', alignItems: 'center', gap: 7,
-        fontSize: 13.5, color: on ? 'var(--ink)' : 'var(--ink-3)', opacity: on ? 1 : 0.6,
-        textDecoration: on ? 'none' : 'line-through', textDecorationColor: 'var(--ink-3)',
+      <span key={k} className={pulse ? 'pulse-pill' : ''} style={{ borderRadius: 999, display: 'inline-flex', animationDelay: pulse ? (0.15 + n * 0.12) + 's' : undefined }}>
+      <button type="button" onClick={() => setStatuses(s => ({ ...s, [k]: !s[k] }))} aria-pressed={on} title={(on ? 'Hide ' : 'Show ') + l.toLowerCase()} className="sans" style={{
+        cursor: 'pointer', padding: '7px 13px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 7, flexShrink: 0,
+        fontSize: 13, lineHeight: 1.1,
+        border: '1px solid ' + (on ? 'var(--ink)' : 'var(--line)'),
+        background: on ? 'var(--ink)' : 'transparent',
+        color: on ? 'var(--paper)' : 'var(--ink-3)',
+        boxShadow: on ? 'inset 0 1.5px 3px rgba(0,0,0,0.35)' : '0 1px 2px rgba(28,24,21,0.08)',
       }}>
-        <window.StatusDot status={k} size={9} /> {l}
+        <MapStatusMark status={k} on={on} /> {l}
       </button>
+      </span>
     );
   };
 
@@ -7066,8 +7155,8 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
               {locating ? <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)' }}>…</span> : <LocateGlyph color={myLoc ? '#4285F4' : 'var(--ink-2)'} />}
             </window.HeadIconBtn>
           )}
-          <div style={{ position: 'relative' }}>
-            <window.HeadIconBtn label="Refine the map" active={refineCount > 0} onClick={() => setSheet('refine')}><RefineGlyph /></window.HeadIconBtn>
+          <div ref={refineBtn} className={pulse ? 'pulse' : ''} style={{ position: 'relative', borderRadius: '50%' }}>
+            <window.HeadIconBtn label="Refine the map" active={refineCount > 0 || pulse} onClick={() => setSheet('refine')}><RefineGlyph /></window.HeadIconBtn>
             {refineCount > 0 && <span style={{ position: 'absolute', top: 1, right: 1, width: 8, height: 8, borderRadius: '50%', background: 'var(--spot)', border: '1.5px solid var(--paper)' }} />}
           </div>
         </div>
@@ -7077,10 +7166,10 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
             padding: '8px 0', background: 'transparent', color: 'var(--ink)', fontSize: 16, outline: 'none',
           }} />
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '12px 0 12px' }}>
-          {statusToggle('want', 'Wishlist')}
-          {statusToggle('visited', 'Visited')}
-          {statusToggle('reviewed', 'Reviewed')}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '12px 0 12px' }}>
+          {statusToggle('want', 'Wishlist', 0)}
+          {statusToggle('visited', 'Visited', 1)}
+          {statusToggle('reviewed', 'Reviewed', 2)}
           <span style={{ flex: 1 }} />
           <button onClick={() => setSheet('key')} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 0', fontSize: 13.5, color: 'var(--ink-2)', textDecoration: 'underline', textUnderlineOffset: 3, textDecorationColor: 'var(--line)' }}>Key</button>
         </div>
@@ -7151,14 +7240,13 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
                   : <window.PriceLevel level={c.price} size={12} color="var(--ink-2)" />}
               </div>
             </div>
-            {window.openStatus && window.openStatus(c.hours) ? <div style={{ marginTop: 8 }}><window.OpenBadge hours={c.hours} showDetail={false} /></div> : null}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 18, marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--line-2)' }}>
-              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" className="sans" style={{ fontSize: 14, color: 'var(--ink-2)', textDecoration: 'none' }}>Directions</a>
-              <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 14, color: 'var(--ink-2)' }}>Zoom in</button>
-              {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 14, color: 'var(--ink-2)' }}>Next nearby →</button>}
-              <span style={{ flex: 1 }} />
-              <button onClick={() => openEntry(c)} className="sans" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 14, cursor: 'pointer' }}>Open</button>
+            {window.openStatus && window.openStatus(c.hours) ? <div style={{ marginTop: 8 }}><window.OpenBadge hours={c.hours} /></div> : null}
+            <div style={{ display: 'flex', gap: 7, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line-2)' }}>
+              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" role="button" className="sans" aria-label="Directions (opens Google Maps)" style={mapCardBtn('quiet')}>Directions <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}><path d="M4 2.5h5.5V8M9.3 2.7L2.5 9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg></a>
+              <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={mapCardBtn('quiet')}>Zoom in</button>
+              {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={mapCardBtn('next')}>Next nearby <span aria-hidden="true">→</span></button>}
             </div>
+            <button onClick={() => openEntry(c)} className="sans" style={{ ...mapCardBtn('primary'), width: '100%', marginTop: 7 }}>{c.status === 'reviewed' ? (c.kind === 'shared' ? 'See the Reviews' : 'See My Review') : c.status === 'visited' ? 'Write My Review' : 'See the Place'}</button>
             {selected.entries.length > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginTop: 10 }}>
                 <button onClick={() => setSelected(s0 => ({ ...s0, idx: (s0.idx - 1 + s0.entries.length) % s0.entries.length }))} aria-label="Previous place here" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 16, padding: '0 6px' }}>‹</button>
@@ -7171,8 +7259,12 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
       </div>
 
       {sheet === 'refine' && (
-        <MapSheet title="Refine" action={refineCount > 0 ? 'Reset' : null} onAction={resetRefine} onClose={() => setSheet(null)}
-          footer={<button onClick={() => setSheet(null)} className="sans" style={{ width: '100%', background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '13px 0', fontSize: 15, cursor: 'pointer' }}>{showing === 1 ? 'Show 1 place' : 'Show ' + showing + ' places'}</button>}>
+        <MapSheet title="Refine" action={refineCount > 0 ? 'Reset' : null} onAction={resetRefine} onClose={() => closeSheet(true)} closing={closing} tuckTo={refineBtn}
+          footer={<button onClick={() => closeSheet(true)} className="sans" style={{
+            width: '100%', border: 'none', borderRadius: 999, padding: '13px 0', fontSize: 15, cursor: 'pointer',
+            background: closing ? '#3A332D' : 'var(--ink)', color: 'var(--paper)',
+            transform: closing ? 'scale(0.97)' : 'none', boxShadow: closing ? 'inset 0 2px 5px rgba(0,0,0,0.45)' : 'none',
+          }}>{closing ? '✓ Showing ' + showing + (showing === 1 ? ' place' : ' places') : (showing === 1 ? 'Show 1 place' : 'Show ' + showing + ' places')}</button>}>
           {listOpts.length > 1 && <><MapSheetHead first>From</MapSheetHead><MapChoice options={listOpts} value={filterVal} onChange={setFilterVal} /></>}
           <MapSheetHead first={listOpts.length <= 1}>Cuisine</MapSheetHead>
           <MapChoice options={cuisineSel} value={cuisine} onChange={setCuisine} />
@@ -7191,12 +7283,13 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
       )}
 
       {sheet === 'key' && (
-        <MapSheet title="Reading the map" onClose={() => setSheet(null)}
-          footer={<button onClick={() => setSheet(null)} className="sans" style={{ width: '100%', background: 'var(--paper-2)', color: 'var(--ink-2)', border: 'none', borderRadius: 999, padding: '13px 0', fontSize: 15, cursor: 'pointer' }}>Done</button>}>
+        <MapSheet title="Reading the map" onClose={() => closeSheet(false)} closing={closing}
+          footer={<button onClick={() => closeSheet(false)} className="sans" style={{ width: '100%', background: 'var(--paper-2)', color: 'var(--ink-2)', border: 'none', borderRadius: 999, padding: '13px 0', fontSize: 15, cursor: 'pointer' }}>Done</button>}>
           {[
-            [{ overall: 8.8, status: 'reviewed', again: true }, 'Would go again', 'Your score, or the group’s average on a shared list'],
-            [{ overall: 7.4, status: 'reviewed', again: false }, 'Once was enough', null],
-            [{ overall: 8.1, status: 'reviewed', again: null }, 'Scored, no verdict yet', null],
+            [{ overall: 9.3, status: 'reviewed' }, '9 and above', 'Your score, or the group’s average on a shared list'],
+            [{ overall: 8.5, status: 'reviewed' }, 'The 8s', null],
+            [{ overall: 7.5, status: 'reviewed' }, 'The 7s', null],
+            [{ overall: 6.2, status: 'reviewed' }, 'Below 7', null],
             [{ status: 'visited' }, 'Visited', 'Waiting for your review'],
             [{ status: 'want' }, 'On the wishlist', null],
           ].map(([p, label, note], i) => (
