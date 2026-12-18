@@ -4559,7 +4559,36 @@ function useIntake(user) {
   const [settings, setSettingsState] = React.useState(INTAKE_DEFAULTS);
   const [missing, setMissing] = React.useState(false);
   const [error, setError] = React.useState(null);
+  // products: their own table when supabase/products.sql has run, else kept in settings
+  const [prodRows, setProdRows] = React.useState(null);
+  const [names, setNames] = React.useState({});
+  const migrating = React.useRef(false);
   const fail = (what, e) => { if (intakeMissingTable(e)) setMissing(true); else setError(what + ' — ' + (e && e.message ? e.message : 'unknown error')); };
+
+  const loadProducts = async (stNow) => {
+    const { data, error } = await sb.from('products').select('*').order('created_at', { ascending: false }).limit(1000);
+    if (error) { setProdRows(null); return; } // no products table yet: settings mode
+    let rows = data || [];
+    const legacy = (stNow && stNow.products) || [];
+    if (legacy.length && !migrating.current) {
+      // one-off move of products saved before the table existed
+      migrating.current = true;
+      const ins = legacy.slice(0, INTAKE_MAX_PRODUCTS).map(p => ({ owner: user.id, name: p.name, brand: p.brand || null, serving: p.serving || null, barcode: p.barcode || null, note: p.note || null, n: p.n || {}, from_sample: p.fromSample || null, shared: false }));
+      const r = await sb.from('products').insert(ins).select();
+      if (!r.error) {
+        rows = (r.data || []).concat(rows);
+        const rest = { ...stNow }; delete rest.products;
+        await sb.from('intake_settings').upsert({ owner: user.id, settings: rest, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
+        setSettingsState(prev => { const n = { ...prev }; delete n.products; return n; });
+      }
+    }
+    setProdRows(rows);
+    const others = Array.from(new Set(rows.filter(r => r.owner !== user.id).map(r => r.owner)));
+    if (others.length) {
+      const pf = await sb.from('profiles').select('id,name').in('id', others);
+      if (!pf.error) { const m = {}; (pf.data || []).forEach(x => { m[x.id] = x.name; }); setNames(m); }
+    }
+  };
 
   const load = React.useCallback(async () => {
     const since = isoOf(new Date(Date.now() - INTAKE_RECENT_DAYS * 86400000));
@@ -4577,6 +4606,7 @@ function useIntake(user) {
       setSaved(s.data || []);
       setWeights((w.data || []).map(r => ({ day: String(r.day).slice(0, 10), kg: Number(r.kg) })));
       if (st.data && st.data.settings) setSettingsState({ ...INTAKE_DEFAULTS, ...st.data.settings });
+      loadProducts((st.data && st.data.settings) || {});
     } catch (e) { fail('Could not load your intake', e); setEntries([]); }
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
@@ -4651,7 +4681,44 @@ function useIntake(user) {
     const { error } = await sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
     if (error) fail('Could not save your trackers', error);
   };
-  return { entries, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
+  const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null });
+  const tableMode = prodRows !== null;
+  const products = tableMode ? prodRows.filter(r => r.owner === user.id).map(prodShape) : (settings.products || []);
+  const friendProducts = tableMode ? prodRows.filter(r => r.owner !== user.id).map(prodShape) : [];
+  const hideSample = (sid) => saveSettings({ hiddenSamples: (settings.hiddenSamples || []).filter(x => x !== sid).concat([sid]) });
+  // returns the saved product, or null when the 300 limit stops it
+  const saveProduct = async (prod) => {
+    const isNew = !products.some(x => x.id === prod.id);
+    if (isNew && products.length >= INTAKE_MAX_PRODUCTS) return null;
+    if (!tableMode) {
+      const list = products.slice();
+      const i = list.findIndex(x => x.id === prod.id);
+      if (i >= 0) list[i] = prod; else list.unshift(prod);
+      saveSettings({ products: list });
+      return prod;
+    }
+    const row = { name: prod.name, brand: prod.brand || null, serving: prod.serving || null, barcode: prod.barcode || null, note: prod.note || null, n: prod.n || {}, from_sample: prod.fromSample || null, shared: !!prod.shared, updated_at: new Date().toISOString() };
+    const q = isNew ? sb.from('products').insert({ ...row, owner: user.id }).select().single() : sb.from('products').update(row).eq('id', prod.id).select().single();
+    const { data, error } = await q;
+    if (error) { fail('Could not save the product', error); return null; }
+    setProdRows(prev => [data].concat((prev || []).filter(r => r.id !== data.id)));
+    return prodShape(data);
+  };
+  const deleteProduct = async (prod) => {
+    const sid = prod.sample ? prod.id : prod.fromSample;
+    if (prod.sample) { hideSample(prod.id); return; }
+    if (!tableMode) {
+      const next = { products: products.filter(x => x.id !== prod.id) };
+      if (sid) next.hiddenSamples = (settings.hiddenSamples || []).filter(x => x !== sid).concat([sid]);
+      saveSettings(next);
+      return;
+    }
+    setProdRows(prev => (prev || []).filter(r => r.id !== prod.id));
+    const { error } = await sb.from('products').delete().eq('id', prod.id);
+    if (error) { fail('Could not remove the product', error); load(); return; }
+    if (sid) hideSample(sid);
+  };
+  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings };
 }
 
 // per-day totals + status against the calorie target
@@ -5080,6 +5147,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         </div>
         <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 40, padding: '0 4px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2 }}><Ic d={IP.target} size={15} c={WM.ink2} />Calorie target &amp; what you track</button>
       </section>
+      {isToday && <div style={{ paddingTop: 18 }}><IntakeWeekCard intake={intake} today={today} /></div>}
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
     </div>
   );
@@ -5123,7 +5191,9 @@ function IntakeSetupNeeded({ onRetry }) {
 // ── meal input page: saved meals · recent · search · quick add ────────────
 function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
   const [slot, setSlot] = React.useState(slot0 || slotForNow());
-  const [tab, setTab] = React.useState(initialTab || (intake.saved.length ? 'saved' : 'recent'));
+  const [tab, setTab] = React.useState(initialTab === 'search' ? 'recent' : (initialTab || (intake.saved.length ? 'saved' : 'recent')));
+  const [q, setQ] = React.useState('');
+  const [dbRun, setDbRun] = React.useState(0);
   const [basket, setBasket] = React.useState(prefill || []);
   const [fromSaved, setFromSaved] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
@@ -5141,7 +5211,11 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
   const commit = async () => {
     if (!basket.length) return;
     setBusy(true);
-    try { await intake.addItems(day, slot, basket.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src }))); onClose(); }
+    try {
+      await intake.addItems(day, slot, basket.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src })));
+      intakeBumpUsage(Array.from(new Set(basket.map(b => b.origin).concat(fromSaved ? ['m:' + fromSaved] : []))));
+      onClose();
+    }
     catch (e) { setBusy(false); }
   };
   const saveAsMeal = async () => {
@@ -5150,27 +5224,17 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
     setNaming(false); setMealName('');
     setMsg('Saved. Find it under Saved meals next time.');
   };
-  const saveProduct = (prod, andAdd) => {
-    const list = (intake.settings.products || []).slice();
-    const i = list.findIndex(x => x.id === prod.id);
-    if (i < 0 && list.length >= INTAKE_MAX_PRODUCTS) { setEditing(null); setMsg('You have ' + INTAKE_MAX_PRODUCTS + ' products, the most this keeps. Remove a few you no longer use, then add this one.'); return; }
-    if (i >= 0) list[i] = prod; else list.unshift(prod);
-    intake.saveSettings({ products: list });
-    setEditing(null); setTab('products');
-    if (andAdd) { addItem({ name: prod.name, base: prod.n, src: 'Product' }); setMsg('“' + prod.name + '” saved and added. Next time it’s one tap under Products.'); }
-    else setMsg('“' + prod.name + '” saved under Products.');
+  const saveProduct = async (prod, andAdd) => {
+    const saved = await intake.saveProduct(prod);
+    setEditing(null); setTab('products'); setQ('');
+    if (!saved) { setMsg('Not saved. You can keep up to ' + INTAKE_MAX_PRODUCTS + ' products; remove a few you no longer use, then try again.'); return; }
+    if (andAdd) { addItem({ name: saved.name, base: saved.n, src: 'Product', origin: 'p:' + saved.id }); setMsg('“' + saved.name + '” saved and added. Next time it’s one tap under Products.'); }
+    else setMsg('“' + saved.name + '” saved under Products.');
   };
-  const deleteProduct = (prod) => {
-    const st = intake.settings;
-    const next = { products: (st.products || []).filter(x => x.id !== prod.id) };
-    const sid = prod.sample ? prod.id : prod.fromSample;
-    if (sid) next.hiddenSamples = (st.hiddenSamples || []).filter(x => x !== sid).concat([sid]);
-    intake.saveSettings(next);
-    setEditing(null);
-  };
+  const deleteProduct = async (prod) => { setEditing(null); await intake.deleteProduct(prod); };
   return (
     <div className="fl" style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      {editing && <ProductEditor product={editing.p} onClose={() => setEditing(null)} onSave={saveProduct} onDelete={editing.p ? deleteProduct : null} />}
+      {editing && <ProductEditor product={editing.p} canShare={intake.productsShared} onClose={() => setEditing(null)} onSave={saveProduct} onDelete={editing.p && !editing.p.by ? deleteProduct : null} />}
       <WTop onBack={onClose} title="Log food" backLabel="Close" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{day === isoOf(new Date()) ? 'Today' : dayLabel(day)}</span>} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 16px' }}>
         <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
@@ -5181,8 +5245,19 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
           ))}
         </div>
 
-        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, padding: 4, marginTop: 14, background: WM.peach2, borderRadius: 22 }}>
-          {[['saved', 'Saved', IP.bookmark], ['products', 'Products', IP.box], ['recent', 'Recent', IP.clock], ['search', 'Search', IP.search], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1.5px ' + (q ? WM.clay : WM.line), padding: '0 6px 0 14px', minHeight: 48 }}>
+          <Ic d={IP.search} size={17} c={WM.ink3} />
+          <input value={q} onChange={e => setQ(e.target.value.slice(0, 80))} onKeyDown={e => { if (e.key === 'Enter') setDbRun(n => n + 1); }} placeholder="Search meals, products, foods" aria-label="Search meals, products and foods" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, minHeight: 44 }} />
+          {q && <button onClick={() => setQ('')} aria-label="Clear search" style={{ ...wBtn, width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={13} c={WM.ink3} sw={2} /></button>}
+        </div>
+
+        {q.trim() ? (
+          <div style={{ marginTop: 12 }}>
+            <IntakeSearchResults intake={intake} q={q.trim()} runKey={dbRun} onAdd={addItem} onUseSaved={(m) => { useSaved(m); setQ(''); }} />
+          </div>
+        ) : <>
+        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3, padding: 4, marginTop: 12, background: WM.peach2, borderRadius: 22 }}>
+          {[['saved', 'Saved', IP.bookmark], ['products', 'Products', IP.box], ['recent', 'Recent', IP.clock], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 48, borderRadius: 18, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 11.5, fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}><Ic d={ic} size={15} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
           ))}
         </div>
@@ -5191,9 +5266,9 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
           {tab === 'saved' && <SavedMealsList intake={intake} onUse={useSaved} activeId={fromSaved} />}
           {tab === 'products' && <ProductsList intake={intake} onAdd={(it) => { addItem(it); setMsg(null); }} onEdit={(p) => setEditing({ p })} onNew={() => setEditing({ p: null })} />}
           {tab === 'recent' && <RecentFoods intake={intake} onAdd={addItem} />}
-          {tab === 'search' && <FoodSearch onAdd={addItem} intake={intake} />}
           {tab === 'quick' && <QuickAdd onAdd={addItem} />}
         </div>
+        </>}
       </div>
 
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '48%', overflowY: 'auto' }}>
@@ -5232,14 +5307,14 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
 // Values are per ONE serving, in the units NUT uses.
 const PRODUCT_SAMPLES = [
   {
-    id: 'sample-ensure-plus', sample: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 bottle · 237 ml',
-    n: { kcal: 356, protein: 14.8, fat: 11.7, carbs: 47.9, sugar: 11.4, calcium: 277, magnesium: 71, vitd: 4, vitc: 28, folate: 78, b12: 1.54, zinc: 3.8, copper: 0.43, manganese: 1.2 },
-    note: 'Abbott Singapore panel (237 ml). That panel doesn’t give sodium, potassium, vitamin K, iron, phosphorus or vitamin A, so they’re blank. Add them from your pack if you need them. The US Ensure Plus is a different drink (350 kcal, 16 g protein).',
+    id: 'sample-ensure-plus', sample: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
+    n: { kcal: 356, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
+    note: 'From the Singapore pack label (per 237 ml). Vitamin A is 692 IU retinol + 692 IU beta-carotene, counted as 277 µg RE. Fibre isn’t listed on the pack.',
   },
   {
     id: 'sample-resource-2', sample: true, name: 'Resource 2.0 (vanilla)', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
-    n: { kcal: 400, protein: 18, fat: 17.4, carbs: 41.8, sugar: 11.2, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, zinc: 2.8, vitd: 3.4, vitk: 26, vitc: 30, vita: 288, copper: 0.3, manganese: 0.56 },
-    note: 'Nestlé Singapore panel (200 ml). Copper and manganese come from your comparison table and weren’t on the panel I could check. Iron and the B vitamins are left blank.',
+    n: { kcal: 400, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 },
+    note: 'From the Singapore bottle label (per 200 ml).',
   },
   {
     id: 'sample-resource-fruit', sample: true, name: 'Resource Fruit', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
@@ -5253,12 +5328,30 @@ const PRODUCT_SAMPLES = [
   },
 ];
 function intakeProducts(intake) {
+  if (!intake) return [];
   const st = intake.settings || {};
-  const mine = (st.products || []).slice();
+  const mine = (intake.products || st.products || []).slice();
+  const myNames = {};
+  mine.forEach(p => { myNames[(p.name + '|' + (p.brand || '')).toLowerCase()] = 1; });
+  const friends = (intake.friendProducts || []).filter(p => !myNames[(p.name + '|' + (p.brand || '')).toLowerCase()]);
   const hidden = st.hiddenSamples || [];
   const replaced = mine.map(p => p.fromSample).filter(Boolean);
   const samples = PRODUCT_SAMPLES.filter(s => !hidden.includes(s.id) && !replaced.includes(s.id));
-  return mine.concat(samples);
+  return mine.concat(friends, samples);
+}
+// what you log most, kept on this device only (no database writes)
+function intakeUsage() { try { return JSON.parse(localStorage.getItem('st7-intake-usage') || '{}'); } catch (e) { return {}; } }
+function intakeBumpUsage(keys) {
+  try { const u = intakeUsage(); keys.filter(Boolean).forEach(k => { u[k] = (u[k] || 0) + 1; }); localStorage.setItem('st7-intake-usage', JSON.stringify(u)); } catch (e) {}
+}
+function intakeFavourites(intake, max) {
+  const u = intakeUsage();
+  const out = [];
+  (intake.saved || []).forEach(m => out.push({ key: 'm:' + m.id, kind: 'meal', name: m.name, uses: u['m:' + m.id] || 0, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
+  intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Product' }] }));
+  const used = out.filter(x => x.uses > 0).sort((a, b) => b.uses - a.uses);
+  const fill = out.filter(x => x.kind === 'meal' && !x.uses);
+  return used.concat(fill).slice(0, max || 3).map(x => ({ ...x, kcal: x.items.reduce((t, it) => t + ((it.base && it.base.kcal) || 0) * it.qty, 0) }));
 }
 function productLabel(p) { return p.name; }
 function productSub(p) {
@@ -5414,8 +5507,10 @@ function BarcodeCam({ onCode, onClose }) {
 }
 
 // ── the product editor ───────────────────────────────────────────────────
-function ProductEditor({ product, onSave, onDelete, onClose }) {
+function ProductEditor({ product, onSave, onDelete, onClose, canShare }) {
   const p0 = product || {};
+  const copy = p0.sample || !!p0.by; // samples and friends' products are saved as your own copy
+  const [shared, setShared] = React.useState(!copy && !!p0.shared);
   const [name, setName] = React.useState(p0.name || '');
   const [brand, setBrand] = React.useState(p0.brand || '');
   const [serving, setServing] = React.useState(p0.serving || '');
@@ -5461,8 +5556,8 @@ function ProductEditor({ product, onSave, onDelete, onClose }) {
   const ok = name.trim() && n.kcal != null;
   const save = (andAdd) => {
     if (!ok) return;
-    const out = { id: p0.sample || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim().slice(0, 120), brand: brand.trim().slice(0, 80), serving: serving.trim().slice(0, 80), barcode: barcode.replace(/\D/g, '').slice(0, 14), note: note.trim().slice(0, 1000), n };
-    if (p0.sample) out.fromSample = p0.id; else if (p0.fromSample) out.fromSample = p0.fromSample;
+    const out = { shared: canShare ? shared : false, id: copy || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim().slice(0, 120), brand: brand.trim().slice(0, 80), serving: serving.trim().slice(0, 80), barcode: barcode.replace(/\D/g, '').slice(0, 14), note: note.trim().slice(0, 1000), n };
+    if (p0.sample) out.fromSample = p0.id; else if (p0.fromSample && !p0.by) out.fromSample = p0.fromSample;
     onSave(out, andAdd);
   };
   const card = { background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 };
@@ -5529,13 +5624,20 @@ function ProductEditor({ product, onSave, onDelete, onClose }) {
             <WPill kind="soft" onClick={scaleFrom100} disabled={!(parseFloat(per100) > 0)} style={{ minHeight: 38, fontSize: 13, padding: '0 14px' }}>Scale</WPill>
           </div>
           <textarea value={note} onChange={e => setNote(e.target.value)} aria-label="Source or note" placeholder="Source or note (optional)" rows={3} style={{ width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.card, fontFamily: WM_SANS, fontSize: 13.5, color: WM.ink2, padding: '10px 12px', outline: 'none', resize: 'vertical', lineHeight: 1.45 }} />
+          {canShare && (
+            <button role="switch" aria-checked={shared} onClick={() => setShared(v => !v)} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '6px 4px', textAlign: 'left' }}>
+              <span style={{ width: 42, height: 26, borderRadius: 13, background: shared ? WM.olive : WM.track, position: 'relative', flexShrink: 0, transition: 'background .15s' }}><span style={{ position: 'absolute', top: 3, left: shared ? 19 : 3, width: 20, height: 20, borderRadius: 10, background: WM.cream, transition: 'left .15s' }} /></span>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14, fontWeight: 600, color: WM.ink }}>Share with friends</span><span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>People on your shared lists can log it and copy it. Only you can change it.</span></span>
+            </button>
+          )}
         </div>
   );
   return (
     <div className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={p0.id && !p0.sample ? 'Edit product' : p0.sample ? 'Sample product' : 'New product'} backLabel="Back to log" />
+      <WTop onBack={onClose} title={p0.by ? 'Shared product' : p0.id && !p0.sample ? 'Edit product' : p0.sample ? 'Sample product' : 'New product'} backLabel="Back to log" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {p0.sample && <div style={{ fontSize: 12.5, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>A sample. Saving it makes it yours, so you can correct it from your own pack.</div>}
+        {p0.by && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{'Shared by ' + p0.by + '. Saving makes your own copy; theirs stays as it is.'}</div>}
 
         {p0.id ? <>{formCard}{fastFill}</> : <>{fastFill}{formCard}</>}
       </div>
@@ -5562,9 +5664,9 @@ function ProductsList({ intake, onAdd, onEdit, onNew }) {
       </div>
       {list.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
-          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product' })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}</span>
+              <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productSub(p)}</span>
             </span>
             <span style={{ fontFamily: WM_MONO, fontSize: 12.5, color: WM.ink }}>{p.n && p.n.kcal != null ? fmtInt(p.n.kcal) : '—'}</span>
@@ -5646,46 +5748,101 @@ function FoodRow({ f, onAdd, sub }) {
     </button>
   );
 }
-function FoodSearch({ onAdd, intake, initial }) {
-  const [q, setQ] = React.useState(initial || '');
-  const [res, setRes] = React.useState(null);
-  const [err, setErr] = React.useState(null);
-  const [busy, setBusy] = React.useState(false);
+// Open Food Facts search limited to products sold in Singapore (free; ~10 searches a minute)
+const SG_SEARCH_CACHE = {};
+async function offSearchSG(q) {
+  const key = q.toLowerCase();
+  if (SG_SEARCH_CACHE[key]) return SG_SEARCH_CACHE[key];
+  const url = 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=' + encodeURIComponent(q) + '&tagtype_0=countries&tag_contains_0=contains&tag_0=singapore&json=1&page_size=12&fields=code,product_name,product_name_en,brands,serving_size,serving_quantity,nutriments';
+  const r = await fetch(url);
+  if (r.status === 429 || r.status === 503) throw new Error('The Singapore product search is busy — try again in a minute.');
+  if (!r.ok) throw new Error('Singapore product search failed (' + r.status + ').');
+  const j = await r.json();
+  const out = (j.products || []).map(p => {
+    const nm = p.nutriments || {};
+    const per100 = offNutrients(nm, '_100g'), perServing = offNutrients(nm, '_serving');
+    const name = String(p.product_name_en || p.product_name || '').trim();
+    const brand = String(p.brands || '').split(',')[0].trim();
+    return { id: 'off-' + p.code, name: name + (brand && !name.toLowerCase().includes(brand.toLowerCase()) ? ' · ' + brand : ''), serving: p.serving_size || '', per100, perServing };
+  }).filter(f => f.name && (f.perServing.kcal != null || f.per100.kcal != null));
+  SG_SEARCH_CACHE[key] = out;
+  return out;
+}
+const USDA_SEARCH_CACHE = {};
+async function usdaSearchCached(q) {
+  const key = q.toLowerCase();
+  if (!USDA_SEARCH_CACHE[key]) USDA_SEARCH_CACHE[key] = await usdaSearch(q);
+  return USDA_SEARCH_CACHE[key];
+}
+// one search over your saved meals, products and foods; the databases on request
+function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
+  const [db, setDb] = React.useState(null); // { q, sg, usda, sgErr, usdaErr, busy }
   const [pick, setPick] = React.useState(null);
   const [grams, setGrams] = React.useState('100');
-  const ql = q.trim().toLowerCase();
-  const prods = ql.length > 1 ? intakeProducts(intake).filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(ql)).map(p => ({ name: p.name, base: p.n, src: 'Product', sub: 'Product · ' + (p.serving || 'per serving') })) : [];
-  const mine = ql.length > 1 ? prods.concat(intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(ql) && !prods.some(p => p.name.toLowerCase() === f.name.toLowerCase()))).slice(0, 6) : [];
-  const run = async () => {
-    if (!q.trim() || busy) return;
-    setBusy(true); setErr(null); setPick(null);
-    try { setRes(await usdaSearch(q.trim())); } catch (e) { setErr(e.message || 'Lookup failed'); setRes([]); }
-    setBusy(false);
+  const ql = q.toLowerCase();
+  const meals = onUseSaved ? (intake.saved || []).filter(m => m.name.toLowerCase().includes(ql) || (m.items || []).some(it => String(it.name).toLowerCase().includes(ql))).slice(0, 4) : [];
+  const prods = intakeProducts(intake).filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(ql)).slice(0, 6);
+  const prodNames = {}; prods.forEach(p => { prodNames[p.name.toLowerCase()] = 1; });
+  const foods = intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(ql) && !prodNames[f.name.toLowerCase()]).slice(0, 6);
+  const runDb = async () => {
+    if (db && db.busy) return;
+    setPick(null);
+    setDb({ q, busy: true });
+    const [sg, us] = await Promise.allSettled([offSearchSG(q), usdaSearchCached(q)]);
+    setDb({ q, busy: false, sg: sg.status === 'fulfilled' ? sg.value : [], sgErr: sg.status === 'rejected' ? (sg.reason && sg.reason.message) : null, usda: us.status === 'fulfilled' ? us.value : [], usdaErr: us.status === 'rejected' ? (us.reason && us.reason.message) : null });
   };
+  React.useEffect(() => { if (runKey) runDb(); }, [runKey]);
+  const fresh = db && db.q === q;
+  const head = (t, ic) => <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: WM.ink3, padding: '8px 2px 0', textTransform: 'uppercase', letterSpacing: '0.06em' }}><Ic d={ic} size={13} c={WM.ink3} />{t}</span>;
+  const per100Row = (f, src) => (
+    <div key={f.id} style={{ display: 'flex', flexDirection: 'column' }}>
+      <FoodRow f={{ name: f.name, base: f.per100, src }} sub={src + ' · per 100 g' + (f.serving ? ' · serving ' + f.serving : '')} onAdd={() => { setPick(pick && pick.id === f.id ? null : f); setGrams('100'); }} />
+      {pick && pick.id === f.id && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px 4px' }}>
+          <span style={{ fontSize: 13, color: WM.ink2 }}>How much?</span>
+          <WInput value={grams} onChange={setGrams} inputMode="decimal" label="Grams or ml" style={{ width: 84, flex: '0 0 auto' }} />
+          <span style={{ fontSize: 13, color: WM.ink2 }}>g / ml</span>
+          <WPill onClick={() => { const g = Math.min(5000, parseFloat(grams) || 100); onAdd({ name: f.name + ' (' + g + ' g)', base: scaleN(f.per100, g / 100), src }); setPick(null); }} style={{ minHeight: 42, fontSize: 14, marginLeft: 'auto' }}>Add</WPill>
+        </div>
+      )}
+    </div>
+  );
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {meals.length > 0 && head('Saved meals', IP.bookmark)}
+      {meals.map(m => <FoodRow key={m.id} f={{ name: m.name, base: { kcal: (m.items || []).reduce((t, it) => t + ((it.base && it.base.kcal) || 0) * (Number(it.qty) || 1), 0) } }} sub={'Saved meal · ' + (m.items || []).length + ' item' + ((m.items || []).length === 1 ? '' : 's')} onAdd={() => onUseSaved(m)} />)}
+      {prods.length > 0 && head('Products', IP.box)}
+      {prods.map(p => <FoodRow key={p.id} f={{ name: p.name, base: p.n }} sub={'Product · ' + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} />)}
+      {foods.length > 0 && head('Your foods', IP.clock)}
+      {foods.map((f, i) => <FoodRow key={'f' + i} f={f} sub={(f.src || 'Yours') + ' · as you logged it'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+      {!meals.length && !prods.length && !foods.length && <span style={{ fontSize: 13, color: WM.ink3, padding: '6px 2px' }}>Nothing of yours matches “{q}”.</span>}
+
+      {!fresh && <WPill kind="soft" onClick={runDb} style={{ minHeight: 46, fontSize: 14, marginTop: 6 }}><Ic d={IP.globe} size={15} c={WM.ink} />Search Singapore & USDA databases</WPill>}
+      {fresh && db.busy && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>Looking it up…</span>}
+      {fresh && !db.busy && <>
+        {head('Sold in Singapore · Open Food Facts', IP.globe)}
+        {db.sgErr && <span style={{ fontSize: 13, color: WM.rose, padding: 4 }}>{db.sgErr}</span>}
+        {!db.sgErr && !db.sg.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 4 }}>No Singapore products match.</span>}
+        {db.sg.map(f => f.perServing.kcal != null
+          ? <FoodRow key={f.id} f={{ name: f.name, base: f.perServing }} sub={'Singapore · per serving' + (f.serving ? ' (' + f.serving + ')' : '') + ' · check the pack'} onAdd={() => onAdd({ name: f.name, base: f.perServing, src: 'Open Food Facts' })} />
+          : per100Row(f, 'Open Food Facts'))}
+        {head('USDA · general foods', IP.leaf)}
+        {db.usdaErr && <span style={{ fontSize: 13, color: WM.rose, padding: 4 }}>{db.usdaErr}</span>}
+        {!db.usdaErr && !db.usda.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 4 }}>No USDA match. Try simpler words.</span>}
+        {db.usda.slice(0, 8).map(f => per100Row({ id: f.id, name: f.name, per100: f.per100 }, 'USDA'))}
+      </>}
+      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '6px 2px', lineHeight: 1.5 }}>Hawker dish? Singapore’s Health Promotion Board lists 3,000+ local foods in <a href="https://www.hpb.gov.sg/healthy-living/food-and-beverage/sgfoodid/" target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>SG FoodID</a>. Look it up there, then use Quick to type the numbers.</span>
+    </div>
+  );
+}
+function FoodSearch({ onAdd, intake, initial }) {
+  const [q, setQ] = React.useState(initial || '');
+  const [run, setRun] = React.useState(initial ? 1 : 0);
+  const it = intake || { entries: [], saved: [], settings: {} };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <WInput value={q} onChange={setQ} placeholder="e.g. chicken rice, egg, teh" onEnter={run} label="Search foods" />
-        <WRound onClick={run} label="Search" bg={WM.clay}><Ic d={IP.search} size={17} c={WM.cream} sw={2} /></WRound>
-      </div>
-      {mine.map((f, i) => <FoodRow key={'m' + i} f={f} sub={f.sub || 'Yours · per serving'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
-      {busy && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>Looking it up…</span>}
-      {err && <span style={{ fontSize: 13, color: WM.rose, padding: 6 }}>{err}</span>}
-      {res && !busy && res.length === 0 && !err && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>No match. Try simpler words, or use Quick add.</span>}
-      {(res || []).map(f => (
-        <div key={f.id}>
-          <FoodRow f={{ name: f.name, base: f.per100, src: 'USDA' }} sub={'USDA · per 100 g · ' + Object.keys(f.per100).length + ' nutrients'} onAdd={() => { setPick(pick && pick.id === f.id ? null : f); setGrams('100'); }} />
-          {pick && pick.id === f.id && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 4px 4px' }}>
-              <span style={{ fontSize: 13, color: WM.ink2 }}>How much?</span>
-              <WInput value={grams} onChange={setGrams} inputMode="decimal" label="Grams" style={{ width: 84, flex: '0 0 auto' }} />
-              <span style={{ fontSize: 13, color: WM.ink2 }}>g</span>
-              <WPill onClick={() => { const g = parseFloat(grams) || 100; onAdd({ name: f.name + ' (' + g + ' g)', base: scaleN(f.per100, g / 100), src: 'USDA' }); setPick(null); }} style={{ minHeight: 42, fontSize: 14, marginLeft: 'auto' }}>Add</WPill>
-            </div>
-          )}
-        </div>
-      ))}
-      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '4px 2px', lineHeight: 1.5 }}>Search covers your own foods first, then USDA FoodData Central (good for basics; few hawker dishes). For a hawker dish, Quick add with the stall’s or HPB’s numbers is best.</span>
+      <WInput value={q} onChange={v => setQ(v.slice(0, 80))} placeholder="e.g. chicken rice, Milo, egg" onEnter={() => setRun(n => n + 1)} label="Search foods" />
+      {q.trim() && <IntakeSearchResults intake={it} q={q.trim()} runKey={run} onAdd={onAdd} />}
     </div>
   );
 }
@@ -5873,8 +6030,60 @@ function IntakeTrackers({ intake, onClose }) {
 }
 
 // ── Home card ─────────────────────────────────────────────────────────────
+// the past seven days, ending yesterday
+function intakeWeek(intake, todayIso) {
+  const st = intake.settings, target = st.kcal || 2100, keys = intakeSetKeys(st);
+  const totals = intakeDayTotals(intake.entries);
+  let logged = 0, kcal = 0, protein = 0, onTarget = 0, setDays = 0;
+  for (let i = 1; i <= 7; i++) {
+    const t = totals[addDays(todayIso, -i)];
+    if (!t || t.kcal == null) continue;
+    logged++; kcal += t.kcal || 0; protein += t.protein || 0;
+    if (dayStatus(t.kcal, target) === 'on') onTarget++;
+    if (keys.length && keys.every(k => { const g = intakeTarget(st, k); const v = t[k]; return v != null && (g.type === 'max' ? v <= g.goal : v >= g.goal); })) setDays++;
+  }
+  return { logged, avgKcal: logged ? kcal / logged : null, avgProtein: logged ? protein / logged : null, onTarget, setDays, setName: intakeSetName(st), proteinGoal: intakeTarget(st, 'protein').goal, target };
+}
+function IntakeWeekCard({ intake, today }) {
+  const w = intakeWeek(intake, today);
+  if (!w.logged) return null;
+  const tile = (ic, color, tint, big, small, label) => (
+    <div style={{ background: tint, borderRadius: 18, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 3 }} aria-label={label}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={ic} size={14} c={color} /><span style={{ fontFamily: WM_MONO, fontSize: 18, fontWeight: 500, color: WM.ink }}>{big}</span></span>
+      <span style={{ fontSize: 11.5, color: WM.ink2 }}>{small}</span>
+    </div>
+  );
+  return (
+    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600 }}>Past 7 days</span>
+        <span style={{ fontSize: 12, color: WM.ink3 }}>{w.logged + ' of 7 days logged'}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+        {tile(IP.flame, WM.clay, WM.peach, fmtInt(w.avgKcal), 'avg kcal · goal ' + fmtInt(w.target), 'Average calories')}
+        {tile(IP.egg, WM.clay2, WM.peach3, fmtInt(w.avgProtein) + ' g', 'avg protein · goal ' + fmtInt(w.proteinGoal) + ' g', 'Average protein')}
+        {tile(IP.check, WM.olive2, WM.oliveT, w.onTarget + ' / ' + w.logged, 'days on calorie target', 'Days on target')}
+        {tile(IP.bone, WM.olive2, WM.oliveT, w.setDays + ' / ' + w.logged, 'days ' + w.setName.toLowerCase() + ' fully met', 'Days the set was met')}
+      </div>
+    </section>
+  );
+}
 function IntakeHomeCard({ intake, onOpen, nudge }) {
+  const [done, setDone] = React.useState(null); // { text, ids }
+  const [busyKey, setBusyKey] = React.useState(null);
   if (!intake || intake.missing || intake.entries === null) return null;
+  const favs = intakeFavourites(intake, 3);
+  const quick = async (f) => {
+    if (busyKey) return;
+    setBusyKey(f.key);
+    const slot = slotForNow();
+    try {
+      const ids = await intake.addItems(isoOf(new Date()), slot, f.items);
+      intakeBumpUsage([f.key]);
+      setDone({ text: f.name + ' added to ' + SLOT[slot].label.toLowerCase(), ids });
+    } catch (e) {}
+    setBusyKey(null);
+  };
   const today = isoOf(new Date());
   const t = intakeDayTotals(intake.entries)[today] || {};
   const st = intake.settings, target = st.kcal || 2100, eaten = t.kcal || 0, left = target - eaten;
@@ -5896,6 +6105,25 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
           </span>
           <Ic d={IP.chev} size={16} c="#8A5A3A" />
         </button>
+        {favs.length > 0 && (
+          <div style={{ padding: '0 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 6, overflowX: 'auto' }} aria-label="Log in one tap">
+              {favs.map(f => (
+                <button key={f.key} onClick={() => quick(f)} disabled={!!busyKey} aria-label={'Log ' + f.name + ' now'} style={{ ...wBtn, flex: '0 1 auto', minWidth: 0, maxWidth: 170, minHeight: 40, padding: '0 12px 0 8px', borderRadius: 20, background: WM.card, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.18)', display: 'flex', alignItems: 'center', gap: 6, opacity: busyKey && busyKey !== f.key ? 0.6 : 1 }}>
+                  <span style={{ width: 24, height: 24, borderRadius: 12, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={f.kind === 'meal' ? IP.bookmark : IP.box} size={12} c={WM.clay2} /></span>
+                  <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                  <span style={{ fontFamily: WM_MONO, fontSize: 11, color: WM.ink3, flexShrink: 0 }}>{fmtInt(f.kcal)}</span>
+                </button>
+              ))}
+            </div>
+            {done && (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '6px 6px 6px 10px' }}>
+                <Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} /><span style={{ flex: 1, minWidth: 0 }}>{done.text}</span>
+                <button onClick={() => { intake.removeEntries(done.ids); setDone(null); }} style={{ ...wBtn, minHeight: 32, padding: '0 10px', fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Undo</button>
+              </div>
+            )}
+          </div>
+        )}
         {nudge && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: '1px solid rgba(168,64,28,0.15)', background: WM.peach4, fontSize: 13 }}>
             <Ic d={IP.moon} size={18} c={WM.rose} sw={1.6} />
@@ -6272,7 +6500,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeTrackers, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
