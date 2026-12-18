@@ -441,10 +441,12 @@ function Meter({ label, value, max = 10, accent, height = 4, weight, avg }) {
       <span className="sans" style={{ fontSize:12.5, color:'var(--ink-2)', width:58, flexShrink:0 }}>
         {label}{weight ? <span className="num" style={{ fontSize:9, color:'var(--ink-3)', marginLeft:4 }}>{weight}%</span> : null}
       </span>
-      <div style={{ flex:1, height, background:'var(--line-2)', borderRadius:height, position:'relative', overflow:'hidden' }}>
-        <div style={{ position:'absolute', inset:0, width:`${pct}%`, background:fill, borderRadius:height, transition:'width 0.3s ease' }} />
+      <div style={{ flex:1, position:'relative' }}>
+        <div style={{ height, background:'var(--line-2)', borderRadius:height, position:'relative', overflow:'hidden' }}>
+          <div style={{ position:'absolute', inset:0, width:`${pct}%`, background:fill, borderRadius:height, transition:'width 0.3s ease' }} />
+        </div>
         {avgPct != null && (
-          <div style={{ position:'absolute', top:-1, bottom:-1, left:`${avgPct}%`, width:1.5, background:'var(--ink-3)', opacity:0.5 }} />
+          <div title="Your average" style={{ position:'absolute', top:-4, bottom:-4, left:`calc(${avgPct}% - 1px)`, width:2, borderRadius:1, background:'var(--spot)', opacity:0.75 }} />
         )}
       </div>
       <span className="num" style={{ fontSize:12.5, color:'var(--ink)', width:26, textAlign:'right', flexShrink:0 }}>
@@ -1441,188 +1443,269 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
 }
 
 // ── detail ────────────────────────────────────────────────────────────────
-function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav }) {
-  const photo = (p.photos && p.photos[0]) || null;
+// A quiet, magazine-style place page shared by the journal and shared lists:
+// full-bleed photo, the name, one big score with its tier word, the dish and
+// the note — then practical facts as hairline rows. One primary action sits
+// at the bottom; everything else lives in the "⋯" menu.
+
+const glassBtn = {
+  width: 38, height: 38, borderRadius: '50%', border: '1px solid rgba(28,24,21,0.08)', cursor: 'pointer', padding: 0,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3, flexShrink: 0,
+  background: 'rgba(250,247,240,0.86)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)',
+  boxShadow: '0 1px 6px rgba(28,24,21,0.10)',
+};
+
+function DetailTopBar({ onBack, onToggleFav, fav, favCount, onMore }) {
   return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 18px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onBack} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, padding: '6px 0' }}>
-          <span style={{ fontSize: 14 }}>‹</span> Back
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {onToggleFav && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-              <button onClick={onToggleFav} aria-label={p.fav ? 'Remove favourite' : 'Mark as favourite'} aria-pressed={!!p.fav} style={{
-                background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px',
-                fontSize: 19, lineHeight: 1, color: p.fav ? 'var(--spot)' : 'var(--ink-3)',
-              }}>{p.fav ? '★' : '☆'}</button>
-              {p.favCount > 0 && <span className="num" style={{ fontSize: 13, fontWeight: 600, color: p.fav ? 'var(--spot)' : 'var(--ink-3)' }}>{p.favCount}</span>}
-            </span>
+    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', pointerEvents: 'none' }}>
+      <button onClick={onBack} aria-label="Back" style={{ ...glassBtn, pointerEvents: 'auto' }}>
+        <svg width="9" height="14" viewBox="0 0 9 14" aria-hidden="true"><path d="M7 1.5L2 7l5 5.5" stroke="var(--ink)" strokeWidth="1.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto' }}>
+        {onToggleFav && (
+          <button onClick={onToggleFav} aria-label={fav ? 'Remove favourite' : 'Mark as favourite'} aria-pressed={!!fav}
+            style={{ ...glassBtn, width: favCount > 0 ? 'auto' : 38, padding: favCount > 0 ? '0 12px' : 0, borderRadius: 999 }}>
+            <window.IconStar size={16} filled={!!fav} />
+            {favCount > 0 && <span className="num" style={{ fontSize: 12.5, color: fav ? 'var(--spot)' : 'var(--ink-2)' }}>{favCount}</span>}
+          </button>
+        )}
+        {onMore && (
+          <button onClick={onMore} aria-label="More actions" style={glassBtn}>
+            <svg width="16" height="4" viewBox="0 0 16 4" aria-hidden="true"><circle cx="2" cy="2" r="1.5" fill="var(--ink)" /><circle cx="8" cy="2" r="1.5" fill="var(--ink)" /><circle cx="14" cy="2" r="1.5" fill="var(--ink)" /></svg>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DetailHero({ photo }) {
+  if (!photo) return <div style={{ height: 66 }} />;
+  return (
+    <div onClick={() => window.openPhoto(photo)} style={{
+      cursor: 'zoom-in', height: 300, position: 'relative',
+      backgroundImage: 'url(' + photo + ')', backgroundSize: 'cover', backgroundPosition: 'center', backgroundColor: 'var(--paper-2)',
+    }}>
+      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 70, background: 'linear-gradient(to bottom, rgba(250,247,240,0), var(--paper))' }} />
+    </div>
+  );
+}
+
+function DetailTitle({ kicker, name, line }) {
+  return (
+    <div style={{ padding: '4px 22px 0' }}>
+      {kicker && <div className="kl" style={{ color: 'var(--spot)' }}>{kicker}</div>}
+      <h1 className="serif" style={{ margin: '8px 0 0', fontSize: 38, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.02, textWrap: 'balance' }}>{name}</h1>
+      {line && <div className="serif it" style={{ fontSize: 16.5, color: 'var(--ink-3)', marginTop: 8 }}>{line}</div>}
+    </div>
+  );
+}
+
+// big serif score + tier word + verdict line, with an optional breakdown below
+function DetailScore({ value, verdict, verdictText, sub, children }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div style={{ margin: '26px 22px 0', padding: '22px 0', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
+        <span className="score" style={{ fontSize: 76, color: 'var(--ink)', lineHeight: 0.8, letterSpacing: '-0.02em' }}>{value.toFixed(1)}</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="serif it" style={{ fontSize: 24, color: 'var(--spot)', lineHeight: 1 }}>{window.scoreTier(value)}</div>
+          {verdict != null && (
+            <div className="sans" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: verdict ? 'var(--green)' : 'var(--ink-3)', marginTop: 8 }}>
+              {verdict ? <window.IconAgain size={14} /> : <window.IconPass size={14} />}
+              {verdictText || (verdict ? 'Would go again' : 'Once was enough')}
+            </div>
           )}
-          <window.StatusTag status={p.status} />
+          {sub && <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 5 }}>{sub}</div>}
         </div>
       </div>
+      {children && (
+        <>
+          <button onClick={() => setOpen(o => !o)} aria-expanded={open} className="sans" style={{ marginTop: 18, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 13.5, color: 'var(--ink-2)', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            Score breakdown
+            <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }}><path d="M1 1l4 4 4-4" stroke="var(--ink-2)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+          {open && <div className="fade-up" style={{ marginTop: 16 }}>{children}</div>}
+        </>
+      )}
+    </div>
+  );
+}
 
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {photo && (
-          <div onClick={() => window.openPhoto(photo)} style={{
-            cursor: 'zoom-in', height: 180, margin: '0 16px', borderRadius: 16, overflow: 'hidden', position: 'relative',
-            backgroundImage: `url(${photo})`, backgroundSize: 'cover', backgroundPosition: 'center',
-          }}>
-            <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(28,24,21,0.45) 0%, transparent 55%)' }}></div>
-            <div style={{ position: 'absolute', bottom: 12, left: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <window.CuisineDot cuisine={p.cuisine} size={8} />
-              <span className="kl" style={{ color: 'rgba(255,255,255,0.85)', textShadow: '0 1px 3px rgba(0,0,0,0.3)' }}>{p.cuisine}{p.hood ? ' · ' + p.hood : ''}</span>
-            </div>
-          </div>
-        )}
-        {!photo && (
-          <div style={{ padding: '0 20px' }}>
-            <window.KLabel style={{ color: 'var(--spot)' }}>{p.cuisine}{p.hood ? ' · ' + p.hood : ''}</window.KLabel>
-          </div>
-        )}
+function DetailPending({ text }) {
+  return (
+    <div style={{ margin: '24px 22px 0', padding: '18px 0', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
+      <span className="serif it" style={{ fontSize: 18, color: 'var(--ink-3)' }}>{text}</span>
+    </div>
+  );
+}
 
-        <div style={{ padding: '14px 20px 32px' }}>
-          <div className="serif" style={{ fontSize: 32, fontWeight: 580, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.02 }}>{p.name}</div>
-          {p.address ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}>
-              <span className="sans" style={{ fontSize: 12, color: 'var(--ink-3)' }}>{p.address}</span>
-            </div>
-          ) : null}
-          {p.website ? (
-            <a href={window.normWebUrl(p.website)} target="_blank" rel="noopener noreferrer" className="kl" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 7, color: 'var(--spot)', textDecoration: 'none' }}>
-              <span>↗</span> {window.prettyWebUrl(p.website)}
-            </a>
-          ) : null}
+function DetailDish({ dish }) {
+  if (!dish) return null;
+  return (
+    <div style={{ padding: '26px 22px 0' }}>
+      <window.KLabel>Order this</window.KLabel>
+      <div className="serif it" style={{ fontSize: 25, color: 'var(--ink)', lineHeight: 1.15, marginTop: 6 }}>{dish}</div>
+    </div>
+  );
+}
 
-          {p.s ? (
-            <div style={{ margin: '18px 0', paddingBottom: 18, borderBottom: '1px solid var(--line)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <window.OverallBadge value={window.calcWeighted(p.s, p.weights || window.AXIS_WEIGHTS)} size={56} showTier />
-                <div style={{ flex: 1, display: 'flex', justifyContent: 'center' }}>
-                  <window.Radar s={p.s} size={118} avgScores={avgScores} />
-                </div>
-              </div>
-              <div style={{ marginTop: 14 }}><window.WeightStrip s={p.s} weights={p.weights || window.AXIS_WEIGHTS} /></div>
-            </div>
-          ) : (
-            <div style={{ margin: '16px 0', paddingBottom: 16, borderBottom: '1px solid var(--line)' }}>
-              <span className="serif" style={{ fontSize: 14, fontStyle: 'italic', color: 'var(--ink-3)' }}>
-                {p.status === 'want' ? 'Not visited yet.' : 'Visited — review pending.'}
-              </span>
-            </div>
-          )}
+function DetailNote({ note, label = 'Field note' }) {
+  if (!note) return null;
+  return (
+    <div style={{ padding: '24px 22px 0' }}>
+      <window.KLabel>{label}</window.KLabel>
+      <p className="serif" style={{ fontSize: 18, lineHeight: 1.55, color: 'var(--ink)', margin: '8px 0 0', textWrap: 'pretty' }}>{note}</p>
+    </div>
+  );
+}
 
-          <div style={{ display: 'flex', gap: 18, marginBottom: 18, flexWrap: 'wrap' }}>
-            <div>
-              <window.KLabel>Price</window.KLabel>
-              <div style={{ marginTop: 5 }}><window.PriceLevel level={p.price} size={15} /></div>
-            </div>
-            {p.spent != null && p.people ? (
-              <div>
-                <window.KLabel>Per person</window.KLabel>
-                <div className="num" style={{ fontSize: 14, color: 'var(--ink)', marginTop: 5 }}>{(p.spent / p.people).toFixed(2)}</div>
-              </div>
-            ) : null}
-            {p.spent != null ? (
-              <div>
-                <window.KLabel>Spent{p.people ? ' · ' + p.people + (p.people > 1 ? ' people' : ' person') : ''}</window.KLabel>
-                <div className="num" style={{ fontSize: 14, color: 'var(--ink)', marginTop: 5 }}>{Number(p.spent).toFixed(2)}</div>
-              </div>
-            ) : null}
-            {p.again != null && (
-              <div>
-                <window.KLabel>Verdict</window.KLabel>
-                <div style={{ marginTop: 6 }}><window.AgainTag again={p.again} /></div>
-              </div>
-            )}
-            {p.date && (
-              <div>
-                <window.KLabel>{p.status === 'want' ? 'Added' : 'Visited'}</window.KLabel>
-                <div className="sans" style={{ fontSize: 13, color: 'var(--ink)', marginTop: 5 }}>{window.fmtDay(p.date)}</div>
-              </div>
-            )}
-          </div>
+function FactRow({ label, children, href, onClick, last }) {
+  const inner = (
+    <>
+      <span className="sans" style={{ fontSize: 13, color: 'var(--ink-3)', flexShrink: 0, width: 86 }}>{label}</span>
+      <span className="sans" style={{ flex: 1, minWidth: 0, fontSize: 14, color: 'var(--ink)', textAlign: 'right' }}>{children}</span>
+    </>
+  );
+  const st = { display: 'flex', alignItems: 'baseline', gap: 12, padding: '13px 0', textDecoration: 'none', width: '100%', background: 'none',
+    borderTop: 0, borderLeft: 0, borderRight: 0, borderBottom: last ? '0 solid transparent' : '1px solid var(--line-2)',
+    cursor: (href || onClick) ? 'pointer' : 'default', textAlign: 'left' };
+  if (href) return <a href={href} target="_blank" rel="noopener noreferrer" style={st}>{inner}</a>;
+  if (onClick) return <button onClick={onClick} style={st}>{inner}</button>;
+  return <div style={st}>{inner}</div>;
+}
 
-          {window.hasHours(p.hours) ? (
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-                <window.KLabel>Hours · Google</window.KLabel>
-                <window.OpenBadge hours={p.hours} />
-              </div>
-              <window.HoursList hours={p.hours} />
-            </div>
-          ) : null}
+function DetailFacts({ p, extra }) {
+  const [hoursOpen, setHoursOpen] = React.useState(false);
+  const st = window.hasHours(p.hours) ? window.openStatus(p.hours) : null;
+  const mapsUrl = p.address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name + ' ' + p.address) : null;
+  const rows = [];
+  if (p.price) rows.push(['Price', <window.PriceLevel level={p.price} size={14} />]);
+  (extra || []).forEach(r => rows.push(r));
+  if (window.hasHours(p.hours)) rows.push(['Hours', (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+      {st && <span style={{ width: 6, height: 6, borderRadius: '50%', background: st.open ? 'var(--green)' : 'var(--ink-3)' }} />}
+      <span>{st ? st.label : 'See hours'}{st && st.detail ? <span style={{ color: 'var(--ink-3)' }}>{' · ' + st.detail}</span> : null}</span>
+      <svg width="9" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ transform: hoursOpen ? 'rotate(180deg)' : 'none' }}><path d="M1 1l4 4 4-4" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" /></svg>
+    </span>
+  ), { onClick: () => setHoursOpen(o => !o), after: hoursOpen ? <div style={{ paddingBottom: 12 }}><window.HoursList hours={p.hours} /></div> : null }]);
+  if (p.address) rows.push(['Address', <span style={{ display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>{p.address} <span style={{ color: 'var(--spot)' }}>↗</span></span>, { href: mapsUrl }]);
+  if (p.website) rows.push(['Website', <span>{window.prettyWebUrl(p.website)} <span style={{ color: 'var(--spot)' }}>↗</span></span>, { href: window.normWebUrl(p.website) }]);
+  const tags = [].concat(p.tags || [], p.meal || [], p.occasion || []).filter(Boolean);
+  if (!rows.length && !tags.length) return null;
+  return (
+    <div style={{ padding: '28px 22px 0' }}>
+      <div style={{ paddingBottom: 4, borderBottom: '1px solid var(--line)' }}><window.KLabel>The details</window.KLabel></div>
+      {rows.map(([label, val, opt], i) => (
+        <React.Fragment key={label}>
+          <FactRow label={label} href={opt && opt.href} onClick={opt && opt.onClick} last={i === rows.length - 1 && !(opt && opt.after)}>{val}</FactRow>
+          {opt && opt.after}
+        </React.Fragment>
+      ))}
+      {tags.length > 0 && (
+        <div className="serif it" style={{ fontSize: 15.5, color: 'var(--ink-2)', paddingTop: 14, lineHeight: 1.5 }}>{tags.join('  ·  ')}</div>
+      )}
+    </div>
+  );
+}
 
-          {p.dish ? (
-            <div style={{ background: 'var(--spot-soft)', borderRadius: 14, padding: '13px 15px', marginBottom: 16 }}>
-              <window.KLabel style={{ color: 'var(--spot-2)' }}>Order this</window.KLabel>
-              <div className="serif" style={{ fontSize: 18, fontWeight: 560, color: 'var(--spot-2)', marginTop: 4 }}>{p.dish}</div>
-            </div>
-          ) : null}
+function DetailPhotos({ photos }) {
+  if (!photos || photos.length < 2) return null;
+  return (
+    <div className="hscroll" style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '26px 22px 0' }}>
+      {photos.slice(1).map((src, i) => (
+        <div key={i} onClick={() => window.openPhoto(src)} style={{
+          cursor: 'zoom-in', flex: '0 0 116px', height: 116, borderRadius: 12,
+          backgroundImage: 'url(' + src + ')', backgroundSize: 'cover', backgroundPosition: 'center', backgroundColor: 'var(--paper-2)',
+        }} />
+      ))}
+    </div>
+  );
+}
 
-          {p.note ? (
-            <div style={{ marginBottom: 16 }}>
-              <window.KLabel>Field note</window.KLabel>
-              <p className="serif" style={{ fontSize: 16, lineHeight: 1.55, color: 'var(--ink)', marginTop: 8, marginBottom: 0, textWrap: 'pretty' }}>{p.note}</p>
-            </div>
-          ) : null}
+// one primary action, pinned to the bottom of the page
+function DetailPrimary({ label, onClick, done }) {
+  if (!label) return null;
+  return (
+    <div style={{ flexShrink: 0, padding: '10px 18px 12px', borderTop: '1px solid var(--line-2)', background: 'var(--paper)' }}>
+      <button onClick={done ? undefined : onClick} disabled={!!done} className="sans" style={{
+        width: '100%', border: 'none', borderRadius: 999, padding: '14px 0', fontSize: 15, letterSpacing: '0.01em',
+        background: done ? 'var(--paper-2)' : 'var(--ink)', color: done ? 'var(--ink-2)' : 'var(--paper)', cursor: done ? 'default' : 'pointer',
+      }}>{label}</button>
+    </div>
+  );
+}
 
-          {(p.tags && p.tags.length) || (p.meal && p.meal[0]) || (p.occasion && p.occasion[0]) ? (
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 22 }}>
-              {(p.tags || []).map(t => <window.Tag key={t}>{t}</window.Tag>)}
-              {(p.meal || []).map(t => <window.Tag key={'m' + t}>{t}</window.Tag>)}
-              {(p.occasion || []).map(t => <window.Tag key={'o' + t}>{t}</window.Tag>)}
-            </div>
-          ) : null}
-
-          {/* extra photos */}
-          {p.photos && p.photos.length > 1 && (
-            <div style={{ display: 'flex', gap: 9, marginBottom: 22 }}>
-              {p.photos.slice(1).map((src, i) => (
-                <div key={i} onClick={() => window.openPhoto(src)} style={{
-                  cursor: 'zoom-in', width: 96, height: 96, borderRadius: 12, overflow: 'hidden',
-                  backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center',
-                  border: '1px solid var(--line)',
-                }}></div>
-              ))}
-            </div>
-          )}
-
-          {/* actions */}
-          <window.Rule />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
-            {p.status === 'want' && (
-              <button onClick={onReview} className="kl" style={{
-                background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 12,
-                padding: '13px 0', cursor: 'pointer', width: '100%',
-              }}>I went — log the visit</button>
-            )}
-            {p.status === 'visited' && (
-              <button onClick={onReview} className="kl" style={{
-                background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 12,
-                padding: '13px 0', cursor: 'pointer', width: '100%',
-              }}>Write the review</button>
-            )}
-            {onAddTo && (
-              <button onClick={onAddTo} className="kl" style={{ background: 'var(--spot-soft)', color: 'var(--spot-2)', border: 'none', borderRadius: 12, padding: '13px 0', cursor: 'pointer', width: '100%' }}>Add to a list or table</button>
-            )}
-            {onRemoveFromList && (
-              <button onClick={onRemoveFromList} className="kl" style={{ background: 'transparent', color: 'var(--ink-3)', border: '1px solid var(--line)', borderRadius: 12, padding: '12px 0', cursor: 'pointer', width: '100%' }}>Remove from this list</button>
-            )}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={onEdit} className="kl" style={{
-                flex: 1, background: 'transparent', color: 'var(--ink-2)', border: '1px solid var(--line)',
-                borderRadius: 12, padding: '12px 0', cursor: 'pointer',
-              }}>Edit entry</button>
-              <button onClick={onDelete} className="kl" style={{
-                flex: 1, background: 'transparent', color: 'var(--ink-3)', border: '1px solid var(--line)',
-                borderRadius: 12, padding: '12px 0', cursor: 'pointer',
-              }}>Delete</button>
-            </div>
-          </div>
-        </div>
+// "⋯" bottom sheet with the secondary actions
+function DetailMenu({ items, onClose }) {
+  const [confirm, setConfirm] = React.useState(null);
+  return (
+    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(20,17,15,0.32)', display: 'flex', alignItems: 'flex-end' }}>
+      <div onClick={(e) => e.stopPropagation()} className="sans fade-up" style={{ width: '100%', background: 'var(--paper)', borderRadius: '20px 20px 0 0', padding: '8px 20px calc(14px + env(safe-area-inset-bottom))', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)' }}>
+        <div style={{ width: 36, height: 4, borderRadius: 4, background: 'var(--line)', margin: '4px auto 8px' }} />
+        {items.filter(Boolean).map((it, i, arr) => (
+          <button key={it.label} onClick={() => {
+            if (it.confirm && confirm !== it.label) { setConfirm(it.label); return; }
+            onClose(); it.onClick();
+          }} style={{
+            width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer',
+            padding: '16px 2px', borderBottom: i < arr.length - 1 ? '1px solid var(--line-2)' : 'none',
+            fontFamily: '"Jost",system-ui,sans-serif', fontSize: 16, color: it.danger ? 'var(--spot-2)' : 'var(--ink)',
+          }}>{confirm === it.label ? it.confirm : it.label}</button>
+        ))}
+        <button onClick={onClose} style={{ width: '100%', marginTop: 6, background: 'var(--paper-2)', border: 'none', borderRadius: 999, padding: '13px 0', cursor: 'pointer', fontFamily: '"Jost",system-ui,sans-serif', fontSize: 15, color: 'var(--ink-2)' }}>Cancel</button>
       </div>
+    </div>
+  );
+}
+
+Object.assign(window, { DetailTopBar, DetailHero, DetailTitle, DetailScore, DetailPending, DetailDish, DetailNote, DetailFacts, DetailPhotos, DetailPrimary, DetailMenu });
+
+function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav }) {
+  const [menu, setMenu] = React.useState(false);
+  const photo = (p.photos && p.photos[0]) || null;
+  const day = window.niceDay(p.date);
+  const line = p.status === 'reviewed' ? (day ? 'Visited ' + day : 'Reviewed')
+    : p.status === 'visited' ? 'Visited' + (day ? ' ' + day : '') + ' — review pending'
+    : 'On your wishlist' + (day ? ' since ' + day : '');
+  const w = p.weights || window.AXIS_WEIGHTS;
+  const overall = p.s ? window.calcWeighted(p.s, w) : null;
+  const extra = [];
+  if (p.spent != null) extra.push(['Spent', <span>{Number(p.spent).toFixed(2)}{p.people ? <span style={{ color: 'var(--ink-3)' }}>{' · ' + p.people + (p.people > 1 ? ' people' : ' person')}</span> : null}</span>]);
+  if (p.spent != null && p.people) extra.push(['Per person', (p.spent / p.people).toFixed(2)]);
+  // primary action depends on where the place is in its life
+  const primary = p.status === 'want' ? { label: 'I went — log the visit', onClick: onReview }
+    : p.status === 'visited' ? { label: 'Write the review', onClick: onReview }
+    : onAddTo ? { label: 'Add to a list', onClick: onAddTo } : null;
+  const menuItems = [
+    (onAddTo && p.status !== 'reviewed') ? { label: 'Add to a list', onClick: onAddTo } : null,
+    { label: 'Edit details', onClick: onEdit },
+    onRemoveFromList ? { label: 'Remove from this list', onClick: onRemoveFromList } : null,
+    { label: 'Delete place', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
+  ];
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
+      <DetailTopBar onBack={onBack} onToggleFav={onToggleFav} fav={p.fav} favCount={p.favCount} onMore={() => setMenu(true)} />
+      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 32 }}>
+        <DetailHero photo={photo} />
+        <DetailTitle kicker={[p.cuisine, p.hood].filter(Boolean).join(' · ')} name={p.name} line={line} />
+        {p.s && overall != null ? (
+          <DetailScore value={overall} verdict={p.again}>
+            <window.ScoreGrid s={p.s} gap={12} avgScores={avgScores} accent="var(--ink)" />
+            {avgScores && <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 8 }}>The small red tick marks your average across all reviews.</div>}
+            <div style={{ marginTop: 18 }}><window.KLabel>How it adds up</window.KLabel></div>
+            <div style={{ marginTop: 10 }}><window.WeightStrip s={p.s} weights={w} /></div>
+          </DetailScore>
+        ) : p.status === 'visited' ? (
+          <DetailPending text="Your verdict is still to come." />
+        ) : <div style={{ margin: '24px 22px 0', borderTop: '1px solid var(--line)' }} />}
+        <DetailDish dish={p.dish} />
+        <DetailNote note={p.note} />
+        <DetailPhotos photos={p.photos} />
+        <DetailFacts p={p} extra={extra} />
+      </div>
+      {primary && <DetailPrimary label={primary.label} onClick={primary.onClick} />}
+      {menu && <DetailMenu items={menuItems} onClose={() => setMenu(false)} />}
     </div>
   );
 }
@@ -4026,153 +4109,67 @@ function TablesSheet({ tables, onCreate, onJoin, onLeave, onClose }) {
 // ── shared place detail: group verdicts ───────────────────────────────────
 function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, onDelete, onToggleFav }) {
   const [added, setAdded] = React.useState(false);
+  const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
   const ppReviews = (p.reviews || []).filter(r => r.spent != null && r.people);
   const avgPP = ppReviews.length ? ppReviews.reduce((a, r) => a + r.spent / r.people, 0) / ppReviews.length : null;
+  const n = p.reviews.length;
+  const day = window.niceDay(p.date);
+  const line = [p.addedBy ? 'Added by ' + p.addedBy : null, p.status === 'want' ? 'on the wishlist' : (day ? 'visited ' + day : null)]
+    .filter(Boolean).join(' · ').replace(/^./, c => c.toUpperCase());
+  const extra = avgPP != null ? [['Per person', <span>~{avgPP.toFixed(2)}<span style={{ color: 'var(--ink-3)' }}>{' · ' + ppReviews.length + (ppReviews.length === 1 ? ' diner' : ' diners')}</span></span>]] : [];
+  const primary = p.status === 'want'
+    ? { label: 'We went — open it for verdicts', onClick: onVisited }
+    : { label: p.myReview ? 'Edit my verdict' : 'Add my verdict', onClick: onVerdict };
+  const menuItems = [
+    onAddToMine ? { label: added ? '✓ Added to your journal' : (p.myReview ? 'Add to my journal, with my verdict' : 'Add to my journal'), onClick: () => { if (!added) { onAddToMine(); setAdded(true); } } } : null,
+    { label: 'Edit details', onClick: onEdit },
+    { label: 'Delete from this list', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
+  ];
   return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 18px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onBack} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, padding: '6px 0' }}>
-          <span style={{ fontSize: 14 }}>‹</span> List
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {onToggleFav && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-              <button onClick={onToggleFav} aria-label={p.fav ? 'Remove favourite' : 'Mark as favourite'} aria-pressed={!!p.fav} style={{
-                background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px',
-                fontSize: 19, lineHeight: 1, color: p.fav ? 'var(--spot)' : 'var(--ink-3)',
-              }}>{p.fav ? '★' : '☆'}</button>
-              {p.favCount > 0 && <span className="num" style={{ fontSize: 13, fontWeight: 600, color: p.fav ? 'var(--spot)' : 'var(--ink-3)' }}>{p.favCount}</span>}
-            </span>
-          )}
-          <window.StatusTag status={p.status} />
-        </div>
-      </div>
-
-      <div style={{ flex: 1, overflowY: 'auto' }}>
-        {photo && (
-          <div onClick={() => window.openPhoto(photo)} style={{
-            cursor: 'zoom-in', height: 160, margin: '0 16px', borderRadius: 16, overflow: 'hidden',
-            backgroundImage: `url(${photo})`, backgroundSize: 'cover', backgroundPosition: 'center',
-          }}></div>
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
+      <window.DetailTopBar onBack={onBack} onToggleFav={onToggleFav} fav={p.fav} favCount={p.favCount} onMore={() => setMenu(true)} />
+      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 32 }}>
+        <window.DetailHero photo={photo} />
+        <window.DetailTitle kicker={[p.cuisine, p.hood].filter(Boolean).join(' · ')} name={p.name} line={line} />
+        {n > 0 ? (
+          <window.DetailScore value={p.overall} verdict={p.again}
+            verdictText={p.again == null ? null : (p.again ? 'The table would go again' : 'The table says once was enough')}
+            sub={'Group average of ' + n + (n === 1 ? ' verdict' : ' verdicts')} />
+        ) : (
+          <window.DetailPending text={p.status === 'want' ? 'No verdicts yet — nobody has been.' : 'Waiting on the first verdict.'} />
         )}
-        <div style={{ padding: '14px 20px 32px' }}>
-          <window.KLabel style={{ color: 'var(--spot)' }}>{p.cuisine}{p.hood ? ' · ' + p.hood : ''}</window.KLabel>
-          <div className="serif" style={{ fontSize: 30, fontWeight: 580, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.05, marginTop: 5 }}>{p.name}</div>
-          {p.address ? <div className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 5 }}>{p.address}</div> : null}
-          {p.website ? (
-            <a href={window.normWebUrl(p.website)} target="_blank" rel="noopener noreferrer" className="kl" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 6, color: 'var(--spot)', textDecoration: 'none' }}>
-              <span>↗</span> {window.prettyWebUrl(p.website)}
-            </a>
-          ) : null}
-          <div className="kl" style={{ marginTop: 7 }}>{p.byline}</div>
-          {p.favCount > 0 && (
-            <div className="kl" style={{ marginTop: 6, color: 'var(--spot)' }}>
-              ★ {p.favCount} {p.favCount === 1 ? 'member favourited this' : 'members favourited this'}{p.fav ? ' · including you' : ''}
-            </div>
-          )}
-
-          {/* group verdict */}
-          {p.reviews.length > 0 ? (
-            <div style={{ margin: '18px 0 0', paddingBottom: 16, borderBottom: '1px solid var(--line)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                <window.OverallBadge value={p.overall} size={56} showTier />
-                <div>
-                  <window.KLabel>Group average</window.KLabel>
-                  <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 4 }}>
-                    {p.reviews.length} {p.reviews.length === 1 ? 'verdict' : 'verdicts'}
-                    {p.again != null ? (p.again ? ' · the group would go again' : ' · the group says once was enough') : ''}
+        {n > 0 && (
+          <div style={{ padding: '26px 22px 0' }}>
+            <div style={{ paddingBottom: 4, borderBottom: '1px solid var(--line)' }}><window.KLabel>Verdicts</window.KLabel></div>
+            {p.reviews.map((r, i) => (
+              <div key={r.user_id} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 0', borderBottom: i < n - 1 ? '1px solid var(--line-2)' : 'none' }}>
+                <span className="serif it" style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--paper-2)', color: 'var(--ink-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17, flexShrink: 0 }}>{(r.name || '?').charAt(0).toUpperCase()}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <span className="sans" style={{ fontSize: 14.5, fontWeight: 500, color: 'var(--ink)' }}>{r.name}</span>
+                    {r.again === true && <window.IconAgain size={14} />}
+                    {r.again === false && <window.IconPass size={14} />}
                   </div>
-                  {avgPP != null && (
-                    <div className="num" style={{ fontSize: 12.5, color: 'var(--spot-2)', marginTop: 3 }}>
-                      ~{avgPP.toFixed(2)} per person · {ppReviews.length} {ppReviews.length === 1 ? 'diner' : 'diners'}
+                  {r.note ? <div className="serif it" style={{ fontSize: 15.5, color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.4, textWrap: 'pretty' }}>“{r.note}”</div> : null}
+                  {r.spent != null && r.people ? (
+                    <div className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>
+                      {(r.spent / r.people).toFixed(2)} per person · {r.people} {r.people === 1 ? 'person' : 'people'}
                     </div>
-                  )}
+                  ) : null}
                 </div>
+                <span className="score" style={{ fontSize: 26, color: 'var(--spot)', flexShrink: 0, lineHeight: 1 }}>{r.overall.toFixed(1)}</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 14 }}>
-                {p.reviews.map(r => (
-                  <div key={r.user_id} style={{
-                    display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)',
-                    border: '1px solid var(--line)', borderRadius: 12, padding: '10px 13px',
-                  }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <span className="sans" style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink)' }}>{r.name}</span>
-                      {r.note ? <div className="serif" style={{ fontSize: 13, fontStyle: 'italic', color: 'var(--ink-2)', marginTop: 2, textWrap: 'pretty' }}>“{r.note}”</div> : null}
-                      {r.spent != null && r.people ? (
-                        <div className="num" style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 3 }}>
-                          {Number(r.spent).toFixed(2)} · {(r.spent / r.people).toFixed(2)}/person · {r.people} {r.people === 1 ? 'person' : 'people'}
-                        </div>
-                      ) : null}
-                    </div>
-                    {r.again != null && <window.AgainTag again={r.again} compact />}
-                    <span className="score" style={{ fontSize: 22, color: 'var(--spot)', flexShrink: 0 }}>{r.overall.toFixed(1)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div style={{ margin: '16px 0 0', paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
-              <span className="serif" style={{ fontSize: 14, fontStyle: 'italic', color: 'var(--ink-3)' }}>
-                {p.status === 'want' ? 'On the wishlist — no verdicts yet.' : 'Visited — waiting on the first verdict.'}
-              </span>
-            </div>
-          )}
-
-          {window.hasHours(p.hours) ? (
-            <div style={{ margin: '16px 0 0' }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-                <window.KLabel>Hours · Google</window.KLabel>
-                <window.OpenBadge hours={p.hours} />
-              </div>
-              <window.HoursList hours={p.hours} />
-            </div>
-          ) : null}
-
-          {p.dish ? (
-            <div style={{ background: 'var(--spot-soft)', borderRadius: 14, padding: '12px 15px', margin: '16px 0 0' }}>
-              <window.KLabel style={{ color: 'var(--spot-2)' }}>Order this</window.KLabel>
-              <div className="serif" style={{ fontSize: 17, fontWeight: 560, color: 'var(--spot-2)', marginTop: 3 }}>{p.dish}</div>
-            </div>
-          ) : null}
-          {p.note ? (
-            <p className="serif" style={{ fontSize: 15, lineHeight: 1.55, color: 'var(--ink)', margin: '14px 0 0', textWrap: 'pretty' }}>{p.note}</p>
-          ) : null}
-
-          {/* actions */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 22 }}>
-            {p.status === 'want' && (
-              <button onClick={onVisited} className="kl" style={{
-                background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 12,
-                padding: '13px 0', cursor: 'pointer', width: '100%',
-              }}>We went — open it for verdicts</button>
-            )}
-            {p.status !== 'want' && (
-              <button onClick={onVerdict} className="kl" style={{
-                background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 12,
-                padding: '13px 0', cursor: 'pointer', width: '100%',
-              }}>{p.myReview ? 'Edit my verdict' : 'Add my verdict'}</button>
-            )}
-            {onAddToMine && (
-              <button onClick={() => { if (!added) { onAddToMine(); setAdded(true); } }} disabled={added} className="kl" style={{
-                background: added ? 'var(--spot-soft)' : 'transparent', color: added ? 'var(--spot-2)' : 'var(--ink)',
-                border: '1px solid var(--line)', borderRadius: 12, padding: '13px 0',
-                cursor: added ? 'default' : 'pointer', width: '100%',
-              }}>{added ? '✓ Added to your journal' : (p.myReview ? 'Add to my journal — with my verdict' : 'Add to my journal')}</button>
-            )}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={onEdit} className="kl" style={{
-                flex: 1, background: 'transparent', color: 'var(--ink-2)', border: '1px solid var(--line)',
-                borderRadius: 12, padding: '12px 0', cursor: 'pointer',
-              }}>Edit details</button>
-              <button onClick={onDelete} className="kl" style={{
-                flex: 1, background: 'transparent', color: 'var(--ink-3)', border: '1px solid var(--line)',
-                borderRadius: 12, padding: '12px 0', cursor: 'pointer',
-              }}>Delete</button>
-            </div>
+            ))}
           </div>
-        </div>
+        )}
+        <window.DetailDish dish={p.dish} />
+        <window.DetailNote note={p.note} label="Note" />
+        <window.DetailPhotos photos={p.photos} />
+        <window.DetailFacts p={p} extra={extra} />
       </div>
+      <window.DetailPrimary label={primary.label} onClick={primary.onClick} />
+      {menu && <window.DetailMenu items={menuItems} onClose={() => setMenu(false)} />}
     </div>
   );
 }
