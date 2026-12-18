@@ -76,6 +76,8 @@
   .mono{font-family:"Jost",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;}
   .fl *{box-sizing:border-box;}
   .fl input[type=range],.fl input[type=checkbox],.fl input[type=radio]{accent-color:var(--ink);}
+  .fl .af-in:focus{border-bottom-color:var(--ink) !important;}
+  .fl textarea:focus{border-color:var(--ink-3) !important;}
   .kl{font-family:"Jost",system-ui,sans-serif;text-transform:uppercase;
       letter-spacing:0.15em;font-size:10px;font-weight:500;color:var(--ink-3);}
   .num{font-family:"Jost",system-ui,sans-serif;font-variant-numeric:lining-nums tabular-nums;}
@@ -1820,36 +1822,88 @@ const AF_MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Dessert/Tea'];
 const AF_OCCASIONS = ['Date', 'Group', 'Quick bite', 'Solo'];
 
 // ── small form atoms ──────────────────────────────────────────────────────
-function AFField({ label, children, style }) {
+// Stationery-style fields: a quiet sentence-case label, an underlined input,
+// serif section headings. Shared by the journal, shared-list and verdict forms.
+function AFField({ label, hint, children, style }) {
   return (
-    <div style={{ marginTop: 16, ...style }}>
-      <window.KLabel>{label}</window.KLabel>
-      <div style={{ marginTop: 7 }}>{children}</div>
+    <div style={{ marginTop: 20, ...style }}>
+      {label && <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', letterSpacing: '0.01em' }}>{label}</div>}
+      <div style={{ marginTop: 2 }}>{children}</div>
+      {hint && <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 5 }}>{hint}</div>}
     </div>
   );
 }
 
 const afInputStyle = {
-  width: '100%', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px',
-  background: 'var(--card)', color: 'var(--ink)', fontSize: 15, outline: 'none',
+  width: '100%', border: 'none', borderBottom: '1px solid var(--line)', borderRadius: 0, padding: '9px 0 8px',
+  background: 'transparent', color: 'var(--ink)', fontSize: 16, outline: 'none',
   fontFamily: '"Jost",system-ui,sans-serif',
+};
+const afAreaStyle = {
+  width: '100%', border: '1px solid var(--line)', borderRadius: 14, padding: '12px 14px', marginTop: 6,
+  background: 'var(--card)', color: 'var(--ink)', outline: 'none', resize: 'vertical',
+  fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 17, lineHeight: 1.5,
 };
 
 function AFInput(props) {
-  return <input {...props} style={{ ...afInputStyle, ...props.style }} />;
+  return <input {...props} className={'af-in ' + (props.className || '')} style={{ ...afInputStyle, ...props.style }} />;
+}
+
+function AFSelect({ value, onChange, options }) {
+  return (
+    <div style={{ position: 'relative' }}>
+      <select value={value} onChange={onChange} className="af-in" style={{ ...afInputStyle, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', paddingRight: 18 }}>
+        {options.map(c => <option key={c} value={c}>{c}</option>)}
+      </select>
+      <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ position: 'absolute', right: 2, top: '50%', marginTop: -3, pointerEvents: 'none' }}>
+        <path d="M1 1l4 4 4-4" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </div>
+  );
+}
+
+// top bar: Cancel · serif title · Save pill
+function AFTopBar({ title, onCancel, onSave, canSave = true }) {
+  return (
+    <div style={{ padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0, borderBottom: '1px solid var(--line-2)' }}>
+      <button onClick={onCancel} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', padding: '8px 0', fontSize: 15, width: 64, textAlign: 'left' }}>Cancel</button>
+      <div className="serif" style={{ flex: 1, textAlign: 'center', fontSize: 19, fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</div>
+      <div style={{ width: 64, display: 'flex', justifyContent: 'flex-end' }}>
+        {onSave && (
+          <button onClick={canSave ? onSave : undefined} disabled={!canSave} className="sans" style={{
+            border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 14, cursor: canSave ? 'pointer' : 'default',
+            background: canSave ? 'var(--ink)' : 'var(--paper-2)', color: canSave ? 'var(--paper)' : 'var(--ink-3)',
+          }}>Save</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// serif section heading with a hairline
+function AFSection({ title, note, children, first }) {
+  return (
+    <section style={{ marginTop: first ? 26 : 40 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
+        <h2 className="serif" style={{ margin: 0, fontSize: 23, fontWeight: 500, color: 'var(--ink)' }}>{title}</h2>
+        {note && <span className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)' }}>{note}</span>}
+      </div>
+      {children}
+    </section>
+  );
 }
 
 function AFChips({ options, value, onChange }) {
   return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 8 }}>
       {options.map(o => {
         const on = value === o;
         return (
-          <button key={o} type="button" onClick={() => onChange(on ? null : o)} className="sans" style={{
-            fontSize: 12.5, padding: '7px 13px', borderRadius: 999, cursor: 'pointer',
+          <button key={o} type="button" onClick={() => onChange(on ? null : o)} aria-pressed={on} className="sans" style={{
+            fontSize: 13.5, padding: '7px 15px', borderRadius: 999, cursor: 'pointer',
             border: `1px solid ${on ? 'var(--ink)' : 'var(--line)'}`,
             background: on ? 'var(--ink)' : 'transparent',
-            color: on ? 'var(--paper)' : 'var(--ink-2)', fontWeight: on ? 500 : 400,
+            color: on ? 'var(--paper)' : 'var(--ink-2)',
           }}>{o}</button>
         );
       })}
@@ -1857,32 +1911,128 @@ function AFChips({ options, value, onChange }) {
   );
 }
 
+// text tabs with an underline — same control as the Collection lanes
+function AFSegment({ options, value, onChange }) {
+  return (
+    <div style={{ display: 'flex', gap: 22, marginTop: 6, borderBottom: '1px solid var(--line)' }}>
+      {options.map(([k, l]) => {
+        const on = value === k;
+        return (
+          <button key={k} type="button" onClick={() => onChange(k)} aria-pressed={on} style={{
+            background: 'none', border: 'none', cursor: 'pointer', padding: '6px 0 9px', marginBottom: -1,
+            borderBottom: '1.5px solid ' + (on ? 'var(--ink)' : 'transparent'),
+          }}>
+            <span className="serif" style={{ fontSize: 18, fontWeight: on ? 600 : 500, color: on ? 'var(--ink)' : 'var(--ink-3)' }}>{l}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// $ $ $ $ — tap to set the price level
+function AFPrice({ value, onChange }) {
+  const words = ['', 'Inexpensive', 'Moderate', 'Pricey', 'Splurge'];
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4 }}>
+      {[1, 2, 3, 4].map(i => (
+        <button key={i} type="button" onClick={() => onChange(i)} aria-label={'Price level ' + i + ' of 4'} aria-pressed={i <= value} className="sans" style={{
+          width: 36, height: 38, padding: 0, background: 'none', border: 'none', cursor: 'pointer',
+          fontSize: 20, color: i <= value ? 'var(--ink)' : 'var(--line)',
+        }}>$</button>
+      ))}
+      <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', marginLeft: 8 }}>{words[value] || ''}</span>
+    </div>
+  );
+}
+
+// would you go again?
+function AFAgain({ value, onChange }) {
+  const opt = (v, label, icon) => {
+    const on = value === v;
+    const col = v ? 'var(--green)' : 'var(--ink-2)';
+    return (
+      <button type="button" onClick={() => onChange(v)} aria-pressed={on} className="sans" style={{
+        flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+        padding: '11px 0', borderRadius: 999, cursor: 'pointer', fontSize: 14,
+        border: '1px solid ' + (on ? col : 'var(--line)'),
+        background: on ? (v ? 'rgba(62,107,79,0.08)' : 'var(--paper-2)') : 'transparent',
+        color: on ? col : 'var(--ink-3)',
+      }}>{icon}{label}</button>
+    );
+  };
+  return (
+    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+      {opt(true, 'Go again', <window.IconAgain size={15} />)}
+      {opt(false, 'Once was enough', <window.IconPass size={15} />)}
+    </div>
+  );
+}
+
+// big live overall score, as on the place page
+function AFOverall({ value, label = 'Overall', pending }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '20px 0 6px' }}>
+      <span className="score" style={{ fontSize: 68, lineHeight: 0.8, color: value == null ? 'var(--line)' : 'var(--ink)' }}>{value == null ? '—' : value.toFixed(1)}</span>
+      <div>
+        <div className="serif it" style={{ fontSize: 22, color: value == null ? 'var(--ink-3)' : 'var(--spot)', lineHeight: 1 }}>{value == null ? (pending || 'Rate all four') : window.scoreTier(value)}</div>
+        <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 6 }}>{label}, weighted</div>
+      </div>
+    </div>
+  );
+}
+
+// spend + party size, with the per-head figure as a quiet line
+function AFSpend({ spent, people, onSpent, onPeople, spentLabel = 'Total spent', peopleLabel = 'Party size' }) {
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 18 }}>
+        <AFField label={spentLabel} style={{ flex: 1 }}>
+          <AFInput type="number" inputMode="decimal" min="0" value={spent == null ? '' : spent}
+            onChange={e => onSpent(e.target.value === '' ? null : Number(e.target.value))} placeholder="120" className="num" />
+        </AFField>
+        <AFField label={peopleLabel} style={{ flex: 1 }}>
+          <AFInput type="number" inputMode="numeric" min="1" value={people == null ? '' : people}
+            onChange={e => onPeople(e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))))} placeholder="2" className="num" />
+        </AFField>
+      </div>
+      {spent != null && people ? (
+        <div className="serif it" style={{ fontSize: 16, color: 'var(--ink-2)', marginTop: 10 }}>
+          That's <span className="score" style={{ fontStyle: 'normal', fontSize: 19, color: 'var(--spot)' }}>{(spent / people).toFixed(2)}</span> a head.
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+// one axis: serif label, tier word + score, then ten tappable steps
 function AFAxisSlider({ label, value, onChange, weight }) {
   const unset = value == null;
   const tier = unset ? 'tap to rate' : window.scoreTier(value);
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 7 }}>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-          <span className="sans" style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)' }}>{label}</span>
-          <span className="num" style={{ fontSize: 9.5, color: 'var(--ink-3)' }}>{weight}% wt</span>
+    <div style={{ padding: '14px 0 12px', borderBottom: '1px solid var(--line-2)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span className="serif" style={{ fontSize: 20, fontWeight: 500, color: 'var(--ink)' }}>{label}</span>
+          {weight != null && <span className="sans" style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{weight}%</span>}
         </span>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-          <span className="serif" style={{ fontSize: 11, color: 'var(--ink-3)', fontStyle: 'italic' }}>{tier}</span>
-          <span className="num" style={{ fontSize: 17, fontWeight: 600, color: unset ? 'var(--ink-3)' : 'var(--spot)', letterSpacing: '-0.02em' }}>{unset ? '—' : value.toFixed(1)}</span>
+        <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)' }}>{tier}</span>
+          <span className="score" style={{ fontSize: 24, color: unset ? 'var(--ink-3)' : 'var(--spot)', minWidth: 30, textAlign: 'right' }}>{unset ? '—' : value.toFixed(1)}</span>
         </span>
       </div>
-      <div style={{ display: 'flex', gap: 3 }}>
+      <div style={{ position: 'relative', display: 'flex', marginTop: 4 }}>
+        <div style={{ position: 'absolute', left: 0, right: 0, top: '50%', height: 2, marginTop: -1, borderRadius: 2, background: 'var(--line)', pointerEvents: 'none' }} />
+        {!unset && <div style={{ position: 'absolute', left: 0, width: (Math.round(value) * 10) + '%', top: '50%', height: 2, marginTop: -1, borderRadius: 2, background: 'var(--ink)', pointerEvents: 'none', transition: 'width .2s ease' }} />}
+        {!unset && <div style={{ position: 'absolute', left: 'calc(' + (Math.round(value) * 10) + '% - 7px)', top: '50%', width: 14, height: 14, marginTop: -7, borderRadius: '50%', background: 'var(--paper)', border: '2px solid var(--ink)', boxSizing: 'border-box', pointerEvents: 'none', transition: 'left .2s ease' }} />}
         {Array.from({ length: 10 }).map((_, i) => {
-          const v = i + 1; const on = !unset && v <= Math.round(value);
+          const v = i + 1;
           return (
-            <button key={i} type="button" onClick={() => onChange(v)} aria-label={label + ': ' + v + ' out of 10'} style={{
-              flex: 1, height: on ? 30 : 24, borderRadius: 6, cursor: 'pointer', border: 'none',
-              background: on ? 'var(--spot)' : 'var(--line-2)',
-              opacity: on ? (0.5 + (v / 10) * 0.5) : 1,
-              transition: 'height 0.15s ease, opacity 0.15s ease', alignSelf: 'flex-end',
-              minWidth: 0, padding: 0,
-            }} />
+            <button key={i} type="button" onClick={() => onChange(v)} aria-label={label + ': ' + v + ' out of 10'} aria-pressed={!unset && Math.round(value) === v} style={{
+              flex: 1, height: 30, padding: 0, minWidth: 0, cursor: 'pointer', border: 'none', background: 'none', position: 'relative',
+            }}>
+              <span style={{ position: 'absolute', right: 0, top: '50%', width: 1, height: 6, marginTop: -3, background: 'var(--line)', opacity: v === 10 ? 0 : 1 }} />
+            </button>
           );
         })}
       </div>
@@ -1909,39 +2059,39 @@ function AFPhotos({ photos, onChange }) {
   };
 
   return (
-    <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
       {photos.map((src, i) => (
-        <div key={i} style={{ position: 'relative', width: 72, height: 72 }}>
+        <div key={i} style={{ position: 'relative', width: 92, height: 92 }}>
           <div onClick={() => window.openPhoto(src)} style={{
-            cursor: 'zoom-in', width: 72, height: 72, borderRadius: 12, overflow: 'hidden',
-            backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center',
-            border: '1px solid var(--line)',
+            cursor: 'zoom-in', width: 92, height: 92, borderRadius: 14, overflow: 'hidden',
+            backgroundImage: `url(${src})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundColor: 'var(--paper-2)',
           }}></div>
           <button type="button" onClick={() => onChange(photos.filter((_, j) => j !== i))} aria-label="Remove photo" style={{
-            position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: '50%',
-            background: 'var(--ink)', color: 'var(--paper)', border: 'none', cursor: 'pointer',
-            fontSize: 11, lineHeight: '20px', padding: 0,
+            position: 'absolute', top: 6, right: 6, width: 24, height: 24, borderRadius: '50%',
+            background: 'rgba(250,247,240,0.9)', color: 'var(--ink)', border: 'none', cursor: 'pointer',
+            fontSize: 14, lineHeight: '24px', padding: 0, boxShadow: '0 1px 4px rgba(0,0,0,0.15)',
           }}>×</button>
         </div>
       ))}
       {photos.length < 3 && (
         <button type="button" onClick={() => fileRef.current && fileRef.current.click()} disabled={busy} aria-label="Add photo" style={{
-          width: 72, height: 72, borderRadius: 12, flexShrink: 0,
-          border: '1.5px dashed var(--line)', background: 'transparent',
+          width: 92, height: 92, borderRadius: 14, flexShrink: 0,
+          border: '1px solid var(--line)', background: 'var(--card)',
           display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-          gap: 3, cursor: 'pointer',
+          gap: 6, cursor: 'pointer',
         }}>
-          <svg width="18" height="18" viewBox="0 0 18 18">
-            <rect x="2" y="4" width="14" height="10" rx="2" stroke="var(--ink-3)" strokeWidth="1.2" fill="none"></rect>
-            <circle cx="7" cy="8.5" r="1.5" stroke="var(--ink-3)" strokeWidth="1" fill="none"></circle>
-            <path d="M3 13l4-3.5 3 2 3-3 3 3" stroke="var(--ink-3)" strokeWidth="1" fill="none" strokeLinejoin="round"></path>
-          </svg>
-          <span className="kl" style={{ fontSize: 8 }}>{busy ? '…' : 'Add'}</span>
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" stroke="var(--ink-2)" strokeWidth="1.3" strokeLinecap="round" /></svg>
+          <span className="sans" style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>{busy ? 'Adding…' : 'Add photo'}</span>
         </button>
       )}
       <input ref={fileRef} type="file" accept="image/*" multiple onChange={pick} style={{ display: 'none' }} />
     </div>
   );
+}
+
+function AFError({ text }) {
+  if (!text) return null;
+  return <div className="serif it fade-up" style={{ marginTop: 18, fontSize: 16, color: 'var(--spot-2)' }}>{text}</div>;
 }
 
 // ── the form ──────────────────────────────────────────────────────────────
@@ -1975,7 +2125,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
   }, [d.status]);
 
   const save = () => {
-    if (!d.name.trim()) { setErr('Give the place a name.'); return; }
+    if (!d.name.trim()) { setErr('Give the place a name first.'); return; }
     const tags = tagText.split(',').map(t => t.trim()).filter(Boolean);
     onSave({
       ...d,
@@ -1988,201 +2138,128 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
       date: dated ? d.date : null,
     });
   };
-
-  return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      {/* top bar */}
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onCancel} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '6px 0' }}>Cancel</button>
-        <window.KLabel>{place ? (forceStatus === 'reviewed' && place.status !== 'reviewed' ? 'Review Visit' : 'Edit Entry') : 'New Entry'}</window.KLabel>
-        <button onClick={save} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Save</button>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 40px' }}>
-        {err && (
-          <div className="sans" style={{ marginTop: 14, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{err}</div>
-        )}
-
-        <AFField label="Place name">
-          <AFInput value={d.name} onChange={e => set({ name: e.target.value })} placeholder="e.g. Maya Oaxaca"
-            className="serif" style={{ fontSize: 19, fontFamily: '"Cormorant Garamond",Georgia,serif', fontWeight: 500 }} />
-        </AFField>
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <AFField label="Cuisine" style={{ flex: 1 }}>
-            <select value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} style={{ ...afInputStyle, appearance: 'none', cursor: 'pointer' }}>
-              {cuisines.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </AFField>
-          <AFField label="Neighborhood" style={{ flex: 1 }}>
-            <AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Mission" />
-          </AFField>
-        </div>
-
-        <AFField label="Address (optional) · input to use Map view">
-          <AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
-        </AFField>
-
-        <AFField label="Website (optional)">
-          <AFInput type="url" inputMode="url" value={d.website || ''} onChange={e => set({ website: e.target.value })} placeholder="https://…" />
-        </AFField>
-
-        <AFField label="Status">
-          <div style={{ display: 'flex', gap: 6 }}>
-            {[['want', 'Want to try'], ['visited', 'Visited'], ['reviewed', 'Reviewed']].map(([k, l]) => {
-              const on = d.status === k;
-              return (
-                <button key={k} type="button" onClick={() => set({ status: k })} style={{
-                  flex: 1, padding: '9px 4px', borderRadius: 10, cursor: 'pointer',
-                  border: `1px solid ${on ? 'var(--ink)' : 'var(--line)'}`,
-                  background: on ? 'var(--ink)' : 'transparent',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-                }}>
-                  <window.StatusDot status={k} size={9} />
-                  <span className="kl" style={{ color: on ? 'var(--paper)' : 'var(--ink-2)', fontSize: 9 }}>{l}</span>
-                </button>
-              );
-            })}
-          </div>
-        </AFField>
-
-        {dated && (
-          <AFField label={d.status === 'want' ? 'Added' : 'Visited on'}>
-            <AFInput type="date" value={d.date || ''} onChange={e => set({ date: e.target.value })} className="num" />
-          </AFField>
-        )}
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <AFField label="Price level" style={{ flex: 1 }}>
-            <div style={{ display: 'flex', gap: 4 }}>
-              {[1, 2, 3, 4].map(i => (
-                <button key={i} type="button" onClick={() => set({ price: i })} aria-label={'Price level ' + i + ' of 4'} aria-pressed={i <= d.price} className="mono" style={{
-                  flex: 1, padding: '8px 0', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 500,
-                  border: `1px solid ${i <= d.price ? 'var(--ink)' : 'var(--line)'}`,
-                  background: i <= d.price ? 'var(--ink)' : 'transparent', color: i <= d.price ? 'var(--paper)' : 'var(--ink-3)',
-                }}>$</button>
-              ))}
-            </div>
-          </AFField>
-        </div>
-
-        {dated && (
-          <div style={{ display: 'flex', gap: 10 }}>
-            <AFField label="How much I spent here" style={{ flex: 1 }}>
-              <AFInput type="number" inputMode="decimal" min="0" value={d.spent == null ? '' : d.spent}
-                onChange={e => set({ spent: e.target.value === '' ? null : Number(e.target.value) })} placeholder="e.g. 120" className="num" />
-            </AFField>
-            <AFField label="How many people dined here" style={{ flex: 1 }}>
-              <AFInput type="number" inputMode="numeric" min="1" value={d.people == null ? '' : d.people}
-                onChange={e => set({ people: e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))) })} placeholder="e.g. 2" className="num" />
-            </AFField>
-          </div>
-        )}
-        {dated && d.spent != null && d.people ? (
-          <div style={{ marginTop: 12, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', background: 'var(--spot-soft)', borderRadius: 12, padding: '11px 14px' }}>
-            <span className="kl" style={{ color: 'var(--spot-2)' }}>Price per person</span>
-            <span className="num" style={{ fontSize: 18, fontWeight: 600, color: 'var(--spot-2)' }}>{(d.spent / d.people).toFixed(2)}</span>
-          </div>
-        ) : null}
-
-        <AFField label="Meal">
-          <AFChips options={AF_MEALS} value={(d.meal || [])[0] || null} onChange={v => set({ meal: v ? [v] : [] })} />
-        </AFField>
-        <AFField label="Occasion">
-          <AFChips options={AF_OCCASIONS} value={(d.occasion || [])[0] || null} onChange={v => set({ occasion: v ? [v] : [] })} />
-        </AFField>
-
-        {/* ── review section ── */}
-        {reviewed && (
-          <div style={{ marginTop: 24 }}>
-            <window.Rule />
-            <div style={{ margin: '18px 0', padding: '14px 16px', background: 'var(--ink)', borderRadius: 14 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <window.KLabel style={{ color: 'rgba(250,247,240,0.6)' }}>Weighted overall</window.KLabel>
-                  <div className="serif" style={{ fontSize: 12, color: 'rgba(250,247,240,0.5)', fontStyle: 'italic', marginTop: 3 }}>{window.scoreTier(overall)}</div>
-                </div>
-                <div className="score" style={{ fontSize: 46, color: 'var(--paper)', lineHeight: 1 }}>{overall.toFixed(1)}</div>
-              </div>
-            </div>
-
-            <window.KLabel style={{ color: 'var(--spot)' }}>Rate each axis</window.KLabel>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 13 }}>
+  const reviewFlow = !!(place && forceStatus === 'reviewed');
+  const title = place ? (reviewFlow && place.status !== 'reviewed' ? 'Your review' : 'Edit place') : 'New place';
+  const verdictSection = reviewed ? (
+          <AFSection title="The verdict" first={reviewFlow}>
+            <AFOverall value={overall} />
+            <div style={{ marginTop: 6 }}>
               {window.AXIS_ORDER.map(k => (
                 <AFAxisSlider key={k} label={window.fmt.axis(k)} value={scores[k]}
                   onChange={v => set({ s: { ...scores, [k]: v } })} weight={Math.round((effWeights[k]/effTot)*100)} />
               ))}
             </div>
 
-            <div style={{ marginTop: 16 }}>
+            <div style={{ marginTop: 14 }}>
               {!d.weights ? (
-                <button type="button" onClick={() => set({ weights: { ...effWeights } })} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '4px 0', textDecoration: 'underline' }}>Customize weighting for this place</button>
+                <button type="button" onClick={() => set({ weights: { ...effWeights } })} className="serif it" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', padding: '4px 0', fontSize: 15, borderBottom: '1px solid var(--line)' }}>Weigh this place differently</button>
               ) : (
-                <div style={{ background: 'var(--paper-2)', borderRadius: 12, padding: '12px 14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                    <window.KLabel>Weighting · this place</window.KLabel>
-                    <button type="button" onClick={() => set({ weights: null })} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: 0 }}>Reset to default</button>
+                <div className="fade-up" style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, padding: '14px 16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 6 }}>
+                    <span className="serif" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink)' }}>Weighting for this place</span>
+                    <button type="button" onClick={() => set({ weights: null })} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: 0, fontSize: 13 }}>Reset</button>
                   </div>
-                  <p className="sans" style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '0 0 9px' }}>Set each axis on its own — the others stay put. Aim for 100% total, or tap “Even out” and we'll balance them for you.</p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                  <p className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)', lineHeight: 1.45, margin: '0 0 10px' }}>Set each one on its own. Aim for 100%, or let us even them out.</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {window.AXIS_ORDER.map(k => (
                       <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span className="sans" style={{ fontSize: 13, color: 'var(--ink)', width: 64 }}>{window.fmt.axis(k)}</span>
+                        <span className="sans" style={{ fontSize: 14, color: 'var(--ink)', width: 64 }}>{window.fmt.axis(k)}</span>
                         <input type="range" min="0" max="100" step="5" value={d.weights[k]} onChange={e => set({ weights: { ...d.weights, [k]: Number(e.target.value) } })} style={{ flex: 1 }} />
-                        <span className="num" style={{ fontSize: 12, color: 'var(--ink-2)', width: 46, textAlign: 'right' }}>{d.weights[k]}%</span>
+                        <span className="num" style={{ fontSize: 13, color: 'var(--ink-2)', width: 44, textAlign: 'right' }}>{d.weights[k]}%</span>
                       </div>
                     ))}
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
-                    <span className="num" style={{ fontSize: 12, color: wTot === 100 ? 'var(--ink-3)' : 'var(--spot-2)' }}>Total {wTot}%{wTot === 100 ? ' ✓' : ''}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
+                    <span className="sans" style={{ fontSize: 13, color: wTot === 100 ? 'var(--ink-3)' : 'var(--spot-2)' }}>Total {wTot}%{wTot === 100 ? ' ✓' : ''}</span>
                     {wTot !== 100 && (
-                      <button type="button" onClick={() => set({ weights: window.evenWeights(d.weights) })} className="kl" style={{ background: 'var(--spot-soft)', color: 'var(--spot-2)', border: 'none', borderRadius: 999, padding: '6px 12px', cursor: 'pointer' }}>Even out to 100%</button>
+                      <button type="button" onClick={() => set({ weights: window.evenWeights(d.weights) })} className="sans" style={{ background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '7px 14px', cursor: 'pointer', fontSize: 13 }}>Even out to 100%</button>
                     )}
                   </div>
                 </div>
               )}
             </div>
 
-            <AFField label="Go again?">
-              <div style={{ display: 'flex', gap: 6 }}>
-                {[['Yes', true], ['No', false]].map(([l, v]) => (
-                  <button key={l} type="button" onClick={() => set({ again: v })} className="kl" style={{
-                    flex: 1, padding: '9px 0', borderRadius: 8, cursor: 'pointer',
-                    border: `1px solid ${d.again === v ? (v ? 'var(--green)' : 'var(--ink)') : 'var(--line)'}`,
-                    background: d.again === v ? (v ? 'var(--green)' : 'var(--ink)') : 'transparent',
-                    color: d.again === v ? 'var(--paper)' : 'var(--ink-2)',
-                  }}>{l}</button>
-                ))}
-              </div>
+            <AFField label="Would you go again?">
+              <AFAgain value={d.again} onChange={v => set({ again: v })} />
+            </AFField>
+          </AFSection>
+  ) : null;
+
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
+      <AFTopBar title={title} onCancel={onCancel} onSave={save} />
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
+        <AFError text={err} />
+        <input value={d.name} onChange={e => { set({ name: e.target.value }); if (err) setErr(null); }} placeholder="Name of the place"
+          aria-label="Place name" className="serif af-in" style={{ ...afInputStyle, marginTop: 18, fontSize: 32, fontWeight: 500, fontFamily: '"Cormorant Garamond",Georgia,serif', padding: '6px 0 8px', lineHeight: 1.15 }} />
+
+        {reviewFlow && verdictSection}
+        <AFSection title="The place" first={!reviewFlow}>
+          <div style={{ display: 'flex', gap: 18 }}>
+            <AFField label="Cuisine" style={{ flex: 1 }}>
+              <AFSelect value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} options={cuisines} />
+            </AFField>
+            <AFField label="Area" style={{ flex: 1 }}>
+              <AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
             </AFField>
           </div>
-        )}
+          <AFField label="Address" hint="Optional — it puts the place on your map.">
+            <AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
+          </AFField>
+          <AFField label="Website">
+            <AFInput type="url" inputMode="url" value={d.website || ''} onChange={e => set({ website: e.target.value })} placeholder="https://…" />
+          </AFField>
+          <AFField label="Price">
+            <AFPrice value={d.price} onChange={v => set({ price: v })} />
+          </AFField>
+        </AFSection>
 
-        <AFField label="Signature dish">
-          <AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The thing to order"
-            className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif' }} />
-        </AFField>
+        <AFSection title="Your visit">
+          <AFField label="Where it stands">
+            <AFSegment options={[['want', 'Wishlist'], ['visited', 'Visited'], ['reviewed', 'Reviewed']]} value={d.status} onChange={k => set({ status: k })} />
+          </AFField>
+          {dated && (
+            <AFField label="Visited on">
+              <AFInput type="date" value={d.date || ''} onChange={e => set({ date: e.target.value })} className="num" />
+            </AFField>
+          )}
+          <AFField label="Meal">
+            <AFChips options={AF_MEALS} value={(d.meal || [])[0] || null} onChange={v => set({ meal: v ? [v] : [] })} />
+          </AFField>
+          <AFField label="Occasion">
+            <AFChips options={AF_OCCASIONS} value={(d.occasion || [])[0] || null} onChange={v => set({ occasion: v ? [v] : [] })} />
+          </AFField>
+          {dated && (
+            <AFSpend spent={d.spent} people={d.people} onSpent={v => set({ spent: v })} onPeople={v => set({ people: v })} />
+          )}
+        </AFSection>
 
-        <AFField label="Field note">
-          <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={3}
-            placeholder="What you'd tell a friend…"
-            style={{ ...afInputStyle, fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 15, lineHeight: 1.5, resize: 'vertical' }}></textarea>
-        </AFField>
+        {!reviewFlow && verdictSection}
 
-        <AFField label="Tags (comma-separated)">
-          <AFInput value={tagText} onChange={e => setTagText(e.target.value)} placeholder="Natural wine, Walk-in" />
-        </AFField>
+        <AFSection title="Notes">
+          <AFField label="Order this">
+            <AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The dish to come back for"
+              className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19, fontStyle: d.dish ? 'italic' : 'normal' }} />
+          </AFField>
+          <AFField label="Field note">
+            <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={4}
+              placeholder="What you'd tell a friend…" style={afAreaStyle}></textarea>
+          </AFField>
+          <AFField label="Tags" hint="Separate with commas.">
+            <AFInput value={tagText} onChange={e => setTagText(e.target.value)} placeholder="Natural wine, Walk-in" />
+          </AFField>
+        </AFSection>
 
-        <AFField label="Photos · up to 3">
+        <AFSection title="Photos" note="up to three">
           <AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
-        </AFField>
+        </AFSection>
       </div>
     </div>
   );
 }
 
-Object.assign(window, { AppForm, AFField, AFInput, AFChips, AFPhotos, AFAxisSlider, afInputStyle });
+Object.assign(window, { AppForm, AFField, AFInput, AFChips, AFPhotos, AFAxisSlider, afInputStyle, afAreaStyle, AFSelect, AFTopBar, AFSection, AFSegment, AFPrice, AFAgain, AFOverall, AFSpend, AFError });
 
 </script>
 <script type="text/babel">
@@ -3110,26 +3187,20 @@ function LiveSearch({ onPick, onManual, onClose }) {
       width: '100%', height: '100%', background: 'var(--paper)',
       display: 'flex', flexDirection: 'column', overflow: 'hidden',
     }}>
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '6px 0' }}>Cancel</button>
-        <window.KLabel>Add a Place</window.KLabel>
-        <div style={{ width: 44 }}></div>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <window.AFTopBar title="Add a place" onCancel={onClose} />
 
-      <div style={{ padding: '14px 20px 0', flexShrink: 0 }}>
+      <div style={{ padding: '18px 20px 0', flexShrink: 0 }}>
         <div style={{
           display: 'flex', alignItems: 'center', gap: 10,
-          background: 'var(--card)', border: '1.5px solid var(--line)',
-          borderRadius: 14, padding: '11px 13px',
-          boxShadow: '0 2px 8px rgba(28,24,21,0.05)',
+          background: 'var(--card)', border: '1px solid var(--line)',
+          borderRadius: 999, padding: '11px 16px',
         }}>
           <GLivePin size={17} />
           <input value={query} onChange={e => search(e.target.value)} autoFocus
             placeholder="Search Google Maps…"
             style={{
               flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0,
-              fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)',
+              fontFamily: '"Jost",sans-serif', fontSize: 16, color: 'var(--ink)',
             }} />
           {query ? (
             <button onClick={() => search('')} aria-label="Clear" style={{
@@ -3150,41 +3221,30 @@ function LiveSearch({ onPick, onManual, onClose }) {
       )}
 
       {state === 'error' && (
-        <div className="sans" style={{ margin: '12px 20px 0', padding: '11px 14px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13, lineHeight: 1.5 }}>
+        <div className="serif it" style={{ margin: '16px 22px 0', color: 'var(--spot-2)', fontSize: 16, lineHeight: 1.45 }}>
           {error}
         </div>
       )}
 
       {state !== 'picking' && results.length > 0 && (
-        <div style={{
-          margin: '10px 20px 0', background: 'var(--card)',
-          border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden',
-          boxShadow: '0 6px 24px rgba(28,24,21,0.09)',
-        }}>
+        <div style={{ margin: '8px 22px 0', overflowY: 'auto' }}>
           {results.map((r, i) => (
             <button key={r.placeId} onClick={() => pick(r)} style={{
               width: '100%', display: 'flex', alignItems: 'center', gap: 11,
-              padding: '12px 14px', background: 'none', border: 'none',
+              padding: '14px 0', background: 'none', border: 'none',
               cursor: 'pointer', textAlign: 'left',
-              borderBottom: i === results.length - 1 ? 'none' : '1px solid var(--line-2)',
+              borderBottom: '1px solid var(--line-2)',
             }}>
-              <div style={{
-                width: 34, height: 34, borderRadius: 9, background: '#F1F3F4',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-              }}>
-                <GLivePin size={15} />
-              </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="sans" style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</div>
-                <div className="sans" style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.address}</div>
+                <div className="serif" style={{ fontSize: 19, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</div>
+                <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.address}</div>
               </div>
             </button>
           ))}
           <div style={{
-            padding: '9px 14px', borderTop: '1px solid var(--line-2)',
-            display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5,
+            padding: '10px 0', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5,
           }}>
-            <span className="kl" style={{ fontSize: 8, color: 'var(--ink-3)', letterSpacing: '0.1em' }}>Powered by</span>
+            <span className="sans" style={{ fontSize: 10.5, color: 'var(--ink-3)' }}>Powered by</span>
             <span className="sans" style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--ink-2)' }}>Google</span>
           </div>
         </div>
@@ -3192,25 +3252,20 @@ function LiveSearch({ onPick, onManual, onClose }) {
 
       {state === 'idle' && results.length === 0 && query.trim().length < 3 && (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}>
-          <div style={{ textAlign: 'center', maxWidth: 220 }}>
-            <div style={{
-              margin: '0 auto 14px', width: 48, height: 48, borderRadius: 14, background: '#F1F3F4',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <GLivePin size={22} />
-            </div>
-            <p className="sans" style={{ fontSize: 13.5, color: 'var(--ink-3)', lineHeight: 1.55, textWrap: 'pretty' }}>
-              Search for a restaurant, bar, or café. The details fill themselves in from Google Maps.
+          <div style={{ textAlign: 'center', maxWidth: 260 }}>
+            <div className="serif" style={{ fontSize: 26, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>Find the place</div>
+            <p className="serif it" style={{ fontSize: 16.5, color: 'var(--ink-3)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>
+              Search for a restaurant, bar or café — its details, hours and map pin fill in from Google.
             </p>
           </div>
         </div>
       )}
 
       <div style={{ padding: '0 20px 22px', marginTop: 'auto', flexShrink: 0 }}>
-        <button onClick={onManual} className="kl" style={{
-          width: '100%', background: 'none', border: '1px solid var(--line)', borderRadius: 12,
-          padding: '12px 0', cursor: 'pointer', color: 'var(--ink-2)',
-        }}>Skip — enter it manually</button>
+        <button onClick={onManual} className="sans" style={{
+          width: '100%', background: 'none', border: '1px solid var(--line)', borderRadius: 999,
+          padding: '13px 0', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 14.5,
+        }}>Enter it by hand instead</button>
       </div>
     </div>
   );
@@ -4185,72 +4240,54 @@ function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
   const [err, setErr] = React.useState(null);
   const set = (patch) => setD(prev => ({ ...prev, ...patch }));
   const save = () => {
-    if (!d.name.trim()) { setErr('Give the place a name.'); return; }
+    if (!d.name.trim()) { setErr('Give the place a name first.'); return; }
     onSave({ ...d, name: d.name.trim(), status: d.baseStatus || d.status });
   };
+  const F = window;
 
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onCancel} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '6px 0' }}>Cancel</button>
-        <window.KLabel>{place ? 'Edit Place' : 'Add to the List'}</window.KLabel>
-        <button onClick={save} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Save</button>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <F.AFTopBar title={place ? 'Edit place' : 'Add to the list'} onCancel={onCancel} onSave={save} />
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 40px' }}>
-        {err && <div className="sans" style={{ marginTop: 14, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{err}</div>}
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
+        <F.AFError text={err} />
+        <input value={d.name} onChange={e => { set({ name: e.target.value }); if (err) setErr(null); }} placeholder="Name of the place"
+          aria-label="Place name" className="serif af-in" style={{ ...F.afInputStyle, marginTop: 18, fontSize: 32, fontWeight: 500, fontFamily: '"Cormorant Garamond",Georgia,serif', padding: '6px 0 8px', lineHeight: 1.15 }} />
 
-        <window.AFField label="Place name">
-          <window.AFInput value={d.name} onChange={e => set({ name: e.target.value })} placeholder="e.g. Maya Oaxaca"
-            className="serif" style={{ fontSize: 19, fontFamily: '"Cormorant Garamond",Georgia,serif', fontWeight: 500 }} />
-        </window.AFField>
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <window.AFField label="Cuisine" style={{ flex: 1 }}>
-            <select value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} style={{ ...window.afInputStyle, appearance: 'none', cursor: 'pointer' }}>
-              {cuisines.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </window.AFField>
-          <window.AFField label="Neighborhood" style={{ flex: 1 }}>
-            <window.AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Mission" />
-          </window.AFField>
-        </div>
-
-        <window.AFField label="Address (optional)">
-          <window.AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
-        </window.AFField>
-
-        <window.AFField label="Website (optional)">
-          <window.AFInput type="url" inputMode="url" value={d.website || ''} onChange={e => set({ website: e.target.value })} placeholder="https://…" />
-        </window.AFField>
-
-        <window.AFField label="Price level">
-          <div style={{ display: 'flex', gap: 4 }}>
-            {[1, 2, 3, 4].map(i => (
-              <button key={i} type="button" onClick={() => set({ price: i })} aria-label={'Price level ' + i + ' of 4'} aria-pressed={i <= d.price} className="mono" style={{
-                flex: 1, padding: '8px 0', borderRadius: 8, cursor: 'pointer', fontSize: 14, fontWeight: 500,
-                border: `1px solid ${i <= d.price ? 'var(--ink)' : 'var(--line)'}`,
-                background: i <= d.price ? 'var(--ink)' : 'transparent', color: i <= d.price ? 'var(--paper)' : 'var(--ink-3)',
-              }}>$</button>
-            ))}
+        <F.AFSection title="The place" first>
+          <div style={{ display: 'flex', gap: 18 }}>
+            <F.AFField label="Cuisine" style={{ flex: 1 }}>
+              <F.AFSelect value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} options={cuisines} />
+            </F.AFField>
+            <F.AFField label="Area" style={{ flex: 1 }}>
+              <F.AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
+            </F.AFField>
           </div>
-        </window.AFField>
+          <F.AFField label="Address" hint="Optional — it puts the place on the map.">
+            <F.AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
+          </F.AFField>
+          <F.AFField label="Website">
+            <F.AFInput type="url" inputMode="url" value={d.website || ''} onChange={e => set({ website: e.target.value })} placeholder="https://…" />
+          </F.AFField>
+          <F.AFField label="Price">
+            <F.AFPrice value={d.price} onChange={v => set({ price: v })} />
+          </F.AFField>
+        </F.AFSection>
 
-        <window.AFField label="Signature dish (optional)">
-          <window.AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The thing to order"
-            className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif' }} />
-        </window.AFField>
+        <F.AFSection title="For the group">
+          <F.AFField label="Order this">
+            <F.AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The dish everyone should try"
+              className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19, fontStyle: d.dish ? 'italic' : 'normal' }} />
+          </F.AFField>
+          <F.AFField label="Note">
+            <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={3}
+              placeholder="Why it's on the list…" style={F.afAreaStyle}></textarea>
+          </F.AFField>
+        </F.AFSection>
 
-        <window.AFField label="Note to the group (optional)">
-          <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={2}
-            placeholder="Why it's on the list…"
-            style={{ ...window.afInputStyle, fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 15, lineHeight: 1.5, resize: 'vertical' }}></textarea>
-        </window.AFField>
-
-        <window.AFField label="Photos · up to 3">
-          <window.AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
-        </window.AFField>
+        <F.AFSection title="Photos" note="up to three">
+          <F.AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
+        </F.AFSection>
       </div>
     </div>
   );
@@ -4267,68 +4304,43 @@ function VerdictForm({ place, onSave, onCancel }) {
   const [people, setPeople] = React.useState(existing && existing.people != null ? existing.people : null);
   const done = window.AXIS_ORDER.every(k => s[k] != null);
   const overall = done ? window.calcWeighted(s) : null;
+  const left = window.AXIS_ORDER.filter(k => s[k] == null).length;
+  const F = window;
 
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onCancel} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '6px 0' }}>Cancel</button>
-        <window.KLabel>My Verdict · {place.name}</window.KLabel>
-        <button disabled={!done} onClick={() => done && onSave({ s, again, note, overall: Math.round(overall * 10) / 10, spent, people })} className="kl"
-          style={{ background: 'none', border: 'none', cursor: done ? 'pointer' : 'default', color: done ? 'var(--spot)' : 'var(--ink-3)', fontWeight: 600, padding: '6px 0' }}>Save</button>
-      </div>
-      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <F.AFTopBar title="My verdict" onCancel={onCancel} canSave={done}
+        onSave={() => done && onSave({ s, again, note, overall: Math.round(overall * 10) / 10, spent, people })} />
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 40px' }}>
-        <div style={{ margin: '18px 0', padding: '14px 16px', background: 'var(--ink)', borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <window.KLabel style={{ color: 'rgba(250,247,240,0.6)' }}>My weighted overall</window.KLabel>
-            <div className="serif" style={{ fontSize: 12, color: 'rgba(250,247,240,0.5)', fontStyle: 'italic', marginTop: 3 }}>{done ? window.scoreTier(overall) : 'rate all four axes below'}</div>
-          </div>
-          <div className="score" style={{ fontSize: 46, lineHeight: 1, color: done ? 'var(--paper)' : 'rgba(250,247,240,0.35)' }}>{done ? overall.toFixed(1) : '—'}</div>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
+        <div style={{ marginTop: 20 }}>
+          <div className="kl" style={{ color: 'var(--spot)' }}>{[place.cuisine, place.hood].filter(Boolean).join(' · ')}</div>
+          <div className="serif" style={{ fontSize: 32, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.05, marginTop: 6 }}>{place.name}</div>
         </div>
 
-        <window.KLabel style={{ color: 'var(--spot)' }}>Rate each axis</window.KLabel>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 13 }}>
-          {window.AXIS_ORDER.map(k => (
-            <window.AFAxisSlider key={k} label={window.fmt.axis(k)} value={s[k]}
-              onChange={v => setS(prev => ({ ...prev, [k]: v }))} weight={window.AXIS_WEIGHTS[k]} />
-          ))}
-        </div>
-
-        <window.AFField label="Go again?">
-          <div style={{ display: 'flex', gap: 6 }}>
-            {[['Yes', true], ['No', false]].map(([l, v]) => (
-              <button key={l} type="button" onClick={() => setAgain(v)} className="kl" style={{
-                flex: 1, padding: '9px 0', borderRadius: 8, cursor: 'pointer',
-                border: `1px solid ${again === v ? (v ? 'var(--green)' : 'var(--ink)') : 'var(--line)'}`,
-                background: again === v ? (v ? 'var(--green)' : 'var(--ink)') : 'transparent',
-                color: again === v ? 'var(--paper)' : 'var(--ink-2)',
-              }}>{l}</button>
+        <F.AFSection title="Your scores" first note={done ? null : left + ' to go'}>
+          <F.AFOverall value={overall} label="Your overall" pending="Rate all four" />
+          <div style={{ marginTop: 6 }}>
+            {window.AXIS_ORDER.map(k => (
+              <F.AFAxisSlider key={k} label={window.fmt.axis(k)} value={s[k]}
+                onChange={v => setS(prev => ({ ...prev, [k]: v }))} weight={window.AXIS_WEIGHTS[k]} />
             ))}
           </div>
-        </window.AFField>
+          <F.AFField label="Would you go again?">
+            <F.AFAgain value={again} onChange={setAgain} />
+          </F.AFField>
+        </F.AFSection>
 
-        <div style={{ display: 'flex', gap: 10 }}>
-          <window.AFField label="What I spent here" style={{ flex: 1 }}>
-            <window.AFInput type="number" inputMode="decimal" min="0" value={spent == null ? '' : spent}
-              onChange={e => setSpent(e.target.value === '' ? null : Number(e.target.value))} placeholder="e.g. 120" className="num" />
-          </window.AFField>
-          <window.AFField label="People in my party" style={{ flex: 1 }}>
-            <window.AFInput type="number" inputMode="numeric" min="1" value={people == null ? '' : people}
-              onChange={e => setPeople(e.target.value === '' ? null : Math.max(1, Math.round(Number(e.target.value))))} placeholder="e.g. 2" className="num" />
-          </window.AFField>
-        </div>
-        {spent != null && people ? (
-          <div style={{ marginTop: 12, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', background: 'var(--spot-soft)', borderRadius: 12, padding: '11px 14px' }}>
-            <span className="kl" style={{ color: 'var(--spot-2)' }}>Price per person</span>
-            <span className="num" style={{ fontSize: 18, fontWeight: 600, color: 'var(--spot-2)' }}>{(spent / people).toFixed(2)}</span>
-          </div>
-        ) : null}
+        <F.AFSection title="The bill" note="optional">
+          <F.AFSpend spent={spent} people={people} onSpent={setSpent} onPeople={setPeople} spentLabel="What I spent" peopleLabel="People in my party" />
+        </F.AFSection>
 
-        <window.AFField label="One-line note (optional)">
-          <window.AFInput value={note} onChange={e => setNote(e.target.value)} placeholder="What you'd tell the group"
-            className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif' }} />
-        </window.AFField>
+        <F.AFSection title="A line for the group" note="optional">
+          <F.AFField>
+            <F.AFInput value={note} onChange={e => setNote(e.target.value)} placeholder="What you'd tell the group"
+              className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19 }} />
+          </F.AFField>
+        </F.AFSection>
       </div>
     </div>
   );
