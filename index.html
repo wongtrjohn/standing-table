@@ -5688,7 +5688,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
             </div>
             {window.openStatus && window.openStatus(c.hours) ? <div style={{ marginTop: 8 }}><window.OpenBadge hours={c.hours} /></div> : null}
             <div style={{ display: 'flex', gap: 7, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line-2)' }}>
-              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" role="button" className="sans" style={mapCardBtn('quiet')}>Directions</a>
+              <a href={flDirectionsUrl(c)} target="_blank" rel="noopener" role="button" className="sans" aria-label="Directions (opens Google Maps)" style={mapCardBtn('quiet')}>Directions <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }}><path d="M4 2.5h5.5V8M9.3 2.7L2.5 9.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg></a>
               <button onClick={() => zoomTo(Number(c.lat), Number(c.lng))} className="sans" style={mapCardBtn('quiet')}>Zoom in</button>
               {groups.length > 1 && <button onClick={nextNearby} aria-label="Next nearby place" className="sans" style={mapCardBtn('next')}>Next nearby <span aria-hidden="true">→</span></button>}
             </div>
