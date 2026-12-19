@@ -7224,23 +7224,53 @@ function HawkerList({ onAdd }) {
     </div>
   );
 }
-// Open Food Facts search limited to products sold in Singapore (free; ~10 searches a minute)
+// Open Food Facts search limited to products sold in Singapore (free).
+// search.openfoodfacts.org is OFF's search service: full text plus a country filter.
+// The old cgi/search.pl now answers "accounts only" (503) to any country-filtered
+// search, so it is only a fallback: searched unfiltered, Singapore products picked out here.
 const SG_SEARCH_CACHE = {};
-async function offSearchSG(q) {
-  const key = q.toLowerCase();
-  if (SG_SEARCH_CACHE[key]) return SG_SEARCH_CACHE[key];
-  const url = 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=' + encodeURIComponent(q) + '&tagtype_0=countries&tag_contains_0=contains&tag_0=singapore&json=1&page_size=12&fields=code,product_name,product_name_en,brands,serving_size,serving_quantity,nutriments';
+function offTagText(v) {
+  return (Array.isArray(v) ? v : String(v || '').split(',')).map(x => String(x).replace(/^[a-z]{2}:/, '').trim()).filter(Boolean)[0] || '';
+}
+function offSearchItem(p) {
+  const nm = p.nutriments || {};
+  const per100 = offNutrients(nm, '_100g');
+  let perServing = offNutrients(nm, '_serving');
+  // the search service keeps only per-100 g values: work the serving out when it is in g or ml
+  const sq = Number(p.serving_quantity), unit = String(p.serving_quantity_unit || '').toLowerCase();
+  if (perServing.kcal == null && per100.kcal != null && sq > 0 && sq <= 5000 && (!unit || unit === 'g' || unit === 'ml')) perServing = scaleN(per100, sq / 100);
+  const name = String(p.product_name_en || p.product_name || '').trim();
+  let brand = offTagText(p.brands);
+  if (brand && brand === brand.toLowerCase()) brand = brand.charAt(0).toUpperCase() + brand.slice(1); // tags come lowercase
+  return { id: 'off-' + p.code, name: name + (brand && !name.toLowerCase().includes(brand.toLowerCase()) ? ' · ' + brand : ''), serving: p.serving_size || '', per100, perServing };
+}
+const OFF_SEARCH_FIELDS = 'code,product_name,product_name_en,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
+async function offSearchSGNew(q) {
+  // drop characters the query language treats as syntax
+  const words = q.replace(/["():[\]{}^~*?\\/!+&|<>=]/g, ' ').replace(/\b(AND|OR|NOT)\b/g, w => w.toLowerCase()).trim();
+  if (!words) return [];
+  const url = 'https://search.openfoodfacts.org/search?q=' + encodeURIComponent(words + ' countries:"en:singapore"') + '&page_size=24&fields=' + OFF_SEARCH_FIELDS;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Singapore product search failed (' + r.status + ').');
+  const j = await r.json();
+  if (!j || !Array.isArray(j.hits)) throw new Error('Singapore product search gave an odd answer.');
+  return j.hits.map(offSearchItem);
+}
+async function offSearchSGOld(q) {
+  const url = 'https://world.openfoodfacts.org/cgi/search.pl?search_terms=' + encodeURIComponent(q) + '&json=1&page_size=100&fields=' + OFF_SEARCH_FIELDS + ',countries_tags';
   const r = await fetch(url);
   if (r.status === 429 || r.status === 503) throw new Error('The Singapore product search is busy — try again in a minute.');
   if (!r.ok) throw new Error('Singapore product search failed (' + r.status + ').');
   const j = await r.json();
-  const out = (j.products || []).map(p => {
-    const nm = p.nutriments || {};
-    const per100 = offNutrients(nm, '_100g'), perServing = offNutrients(nm, '_serving');
-    const name = String(p.product_name_en || p.product_name || '').trim();
-    const brand = String(p.brands || '').split(',')[0].trim();
-    return { id: 'off-' + p.code, name: name + (brand && !name.toLowerCase().includes(brand.toLowerCase()) ? ' · ' + brand : ''), serving: p.serving_size || '', per100, perServing };
-  }).filter(f => f.name && (f.perServing.kcal != null || f.per100.kcal != null));
+  return (j.products || []).filter(p => (p.countries_tags || []).includes('en:singapore')).map(offSearchItem);
+}
+async function offSearchSG(q) {
+  const key = q.toLowerCase();
+  if (SG_SEARCH_CACHE[key]) return SG_SEARCH_CACHE[key];
+  let list;
+  try { list = await offSearchSGNew(q); }
+  catch (e) { list = await offSearchSGOld(q); }
+  const out = list.filter(f => f.name && (f.perServing.kcal != null || f.per100.kcal != null)).slice(0, 12);
   SG_SEARCH_CACHE[key] = out;
   return out;
 }
