@@ -22,3 +22,7 @@ and serves `dist/`.
 ## Database
 
 The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
+
+`links.sql` (run after `intake.sql`) turns on linked places: a place in your journal and the same
+place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
+their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
