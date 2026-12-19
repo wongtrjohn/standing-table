@@ -5994,7 +5994,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           <div style={{ padding: '14px 16px 16px', background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 13, color: WM.ink2 }}>{'Every goal in “' + G.name + '”'}</span>
-              <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.dusk, fontWeight: 600, flexShrink: 0 }}>Edit set</button>
+              <button onClick={() => setScreen({ kind: 'trackers' })} aria-label={'Edit set “' + G.name + '”'} style={{ ...wBtn, minHeight: 44, padding: '0 16px 0 12px', borderRadius: 22, background: WM.dusk, color: WM.cream, display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, flexShrink: 0, boxShadow: '0 6px 16px -8px rgba(30,60,40,0.7)' }}>
+                <span style={{ width: 26, height: 26, borderRadius: 13, background: 'rgba(255,248,239,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={14} c={WM.cream} sw={2} /></span>Edit set
+              </button>
             </div>
             {setKeys.map(k => {
               const g = G.goal(k), v = t[k];
