@@ -20,7 +20,7 @@
 <meta name="twitter:card" content="summary" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   html, body { margin:0; padding:0; background:#ECE8DF; height:100%; }
   * { -webkit-font-smoothing:antialiased; }
@@ -112,6 +112,7 @@
   .fl-chev{display:inline-flex;transition:transform .3s cubic-bezier(.2,.8,.2,1);}
   .fl-chev[data-open="1"]{transform:rotate(180deg);}
   /* list rows arrive one after another */
+  .fl{font-variant-numeric:lining-nums tabular-nums;}
   .fl-stagger>*{animation:flFadeUp .34s cubic-bezier(.2,.8,.2,1) backwards;}
   .fl-stagger>*:nth-child(2){animation-delay:.04s;} .fl-stagger>*:nth-child(3){animation-delay:.08s;}
   .fl-stagger>*:nth-child(4){animation-delay:.12s;} .fl-stagger>*:nth-child(5){animation-delay:.16s;}
@@ -132,7 +133,7 @@
   @keyframes flGlow{0%{box-shadow:0 0 0 0 rgba(201,87,46,.38);}70%{box-shadow:0 0 0 10px rgba(201,87,46,0);}100%{box-shadow:0 0 0 0 rgba(201,87,46,0);}}
   @keyframes flLand{0%{scale:1;}35%{scale:1.018;}100%{scale:1;}}
   .fl-glow{animation:flGlow .9s ease-out 1,flLand .5s cubic-bezier(.3,.7,.4,1) 1;}
-  @keyframes flDusk{0%{box-shadow:0 0 0 0 rgba(92,90,130,.45);}70%{box-shadow:0 0 0 12px rgba(92,90,130,0);}100%{box-shadow:0 0 0 0 rgba(92,90,130,0);}}
+  @keyframes flDusk{0%{box-shadow:0 0 0 0 rgba(122,78,99,.45);}70%{box-shadow:0 0 0 12px rgba(122,78,99,0);}100%{box-shadow:0 0 0 0 rgba(122,78,99,0);}}
   .fl-dusk-glow{animation:flDusk 1.6s ease-out .6s 3;}
   @keyframes flPop{0%{transform:scale(.6);opacity:0;}60%{transform:scale(1.15);opacity:1;}100%{transform:scale(1);}}
   .fl-pop{animation:flPop .36s cubic-bezier(.3,.7,.4,1) backwards;display:inline-flex;}
@@ -4856,12 +4857,13 @@ const WM = {
   honey: '#B98023', honey2: '#8A5A12', honeyT: '#F8EBD3', honeyTrack: '#EBD6AE',
   rose: '#8C4A4A', roseT: '#F3E0E0',
   sky: '#DDEAF3', skyTrack: '#BCD3E4', sky2: '#2F5D7C', // fluid as the main goal
-  dusk: '#5C5A82', dusk2: '#80688C', duskT: '#ECE8F3', // goals: calm but easy to find
+  dusk: '#7A4E63', dusk2: '#9C5A63', duskT: '#F5E9EC', // goals: plum into rose, from the Finance palette; calm but easy to find
 };
 const WM_AV = ['#C9572E', '#6E8040', '#B98023', '#8C4A4A', '#A0663A', '#7A6A3A'];
 const WM_SANS = '"Hanken Grotesk","Jost",system-ui,sans-serif';
 const WM_SERIF = '"Cormorant Garamond",Georgia,serif';
-const WM_MONO = '"Spline Sans Mono",ui-monospace,monospace';
+// numbers: the same sans as the text with even-width figures (set on .fl), not a typewriter font
+const WM_MONO = '"Hanken Grotesk","Jost",system-ui,sans-serif';
 
 const IP = {
   sun: 'M10 6.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4',
@@ -5579,7 +5581,7 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
 function IntakeGoalsButton({ set, name, main, target, onClick, compact }) {
   const fresh = !set;
   return (
-    <button onClick={onClick} className={fresh ? 'fl-dusk-glow' : undefined} style={{ ...wBtn, width: '100%', minHeight: compact ? 56 : 64, padding: compact ? '9px 12px' : '11px 14px', borderRadius: 20, background: 'linear-gradient(115deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', boxShadow: '0 8px 20px -14px rgba(60,55,100,0.7)' }}>
+    <button onClick={onClick} className={fresh ? 'fl-dusk-glow' : undefined} style={{ ...wBtn, width: '100%', minHeight: compact ? 56 : 64, padding: compact ? '9px 12px' : '11px 14px', borderRadius: 20, background: 'linear-gradient(115deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', boxShadow: '0 8px 20px -14px rgba(80,40,55,0.6)' }}>
       <span style={{ width: 40, height: 40, borderRadius: 20, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={20} c={WM.cream} /></span>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         {fresh && <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#E9DDF0' }}>Start here</span>}
@@ -5806,7 +5808,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
   const [calOpen, setCalOpen] = React.useState(false);
   React.useEffect(() => { if (calOpen && intake.loadHistory) intake.loadHistory(); }, [calOpen]);
-  const [macros, setMacros] = React.useState(true); // the set's display metrics show under the ring
+  const [metric, setMetric] = React.useState(null); // the display metric opened under the ring
+  const [setOpen, setSetOpen] = React.useState(false);
+  const [metricAdding, setMetricAdding] = React.useState(null);
   const [pin, setPin] = React.useState(null);
   const [hideUsual, hiddenNote] = useHideUsual();
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
@@ -5886,7 +5890,6 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
 
   const pins = [
     { id: 'protein', name: 'Protein', icon: IP.egg, frac: (t.protein || 0) / prot.goal, sub: fmtInt(t.protein || 0) + '/' + fmtInt(prot.goal) + ' g', color: WM.clay, track: '#F3CDB8', tint: WM.peach3 },
-    { id: 'set', name: 'My Nutrition Goal', nameOn: G.name, dusk: true, icon: G.icon === 'bone' ? IP.bone : IP.target, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length + ' met', color: WM.cream, track: 'rgba(255,248,239,0.26)', tint: WM.dusk },
     { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + ' kg' : 'Log it', sub2: { m: 'Male', f: 'Female' }[profOf(intake.settings).sex] || 'Sex not set', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
   ];
   const SUB_COLORS = [WM.clay, '#D98A4E', WM.honey, WM.clay2];
@@ -5918,43 +5921,50 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
       </div>
-      <div style={{ padding: '12px 16px 0' }}>
+      {!G.set && <div style={{ padding: '12px 16px 0' }}>
         <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
-      </div>
+      </div>}
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + (macros ? '. Tap to hide ' : '. Tap to show ') + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
+        <div role="img" aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk)}>
           <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
-            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
+            <span style={{ fontFamily: WM_SERIF, fontSize: 54, fontWeight: 500, lineHeight: 0.95, color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
             <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
           </WRing>
-        </button>
+        </div>
         <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink2, textAlign: 'center' }}>{line}</span>
-        {macroRows.length > 0 && <FlCollapse open={macros} style={{ width: '100%' }}>
-          <div className="fl-stagger" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + Math.max(1, macroRows.length) + ', minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
+        {macroRows.length > 0 && (
+          <div role="group" aria-label="Your set’s key metrics" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + macroRows.length + ', minmax(0, 1fr))', gap: 8 }}>
             {macroRows.map(m => {
-              const gs = goalStatus(t[m.k], m.g);
+              const gs = goalStatus(t[m.k], m.g), on = metric === m.k;
+              const col = gs.state === 'met' ? WM.olive : gs.state === 'over' ? WM.rose : m.color;
               return (
-                <div key={m.k} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: WM.ink2, fontWeight: 600 }}><Ic d={gs.icon} size={12} c={gs.color} sw={2.4} />{NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].short}</span>
-                  <span style={{ fontFamily: WM_MONO, fontSize: 13, color: gs.state === 'over' ? WM.rose : WM.ink, whiteSpace: 'nowrap' }}>{subAmt(m.v, m.g.goal, m.k)[0]}<span style={{ fontSize: 10.5, color: WM.ink3 }}>{NUT[m.k].u === 'kcal' ? '' : ' ' + (NUT[m.k].u === 'mg' && m.g.goal >= 1000 ? 'g' : NUT[m.k].u)}</span></span>
-                  <WBar frac={m.frac} color={gs.state === 'short' || gs.state === 'none' ? '#D9895A' : gs.color} h={5} />
-                  <span style={{ fontSize: 10.5, color: WM.ink3, whiteSpace: 'nowrap' }}>{GOAL_WORD[m.g.type] + ' ' + subAmt(m.v, m.g.goal, m.k)[1].slice(1)}</span>
-                </div>
+                <button key={m.k} onClick={() => setMetric(on ? null : m.k)} aria-expanded={on} aria-label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, position: 'relative', minHeight: 104, padding: '10px 2px 8px', borderRadius: 20, background: on ? WM.card : WM.cream, boxShadow: on ? 'inset 0 0 0 2px ' + col + ', 0 6px 14px -10px rgba(90,60,30,0.45)' : 'inset 0 0 0 1px ' + WM.line2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: WM.ink, transition: 'box-shadow .25s ease, background-color .25s ease' }}>
+                  <WRing size={46} r={19} stroke={4} frac={m.frac} color={col} track={WM.peach2}><Ic d={gs.icon} size={13} c={gs.color} sw={2.4} /></WRing>
+                  <span style={{ fontSize: 11.5, fontWeight: 600, color: WM.ink2 }}>{NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].short}</span>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: gs.state === 'over' ? WM.rose : WM.ink, whiteSpace: 'nowrap', lineHeight: 1.1 }}>{subAmt(m.v, m.g.goal, m.k)[0]}<span style={{ fontSize: 10.5, fontWeight: 500, color: WM.ink3 }}>{NUT[m.k].u === 'kcal' ? '' : ' ' + (NUT[m.k].u === 'mg' && m.g.goal >= 1000 ? 'g' : NUT[m.k].u)}</span></span>
+                  <span style={{ fontSize: 10, color: WM.ink3, whiteSpace: 'nowrap' }}>{GOAL_WORD[m.g.type] + ' ' + subAmt(m.v, m.g.goal, m.k)[1].slice(1)}</span>
+                </button>
               );
             })}
           </div>
-        </FlCollapse>}
+        )}
+        {macroRows.map(m => (
+          <FlCollapse key={m.k} open={metric === m.k} style={{ width: '100%' }}>
+            <IntakeMetricPanel intake={intake} k={m.k} g={m.g} v={t[m.k]} rows={dayRows} isToday={isToday} adding={metricAdding} hideUsual={hideUsual} hiddenNote={hiddenNote}
+              onLog={async (u) => { if (metricAdding) return; setMetricAdding(u.key); const sl = isToday ? slotForNow() : 'snack'; try { const ids = await intake.addItems(viewDay, sl, u.items); intakeBumpUsage([u.key]); setUndo({ ids, label: u.name + ' added to ' + SLOT[sl].label.toLowerCase() }); flash(sl); flHaptic('success'); } catch (e) {} setMetricAdding(null); }} />
+          </FlCollapse>
+        ))}
       </section>
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
           {pins.map(p => {
             const on = pin === p.id;
             return (
-              <button key={p.id} onClick={() => setPin(on ? null : p.id)} aria-expanded={on} aria-label={(on && p.nameOn ? p.nameOn : p.name) + ', ' + p.sub + '. ' + (on ? 'Hide' : 'Show') + ' the detail'} style={{ ...wBtn, position: 'relative', minHeight: 116, padding: '12px 6px 10px', borderRadius: 22, boxShadow: p.dusk ? (on ? 'inset 0 0 0 2px rgba(255,248,239,0.6), ' : '') + '0 8px 20px -14px rgba(60,55,100,0.7)' : 'inset 0 0 0 2px ' + (on ? p.color : 'transparent'), background: p.dusk ? 'linear-gradient(140deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)' : p.tint, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: p.dusk ? WM.cream : WM.ink }}>
+              <button key={p.id} onClick={() => setPin(on ? null : p.id)} aria-expanded={on} aria-label={(on && p.nameOn ? p.nameOn : p.name) + ', ' + p.sub + '. ' + (on ? 'Hide' : 'Show') + ' the detail'} style={{ ...wBtn, position: 'relative', minHeight: 116, padding: '12px 6px 10px', borderRadius: 22, boxShadow: p.dusk ? (on ? 'inset 0 0 0 2px rgba(255,248,239,0.6), ' : '') + '0 8px 20px -14px rgba(80,40,55,0.6)' : 'inset 0 0 0 2px ' + (on ? p.color : 'transparent'), background: p.dusk ? 'linear-gradient(140deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)' : p.tint, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: p.dusk ? WM.cream : WM.ink }}>
                 <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track} fill={p.dusk ? 'rgba(255,248,239,0.12)' : undefined}><Ic d={p.icon} size={24} c={p.color} /></WRing>
                 <span key={on && p.nameOn ? 'on' : 'off'} className={p.nameOn ? 'fl-pop' : undefined} style={{ fontSize: 13.5, fontWeight: 600, textAlign: 'center', lineHeight: 1.2, padding: '0 4px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{on && p.nameOn ? p.nameOn : p.name}</span>
                 <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: p.dusk ? 'rgba(255,248,239,0.82)' : WM.ink2 }}>{p.sub}</span>
@@ -5970,13 +5980,30 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
             <span style={{ fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>{IntakeProteinTip(dayRows)}</span>
           </div>
         </FlCollapse>
-        <FlCollapse open={pin === 'set'} style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: '16px 18px', background: WM.duskT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <FlCollapse open={pin === 'weight'} style={{ display: 'flex', flexDirection: 'column' }}>
+          <div style={{ padding: '16px 18px', background: WM.honeyT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <IntakePanelHead icon={IP.scale} ink={WM.honey2} text={lastW ? lastW.kg.toFixed(1) + ' kg' : 'No weigh-ins yet'} />
+              <button onClick={() => setScreen({ kind: 'weight' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.honey2, fontWeight: 600 }}>{lastW ? 'Open' : 'Log weight'}</button>
+            </div>
+            {intake.weights.length > 1 && <WeightSpark weights={intake.weights.slice(-14)} />}
+            <span style={{ fontSize: 13, color: WM.ink2 }}>{wc2 == null ? 'Weigh in a few mornings and a trend appears here.' : (wc2 <= 0 ? 'Down ' : 'Up ') + Math.abs(wc2).toFixed(1) + ' kg over 2 weeks (trend).'}</span>
+          </div>
+        </FlCollapse>
+        <div className={flashK === 'goal' ? 'fl-glow' : undefined} style={{ borderRadius: 24, overflow: 'hidden', boxShadow: '0 10px 24px -16px rgba(70,40,50,0.6)' }}>
+          <button onClick={() => setSetOpen(o => !o)} aria-expanded={setOpen} aria-label={'My Nutrition Goal: ' + setMet + ' of ' + setKeys.length + ' met. ' + (setOpen ? 'Hide' : 'Show') + ' the set in use'} style={{ ...wBtn, width: '100%', minHeight: 104, padding: '16px 18px', background: 'linear-gradient(120deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 16, textAlign: 'left' }}>
+            <WRing size={68} r={28} stroke={6} frac={setKeys.length ? setMet / setKeys.length : 0} color={WM.cream} track="rgba(255,248,239,0.26)" fill="rgba(255,248,239,0.12)"><Ic d={G.icon === 'bone' ? IP.bone : IP.target} size={26} c={WM.cream} /></WRing>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.85 }}>{setOpen ? 'Set in use' : 'My Nutrition Goal'}</span>
+              <span key={setOpen ? 'n' : 'm'} className="fl-pop" style={{ fontFamily: WM_SERIF, fontSize: 26, fontWeight: 600, lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{setOpen ? G.name : setMet + ' of ' + setKeys.length + ' met'}</span>
+              <span style={{ fontSize: 12.5, opacity: 0.88 }}>{setOpen ? setMet + ' of ' + setKeys.length + ' met ' + (isToday ? 'today' : 'that day') : 'Tap for the set in use'}</span>
+            </span>
+            <FlChev open={setOpen} size={14} c={WM.cream} sw={2} />
+          </button>
+          <FlCollapse open={setOpen}>
+          <div style={{ padding: '14px 16px 16px', background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: WM.dusk2 }}>Set in use</span>
-                <IntakePanelHead icon={G.icon === 'bone' ? IP.bone : IP.target} ink={WM.dusk} text={G.name} />
-              </span>
+              <span style={{ fontSize: 13, color: WM.ink2 }}>{'Every goal in “' + G.name + '”'}</span>
               <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.dusk, fontWeight: 600, flexShrink: 0 }}>Edit set</button>
             </div>
             {setKeys.map(k => {
@@ -5997,19 +6024,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
                 </div>
               );
             })}
-            {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(92,90,130,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
+            {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(122,78,99,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
           </div>
-        </FlCollapse>
-        <FlCollapse open={pin === 'weight'} style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: '16px 18px', background: WM.honeyT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <IntakePanelHead icon={IP.scale} ink={WM.honey2} text={lastW ? lastW.kg.toFixed(1) + ' kg' : 'No weigh-ins yet'} />
-              <button onClick={() => setScreen({ kind: 'weight' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.honey2, fontWeight: 600 }}>{lastW ? 'Open' : 'Log weight'}</button>
-            </div>
-            {intake.weights.length > 1 && <WeightSpark weights={intake.weights.slice(-14)} />}
-            <span style={{ fontSize: 13, color: WM.ink2 }}>{wc2 == null ? 'Weigh in a few mornings and a trend appears here.' : (wc2 <= 0 ? 'Down ' : 'Up ') + Math.abs(wc2).toFixed(1) + ' kg over 2 weeks (trend).'}</span>
-          </div>
-        </FlCollapse>
+          </FlCollapse>
+        </div>
       </section>
 
       <section style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -6123,6 +6141,65 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
         </div>
       )}
       <BackToTop warm />
+    </div>
+  );
+}
+// ── one of the set's display metrics, opened from its bubble under the ring:
+// what you logged that day that adds to it, and one suggestion to add in a tap,
+// counted in this metric (not the main one) ──────────────────────────────────
+function intakeMetricSuggestion(intake, k, g) {
+  const seen = {}, cands = [];
+  intakeUsuals(intake, slotForNow(), { max: 6 }).concat(intakeFavourites(intake, 6)).forEach(f => {
+    if (seen[f.key]) return; seen[f.key] = 1;
+    const v = intakeMealBase(f.items)[k];
+    if (v != null && isFinite(v)) cands.push({ ...f, v });
+  });
+  if (!cands.length) return null;
+  if (g.type === 'min') return cands.filter(c => c.v > 0).sort((a, b) => b.v - a.v)[0] || null; // the most of what you need
+  if (g.type === 'max') return cands.sort((a, b) => a.v - b.v)[0];                                // the least of what you limit
+  return cands[0];                                                                                 // your usual
+}
+function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hiddenNote, isToday }) {
+  const n = NUT[k];
+  const items = rows.filter(r => r.n && r.n[k] != null && Number(r.n[k]) > 0).sort((a, b) => Number(b.n[k]) - Number(a.n[k]));
+  const top = items.length ? Number(items[0].n[k]) : 0;
+  const unknown = rows.filter(r => !r.n || r.n[k] == null).length;
+  const sug = intakeMetricSuggestion(intake, k, g);
+  const label = n.short === 'kcal' ? 'Calories' : n.label;
+  return (
+    <div style={{ width: '100%', boxSizing: 'border-box', background: WM.cream, borderRadius: 20, padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{label + (isToday ? ' today' : ' that day')}</span>
+        <span style={{ fontSize: 12.5, color: WM.ink3, whiteSpace: 'nowrap' }}>{intakeMainAmt(v || 0, k) + ' · ' + GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k)}</span>
+      </div>
+      {items.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, fontStyle: 'italic', fontFamily: WM_SERIF }}>{'Nothing logged with ' + label.toLowerCase() + ' yet.'}</span>}
+      <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column' }}>
+        {items.map((r, i) => (
+          <div key={r.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+            <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
+            </span>
+            <WBar frac={top ? Number(r.n[k]) / top : 0} color={WM.clay} track={WM.peach2} h={4} />
+            <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink, whiteSpace: 'nowrap', textAlign: 'right' }}>{intakeMainAmt(Number(r.n[k]), k)}</span>
+          </div>
+        ))}
+      </div>
+      {unknown > 0 && <span style={{ fontSize: 11.5, color: WM.ink3 }}>{unknown + (unknown === 1 ? ' food has' : ' foods have') + ' no number for ' + label.toLowerCase() + ', so it may be higher.'}</span>}
+      {sug && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px dashed ' + WM.line }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: WM.clay2 }}><Ic d={IP.bolt} size={12} c={WM.clay2} sw={1.9} />One-tap add</span>
+          <div style={{ display: 'flex', alignItems: 'center', borderRadius: 20, background: WM.peach4, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.14)', opacity: adding && adding !== sug.key ? 0.6 : 1 }}>
+            <button onClick={() => onLog(sug)} disabled={!!adding} aria-label={'Log ' + sug.name + ' now, ' + intakeMainAmt(sug.v, k)} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 44, padding: '0 4px 0 6px', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
+              <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={adding === sug.key ? IP.check : IP.plus} size={13} c={WM.clay2} sw={2.4} /></span>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sug.name}</span>
+              <span style={{ fontSize: 13, fontWeight: 600, color: WM.clay2, whiteSpace: 'nowrap' }}>{(g.type === 'max' ? '' : '+') + intakeMainAmt(sug.v, k)}</span>
+            </button>
+            <HideUsualBtn u={sug} onHide={hideUsual} />
+          </div>
+          {hiddenNote}
+        </div>
+      )}
     </div>
   );
 }
@@ -7164,7 +7241,7 @@ function IntakeWeight({ intake, onClose }) {
     const Y = (v) => (10 + (hi - v) / (hi - lo) * (H - 24)).toFixed(1);
     chart = (
       <svg width="100%" height={H} viewBox={'0 0 ' + W + ' ' + H} role="img" aria-label="Weight readings with a smoothed trend">
-        {!isNaN(goalKg) && <><line x1="0" y1={Y(goalKg)} x2={W} y2={Y(goalKg)} stroke="#8FA05A" strokeWidth="1" strokeDasharray="4 4" /><text x={W} y={Number(Y(goalKg)) - 6} textAnchor="end" fontFamily="Spline Sans Mono, monospace" fontSize="10" fill={WM.olive2}>{'goal ' + goalKg.toFixed(1)}</text></>}
+        {!isNaN(goalKg) && <><line x1="0" y1={Y(goalKg)} x2={W} y2={Y(goalKg)} stroke="#8FA05A" strokeWidth="1" strokeDasharray="4 4" /><text x={W} y={Number(Y(goalKg)) - 6} textAnchor="end" fontFamily="Hanken Grotesk, sans-serif" fontSize="10" fill={WM.olive2}>{'goal ' + goalKg.toFixed(1)}</text></>}
         <polyline points={pts.map(p => X(p.day) + ',' + Y(p.kg)).join(' ')} fill="none" stroke="#E2C89A" strokeWidth="1.4" />
         <polyline points={pts.map(p => X(p.day) + ',' + Y(p.trend)).join(' ')} fill="none" stroke="#B07418" strokeWidth="2.6" strokeLinecap="round" />
         {pts.map(p => <circle key={p.day} cx={X(p.day)} cy={Y(p.kg)} r={p.day === day ? 4.5 : 3} fill={p.day === day ? WM.clay : '#C99A52'} stroke={WM.honeyT} strokeWidth="1.2" />)}
