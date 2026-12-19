@@ -6131,6 +6131,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
       </div>
       <div style={{ paddingTop: 18 }}>
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
+        <IntakeDaySummary intake={intake} day={viewDay} rows={dayRows} isToday={isToday} />
         {isToday && <IntakeWeekCard intake={intake} today={today} />}
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
@@ -7897,7 +7898,142 @@ function intakeWeek(intake, todayIso) {
   }
   return { logged, mk, avgMain: logged ? main / logged : null, avgProtein: logged ? protein / logged : null, onTarget, setDays, setName: G.name, proteinGoal: G.goal('protein').goal, target: mg.goal };
 }
+// ── Daily summary: the day's food in one list, biggest in the main metric first,
+// then how the goals went. It can be shared as text (share sheet or clipboard).
+// Same food logged more than once that day is put together.
+function intakeDaySummary(intake, day, rows) {
+  const G = intakeGoals(intake), mk = G.main;
+  const t = sumN(rows);
+  const by = {};
+  rows.forEach(r => {
+    const key = String(r.name || '').trim().toLowerCase();
+    const q = Number(r.qty) || 1;
+    const it = by[key] || (by[key] = { name: r.name, qty: 0, n: {}, slots: [] });
+    it.qty += q;
+    Object.keys(r.n || {}).forEach(k => { const v = Number(r.n[k]); if (!isNaN(v)) it.n[k] = (it.n[k] || 0) + v; });
+    if (!it.slots.includes(r.slot)) it.slots.push(r.slot);
+  });
+  const val = (it) => (it.n[mk] != null ? it.n[mk] : null);
+  const items = Object.values(by).sort((a, b) => {
+    const va = val(a), vb = val(b);
+    if (va != null && vb != null) return vb - va;
+    if (va != null) return -1;
+    if (vb != null) return 1;
+    return (b.n.kcal || 0) - (a.n.kcal || 0);
+  });
+  items.forEach(it => { it.slots.sort((a, b) => SLOTS.findIndex(s => s.k === a) - SLOTS.findIndex(s => s.k === b)); });
+  const goal = (k) => { const g = G.goal(k); return { k, g, v: t[k], st: goalStatus(t[k], g) }; };
+  const main = goal(mk);
+  const others = G.keys.map(goal);
+  return { G, mk, t, items, main, others, met: others.filter(x => metGoal(x.v, x.g)).length };
+}
+function intakeGoalLine(x) {
+  const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
+  const mark = x.st.state === 'met' ? '✓' : x.st.state === 'none' ? '–' : '✗';
+  const label = NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label;
+  return mark + ' ' + label + ': ' + (x.v == null ? 'no number yet' : fmtAmt(x.v, x.k) + u) + ' (' + GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u + ')';
+}
+function intakeDaySummaryText(s, day) {
+  const d = dateOf(day);
+  const mLabel = s.mk === 'kcal' ? 'calories' : NUT[s.mk].label.toLowerCase();
+  const lines = ['What I ate · ' + dayLabel(day) + ' ' + d.getFullYear(), ''];
+  lines.push('By ' + mLabel + ', most first:');
+  s.items.forEach(it => {
+    const amt = it.n[s.mk] != null ? intakeMainAmt(it.n[s.mk], s.mk) : (it.n.kcal != null ? intakeMainAmt(it.n.kcal, 'kcal') : 'no numbers');
+    lines.push('• ' + (it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name + ' — ' + amt + ' (' + it.slots.map(k => SLOT[k] ? SLOT[k].label.toLowerCase() : k).join(', ') + ')');
+  });
+  lines.push('', 'Main goal ' + (s.main.st.state === 'met' ? 'met' : 'not met'));
+  lines.push(intakeGoalLine(s.main));
+  if (s.others.length) {
+    lines.push('', s.G.name + ': ' + s.met + ' of ' + s.others.length + ' met');
+    s.others.forEach(x => lines.push(intakeGoalLine(x)));
+  }
+  lines.push('', 'From The Standing Table');
+  return lines.join('\n');
+}
+// phones: the share sheet (WhatsApp, Telegram…); computers: copy to the clipboard
+function intakeShareText(text, onCopied) {
+  if (navigator.share && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { navigator.share({ text }).catch(() => {}); return; }
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => onCopied && onCopied(), () => window.prompt('Copy this summary:', text));
+}
+// a card's heading that opens and closes it
+function IntakeFoldHead({ title, sub, open, onClick, label }) {
+  return (
+    <button onClick={onClick} aria-expanded={open} aria-label={label} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '2px 2px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', color: WM.ink }}>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</span>
+        <span style={{ fontSize: 12, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</span>
+      </span>
+      <FlChev open={open} size={13} c={WM.ink3} sw={2} />
+    </button>
+  );
+}
+function IntakeDaySummary({ intake, day, rows, isToday }) {
+  const [open, setOpen] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(t); }, [copied]);
+  if (!rows.length) return null;
+  const s = intakeDaySummary(intake, day, rows);
+  const mk = s.mk;
+  const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
+  const mainMet = s.main.st.state === 'met';
+  const head = (isToday ? 'Today' : dayLabel(day)) + ' · goal ' + (mainMet ? 'met' : 'not met');
+  const goalRow = (x) => {
+    const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
+    return (
+      <div key={x.k} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34 }}>
+        <Ic d={x.st.icon} size={14} c={x.st.color} sw={2.2} />
+        <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label}</span>
+        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+          <span style={{ fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{x.v == null ? '—' : fmtAmt(x.v, x.k) + u}</span>
+          <span style={{ fontSize: 10.5, color: WM.ink3 }}>{GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u}</span>
+        </span>
+      </div>
+    );
+  };
+  return (
+    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
+      <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': main goal ' + (mainMet ? 'met' : 'not met') + '. ' + (open ? 'Hide' : 'Show')} />
+      <FlCollapse open={open}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '4px 0 8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink3, marginBottom: 2 }}>{'What ' + (isToday ? 'you’ve eaten' : 'you ate') + ' · by ' + (mk === 'kcal' ? 'calories' : NUT[mk].label.toLowerCase())}</span>
+            {s.items.map((it, i) => {
+              const v = it.n[mk];
+              return (
+                <div key={it.name + i} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
+                      <span style={{ fontSize: 11.5, color: WM.ink3 }}>{it.slots.map(k => SLOT[k] ? SLOT[k].label : k).join(' · ')}</span>
+                    </span>
+                    <IntakeAmt base={it.n} k={mk} size={13} />
+                  </div>
+                  {v != null && top > 0 && <WBar frac={v / top} color={WM.clay} track={WM.peach2} h={4} />}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ background: mainMet ? WM.oliveT : WM.peach4, borderRadius: 16, padding: '8px 12px' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: mainMet ? WM.olive2 : WM.clay2 }}>{'Main goal ' + (mainMet ? 'met' : 'not met')}</span>
+            {goalRow(s.main)}
+          </div>
+          {s.others.length > 0 && (
+            <div style={{ background: WM.duskT, borderRadius: 16, padding: '8px 12px' }}>
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink2 }}>{s.G.name + ' · ' + s.met + ' of ' + s.others.length + ' met'}</span>
+              {s.others.map(goalRow)}
+            </div>
+          )}
+          <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
+            <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
+          </button>
+        </div>
+      </FlCollapse>
+    </section>
+  );
+}
 function IntakeWeekCard({ intake, today }) {
+  const [open, setOpen] = React.useState(false);
   const w = intakeWeek(intake, today);
   if (!w.logged) return null;
   const tile = (ic, color, tint, big, small, label) => (
@@ -7907,17 +8043,16 @@ function IntakeWeekCard({ intake, today }) {
     </div>
   );
   return (
-    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600 }}>Past 7 days</span>
-        <span style={{ fontSize: 12, color: WM.ink3 }}>{w.logged + ' of 7 days logged'}</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
+      <IntakeFoldHead title="Past 7 days" sub={w.logged + ' of 7 days logged'} open={open} onClick={() => setOpen(o => !o)} label={'Past 7 days: ' + w.logged + ' of 7 days logged. ' + (open ? 'Hide' : 'Show')} />
+      <FlCollapse open={open}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: '4px 0 8px' }}>
         {tile(w.mk === 'kcal' ? IP.flame : IP[NUT[w.mk].icon], WM.clay, WM.peach, fmtAmt(w.avgMain, w.mk) + (w.mk === 'kcal' ? '' : ' ' + NUT[w.mk].u), 'avg ' + (w.mk === 'kcal' ? 'kcal' : NUT[w.mk].label.toLowerCase()) + ' · goal ' + fmtAmt(w.target, w.mk), 'Average ' + NUT[w.mk].label.toLowerCase())}
         {tile(IP.egg, WM.clay2, WM.peach3, fmtInt(w.avgProtein) + ' g', 'avg protein · goal ' + fmtInt(w.proteinGoal) + ' g', 'Average protein')}
         {tile(IP.check, WM.olive2, WM.oliveT, w.onTarget + ' / ' + w.logged, 'days on ' + (w.mk === 'kcal' ? 'calorie' : NUT[w.mk].label.toLowerCase()) + ' goal', 'Days on target')}
         {tile(IP.bone, WM.olive2, WM.oliveT, w.setDays + ' / ' + w.logged, 'days ' + w.setName.toLowerCase() + ' fully met', 'Days the set was met')}
       </div>
+      </FlCollapse>
     </section>
   );
 }
