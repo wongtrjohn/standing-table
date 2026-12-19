@@ -5193,6 +5193,15 @@ function goalStatus(v, g) {
   if (g.type === 'target') return v > g.goal * 1.05 ? over : v >= g.goal * 0.8 ? met : short;
   return v >= g.goal ? met : short;
 }
+// The order nutrients appear on a food label: the US Nutrition Facts panel's required lines,
+// then its optional vitamins and minerals in the order the FDA lists them. Fluid isn't on
+// labels, so it goes last; anything else follows in the app's own order.
+const LABEL_ORDER = ['kcal', 'fat', 'satfat', 'sodium', 'carbs', 'fiber', 'sugar', 'protein', 'vitd', 'calcium', 'iron', 'potassium',
+  'vita', 'vitc', 'vitk', 'b6', 'folate', 'b12', 'phosphorus', 'magnesium', 'zinc', 'copper', 'manganese', 'fluid'];
+function intakeLabelSort(keys) {
+  const ix = (k) => { const i = LABEL_ORDER.indexOf(k); return i < 0 ? 100 + NUTS.findIndex(n => n.k === k) : i; };
+  return keys.slice().sort((a, b) => ix(a) - ix(b));
+}
 function intakeActiveSet(st) { return ((st && st.sets) || []).find(x => x.id === st.activeSet) || null; }
 // everything the screens need to know about today's goals
 function intakeGoals(intake) {
@@ -5209,7 +5218,7 @@ function intakeGoals(intake) {
   const byK = {}; items.forEach(it => { byK[it.k] = it; });
   const main = NUT[set.main] ? set.main : 'kcal';
   const keys = items.map(it => it.k).filter(k => k !== main);
-  const show = (set.show || []).filter(k => NUT[k] && k !== main).slice(0, 4);
+  const show = (set.show || []).filter(k => NUT[k] && k !== main && keys.includes(k)).sort((a, b) => keys.indexOf(a) - keys.indexOf(b)).slice(0, 4);
   const ctx = goalCtx(st, items, body);
   return { set, name: set.name || 'My set', icon: set.icon || 'leaf', main, show: show.length ? show : keys.slice(0, 4), keys, body, ctx,
     goal: (k) => goalFromItem(byK[k], k, ctx) };
@@ -7754,6 +7763,19 @@ function IntakeSetEditor({ intake, set, onClose }) {
   const setMain = (k) => setD(x => ({ ...x, main: k, items: x.items.some(it => it.k === k) ? x.items : [setItemDefault(k)].concat(x.items), show: x.show.filter(s => s !== k) }));
   const toggleShow = (k) => setD(x => x.show.includes(k) ? { ...x, show: x.show.filter(s => s !== k) } : x.show.length >= 4 ? x : { ...x, show: x.show.concat([k]) });
   const remove = (k) => setD(x => ({ ...x, items: x.items.filter(it => it.k !== k), show: x.show.filter(s => s !== k) }));
+  // the order of the other metrics: what the goals bubble, Daily summary and shares list them in
+  const move = (k, by) => setD(x => {
+    const main = x.items.filter(it => it.k === x.main), rest = x.items.filter(it => it.k !== x.main);
+    const i = rest.findIndex(it => it.k === k), j = i + by;
+    if (i < 0 || j < 0 || j >= rest.length) return x;
+    const next = rest.slice(); next.splice(j, 0, next.splice(i, 1)[0]);
+    return { ...x, items: main.concat(next) };
+  });
+  const labelSort = () => setD(x => {
+    const main = x.items.filter(it => it.k === x.main), rest = x.items.filter(it => it.k !== x.main);
+    const ks = intakeLabelSort(rest.map(it => it.k));
+    return { ...x, items: main.concat(ks.map(k => rest.find(it => it.k === k))) };
+  });
   const useRec = (k) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { k, auto: true } : it) }));
   const setBasis = (it, b) => upd(it.k, (m) => {
     const cur = goalFromItem(m, m.k, ctx).goal, r = nutRec(m.k, ctx.prof), f = KCAL_PER_G[m.k];
@@ -7774,7 +7796,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
     });
     if (!items.some(it => it.k === d.main)) { setMsg('Choose a main metric.'); return; }
     const id = d.id || 'set-' + Date.now().toString(36);
-    const clean = { id, name: (d.name.trim() || suggested).slice(0, 40), icon: d.icon, main: d.main, show: d.show.filter(k => k !== d.main && items.some(it => it.k === k)).slice(0, 4), items, presets: d.presets.slice(0, 12), shared: !!d.shared };
+    const clean = { id, name: (d.name.trim() || suggested).slice(0, 40), icon: d.icon, main: d.main, show: d.show.filter(k => k !== d.main && items.some(it => it.k === k)).sort((a, b) => items.findIndex(it => it.k === a) - items.findIndex(it => it.k === b)).slice(0, 4), items, presets: d.presets.slice(0, 12), shared: !!d.shared };
     const sets = st.sets || [];
     if (!d.id && sets.length >= INTAKE_MAX_SETS) { setMsg('You already have 5 sets.'); return; }
     const next = d.id ? sets.map(x => x.id === id ? clean : x) : sets.concat([clean]);
@@ -7793,7 +7815,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
   const sectionHead = (t, right) => <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '6px 4px 0' }}><span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600 }}>{t}</span>{right}</div>;
   const unitFor = (b, k) => (b === 'kg' ? NUT[k].u + '/kg' : b === 'pct' ? '% kcal' : b === 'per1000' ? NUT[k].u + '/1k kcal' : NUT[k].u);
 
-  const row = (it, isMain) => {
+  const row = (it, isMain, pos, count) => {
     const k = it.k, n = NUT[k];
     const g = goalFromItem(it, k, ctx), b = g.basis;
     const val = it.auto ? (b === 'kg' ? g.perKg : b === 'pct' ? g.pct : b === 'per1000' ? g.per1000 : g.goal) : (b === 'kg' ? it.perKg : b === 'pct' ? it.pct : b === 'per1000' ? it.per1000 : it.goal);
@@ -7804,7 +7826,12 @@ function IntakeSetEditor({ intake, set, onClose }) {
     return (
       <div key={k} style={{ padding: '10px 12px', background: isMain ? WM.peach : WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + (isMain ? 'rgba(168,64,28,0.2)' : WM.line), display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
-          <Ic d={IP[n.icon] || IP.leaf} size={16} c={isMain ? WM.clay2 : WM.ink3} />
+          {!isMain && count > 1 ? (
+            <span style={{ display: 'flex', flexDirection: 'column', marginLeft: -4 }}>
+              <button onClick={() => move(k, -1)} disabled={pos === 0} aria-label={'Move ' + n.label + ' up'} style={{ ...wBtn, width: 36, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: pos === 0 ? 0.3 : 1 }}><Ic d={IP.up} size={13} c={WM.ink2} sw={2.2} /></button>
+              <button onClick={() => move(k, 1)} disabled={pos === count - 1} aria-label={'Move ' + n.label + ' down'} style={{ ...wBtn, width: 36, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: pos === count - 1 ? 0.3 : 1 }}><Ic d={IP.down} size={13} c={WM.ink2} sw={2.2} /></button>
+            </span>
+          ) : <Ic d={IP[n.icon] || IP.leaf} size={16} c={isMain ? WM.clay2 : WM.ink3} />}
           <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 600 }}>{n.label}</span>
           {isMain ? <button onClick={() => setMainPick(o => !o)} aria-expanded={mainPick} style={{ ...wBtn, minHeight: 34, padding: '0 12px', borderRadius: 17, background: WM.cream, fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Change</button> : (<>
             <button onClick={() => toggleShow(k)} aria-pressed={shown} disabled={!shown && d.show.length >= 4} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: shown ? WM.clay : WM.peach2, color: shown ? WM.cream : WM.ink2, fontSize: 11.5, fontWeight: 600, opacity: !shown && d.show.length >= 4 ? 0.45 : 1 }}>{shown ? 'Under ring ✓' : 'Under ring'}</button>
@@ -7881,9 +7908,10 @@ function IntakeSetEditor({ intake, set, onClose }) {
         )}
 
         {sectionHead('Other metrics', <span style={{ fontSize: 12, color: WM.ink3 }}>{d.show.length + ' of 4 under the ring'}</span>)}
-        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the Your nutrition goals bubble.</span>
+        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the Your nutrition goals bubble. Use the arrows to set their order, which the goals, Daily summary and what you share follow.</span>
+        {others.length > 1 && <button onClick={labelSort} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, padding: '0 14px', borderRadius: 18, background: WM.peach2, color: WM.ink, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.down} size={13} c={WM.clay2} sw={2.2} />Sort like a food label</button>}
         {others.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, margin: '0 4px' }}>None yet. Add a preset above, or a metric below.</span>}
-        {others.map(it => row(it, false))}
+        {others.map((it, i) => row(it, false, i, others.length))}
         <button onClick={() => setAdding(o => !o)} aria-expanded={adding} style={{ ...wBtn, minHeight: 46, borderRadius: 23, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={adding ? IP.up : IP.plus} size={15} c={WM.ink2} sw={2} />New metric</button>
         {adding && (
           <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '4px 4px' }}>
@@ -8007,7 +8035,8 @@ function intakeWeek(intake, todayIso) {
 // ── Daily summary: the day's food in one list, biggest in the main metric first,
 // then how the goals went. It can be shared as text (share sheet or clipboard).
 // Same food logged more than once that day is put together.
-function intakeDaySummary(G, rows) {
+// order: 'set' (as in the set) or 'label' (food label order)
+function intakeDaySummary(G, rows, order) {
   const mk = G.main;
   const t = sumN(rows);
   const by = {};
@@ -8030,7 +8059,7 @@ function intakeDaySummary(G, rows) {
   items.forEach(it => { it.slots.sort((a, b) => SLOTS.findIndex(s => s.k === a) - SLOTS.findIndex(s => s.k === b)); });
   const goal = (k) => { const g = G.goal(k); return { k, g, v: t[k], st: goalStatus(t[k], g) }; };
   const main = goal(mk);
-  const others = G.keys.map(goal);
+  const others = (order === 'label' ? intakeLabelSort(G.keys) : G.keys).map(goal);
   return { G, mk, t, items, main, others, met: others.filter(x => metGoal(x.v, x.g)).length };
 }
 // JSON with keys in a fixed order (the database reorders them), to compare two values
@@ -8115,7 +8144,12 @@ function IntakeFoldHead({ title, sub, open, onClick, label }) {
   );
 }
 // one day's food (biggest first) and how its goals went; used by the Daily summary and shared links
-function IntakeDayBody({ s, isToday, children }) {
+// switches the goals between the set's own order and food label order
+function IntakeOrderSwitch({ order, onOrder }) {
+  const opt = (k, l) => <button key={k} role="radio" aria-checked={order === k} onClick={() => onOrder(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: order === k ? WM.card : 'transparent', color: order === k ? WM.ink : WM.ink2, fontSize: 11.5, fontWeight: 600, boxShadow: order === k ? '0 1px 3px rgba(60,40,20,0.15)' : 'none' }}>{l}</button>;
+  return <div role="radiogroup" aria-label="Order of the goals" style={{ display: 'inline-flex', padding: 2, borderRadius: 17, background: 'rgba(62,107,79,0.12)', flexShrink: 0 }}>{opt('set', 'Your order')}{opt('label', 'Label order')}</div>;
+}
+function IntakeDayBody({ s, isToday, children, order, onOrder }) {
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
   const mainMet = s.main.st.state === 'met';
@@ -8158,7 +8192,10 @@ function IntakeDayBody({ s, isToday, children }) {
       </div>
       {s.others.length > 0 && (
         <div style={{ background: WM.duskT, borderRadius: 16, padding: '8px 12px' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink2 }}>{s.G.name + ' · ' + s.met + ' of ' + s.others.length + ' met'}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', minHeight: 34 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink2 }}>{s.G.name + ' · ' + s.met + ' of ' + s.others.length + ' met'}</span>
+            {onOrder && s.others.length > 1 && <IntakeOrderSwitch order={order || 'set'} onOrder={onOrder} />}
+          </div>
           {s.others.map(goalRow)}
         </div>
       )}
@@ -8170,7 +8207,8 @@ function IntakeDaySummary({ intake, day, rows, isToday, onLinks }) {
   const [open, setOpen] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   React.useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(t); }, [copied]);
-  const s = intakeDaySummary(intakeGoals(intake), rows);
+  const [order, setOrder] = usePref('goalOrder', 'set');
+  const s = intakeDaySummary(intakeGoals(intake), rows, order);
   const mainMet = s.main.st.state === 'met';
   const when = isToday ? 'Today' : dayLabel(day);
   const head = when + ' · ' + (rows.length ? 'goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged');
@@ -8185,7 +8223,7 @@ function IntakeDaySummary({ intake, day, rows, isToday, onLinks }) {
       <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': ' + (rows.length ? 'main goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
         {rows.length ? (
-          <IntakeDayBody s={s} isToday={isToday}>
+          <IntakeDayBody s={s} isToday={isToday} order={order} onOrder={setOrder}>
             <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
               <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
             </button>
@@ -8427,12 +8465,13 @@ function IntakeSharesScreen({ intake, onClose }) {
 // data: { name, from, to, goals, entries }
 function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
   const [open, setOpen] = React.useState(null);
+  const [order, setOrder] = usePref('goalOrder', 'set');
   const G = intakeGoalsFromSnapshot(data.goals) || { name: 'Goals', main: 'kcal', keys: [], goal: () => ({ goal: 2100, type: 'target' }) };
   const rows = intakeSharedRows(data.entries, data.goals);
   const byDay = {};
   rows.forEach(r => { (byDay[r.day] = byDay[r.day] || []).push(r); });
   const days = Object.keys(byDay).sort().reverse();
-  const sums = days.map(d => ({ day: d, s: intakeDaySummary(G, byDay[d]) }));
+  const sums = days.map(d => ({ day: d, s: intakeDaySummary(G, byDay[d], order) }));
   const mk = G.main, metDays = sums.filter(x => x.s.main.st.state === 'met').length;
   const avg = sums.length ? sums.reduce((a, x) => a + (x.s.t[mk] || 0), 0) / sums.length : 0;
   const first = String(data.name || '').trim().split(/\s+/)[0];
@@ -8464,7 +8503,7 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
         return (
           <section key={day} style={{ margin: '0 16px 10px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
             <IntakeFoldHead title={day === today ? 'Today' : dayLabel(day)} sub={intakeMainAmt(s.t[mk] || 0, mk) + ' · goal ' + (met ? 'met' : 'not met')} open={on} onClick={() => setOpen(on ? null : day)} label={dayLabel(day) + ': main goal ' + (met ? 'met' : 'not met') + '. ' + (on ? 'Hide' : 'Show')} />
-            <FlCollapse open={on}><IntakeDayBody s={s} /></FlCollapse>
+            <FlCollapse open={on}><IntakeDayBody s={s} order={order} onOrder={setOrder} /></FlCollapse>
           </section>
         );
       })}
