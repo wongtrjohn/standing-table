@@ -132,6 +132,8 @@
   @keyframes flGlow{0%{box-shadow:0 0 0 0 rgba(201,87,46,.38);}70%{box-shadow:0 0 0 10px rgba(201,87,46,0);}100%{box-shadow:0 0 0 0 rgba(201,87,46,0);}}
   @keyframes flLand{0%{scale:1;}35%{scale:1.018;}100%{scale:1;}}
   .fl-glow{animation:flGlow .9s ease-out 1,flLand .5s cubic-bezier(.3,.7,.4,1) 1;}
+  @keyframes flDusk{0%{box-shadow:0 0 0 0 rgba(92,90,130,.45);}70%{box-shadow:0 0 0 12px rgba(92,90,130,0);}100%{box-shadow:0 0 0 0 rgba(92,90,130,0);}}
+  .fl-dusk-glow{animation:flDusk 1.6s ease-out .6s 3;}
   @keyframes flPop{0%{transform:scale(.6);opacity:0;}60%{transform:scale(1.15);opacity:1;}100%{transform:scale(1);}}
   .fl-pop{animation:flPop .36s cubic-bezier(.3,.7,.4,1) backwards;display:inline-flex;}
   /* tab switches cross-fade with a short rise */
@@ -145,7 +147,7 @@
   .fl-bar-fill{transition:width .6s cubic-bezier(.2,.8,.2,1),background-color .3s ease;}
   @media (prefers-reduced-motion: reduce){
     .fl [data-fl-press]{scale:none;translate:none;transition:none;}
-    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
+    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-dusk-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
     .fl-rip{display:none;}
     .fl-collapse,.fl-chev,.fl-navind,.fl-ring-arc,.fl-bar-fill{transition:none;}
   }
@@ -1491,6 +1493,16 @@ function HomeSection({ title, action, onAction, children, tour }) {
   );
 }
 
+// what an empty Home section says to someone just starting
+function HomeFiller({ text, action, onAction }) {
+  return (
+    <div style={{ padding: '14px 0 2px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
+      <span className="serif it" style={{ fontSize: 16, color: 'var(--ink-3)', lineHeight: 1.45 }}>{text}</span>
+      {action && onAction && <button onClick={onAction} className="sans" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 16px', fontSize: 13.5, color: 'var(--ink)', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{action} →</button>}
+    </div>
+  );
+}
+
 function HomeFeature({ kicker, title, line, cta, photo, onClick }) {
   const dark = true;
   return (
@@ -1650,6 +1662,11 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       )}
     </React.Fragment>,
     recent: <React.Fragment key="recent">
+      {recent.length === 0 && (
+        <HomeSection title="Recently added">
+          <HomeFiller text="Places you save or visit land here, newest first. Start with a favourite, or one you’re longing to try." />
+        </HomeSection>
+      )}
       {recent.length > 0 && (
         <section style={{ marginTop: 34 }}>
           <div style={{ padding: '0 22px' }}>
@@ -1702,6 +1719,7 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
     </React.Fragment>,
     collection: <React.Fragment key="collection">
       <HomeSection title="Your collection" tour="lanes">
+        {places.length === 0 && <div className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', lineHeight: 1.45, padding: '12px 0 2px' }}>Every place you add sorts itself here: saved for later, visited, or scored.</div>}
         {window.APP_LANES.map(l => (
           <button key={l.key} onClick={() => onOpenLane(l.key)} style={{
             width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
@@ -1718,6 +1736,11 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       </HomeSection>
     </React.Fragment>,
     finest: <React.Fragment key="finest">
+      {top.length === 0 && (
+        <HomeSection title="Your finest">
+          <HomeFiller text={visited.length ? 'Give ' + (visited.length === 1 ? 'the place you visited' : 'a place you visited') + ' your verdict, and your three best-scored places show here.' : 'Score the places you eat at, and your three best show here.'} action={visited.length ? 'Review ' + visited[0].name : null} onAction={visited.length ? () => onOpenPlace(visited[0].id) : null} />
+        </HomeSection>
+      )}
       {top.length > 0 && (
         <HomeSection title="Your finest" action="See all" onAction={() => onOpenLane('reviewed')}>
           {top.map((p, i) => (
@@ -4784,6 +4807,7 @@ const WM = {
   honey: '#B98023', honey2: '#8A5A12', honeyT: '#F8EBD3', honeyTrack: '#EBD6AE',
   rose: '#8C4A4A', roseT: '#F3E0E0',
   sky: '#DDEAF3', skyTrack: '#BCD3E4', sky2: '#2F5D7C', // fluid as the main goal
+  dusk: '#5C5A82', dusk2: '#80688C', duskT: '#ECE8F3', // goals: calm but easy to find
 };
 const WM_AV = ['#C9572E', '#6E8040', '#B98023', '#8C4A4A', '#A0663A', '#7A6A3A'];
 const WM_SANS = '"Hanken Grotesk","Jost",system-ui,sans-serif';
@@ -4888,8 +4912,8 @@ const SRC = {
   morton: ['Morton et al. 2018, protein meta-analysis (BJSM)', 'https://pubmed.ncbi.nlm.nih.gov/28698222/'],
   issn: ['ISSN position stand: protein and exercise (2017)', 'https://pubmed.ncbi.nlm.nih.gov/28642676/'],
   hpbNns: ['Singapore National Nutrition Survey 2022 (protein 0.8 / 1.2 g/kg)', 'https://www.hpb.gov.sg/docs/default-source/pdf/nns-2022-report.pdf'],
-  hpbRda: ['Singapore HPB recommended dietary allowances', 'https://www.healthhub.sg/live-healthy/recommended_dietary_allowances'],
-  hpbLess: ['Singapore HealthHub: eat less salt and sugar', 'https://www.healthhub.sg/programmes/191/nutrition-hub/eat-less'],
+  hpbRda: ['Singapore HPB recommended dietary allowances (HealthHub)', 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/recommended_dietary_allowances'],
+  hpbLess: ['Singapore HealthHub: eat less salt and sugar', 'https://www.healthhub.sg/programmes/nutrition-hub/eat-less'],
   aafp: ['AAFP 2021, nutrition support therapy (fluid by age)', 'https://www.aafp.org/pubs/afp/issues/2021/1200/p580.html'],
   efsaWater: ['EFSA water reference values', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4473081/table/Tab1'],
   whoSugar: ['WHO 2015 guideline: sugars intake for adults and children', 'https://www.who.int/publications/i/item/9789241549028'],
@@ -4906,10 +4930,26 @@ const KCAL_PER_G = { carbs: 4, sugar: 4, protein: 4, fat: 9, satfat: 9 };
 // which bases each nutrient can use; kcal-based ones say how
 const NUT_BASES = { kcal: ['day', 'kg'], fluid: ['day', 'kg'], protein: ['day', 'kg', 'pct'], carbs: ['day', 'kg', 'pct'], sugar: ['day', 'kg', 'pct'], fat: ['day', 'kg', 'pct'], satfat: ['day', 'kg', 'pct'], fiber: ['day', 'kg', 'per1000'] };
 function nutBases(k) { return NUT_BASES[k] || ['day', 'kg']; }
-function profOf(st) { const p = (st && st.profile) || {}; return { sex: p.sex === 'f' ? 'f' : p.sex === 'm' ? 'm' : null, age: Number(p.age) > 0 ? Number(p.age) : null }; }
+function profOf(st) { const p = (st && st.profile) || {}; return { sex: p.sex === 'f' ? 'f' : p.sex === 'm' ? 'm' : null, age: Number(p.age) > 0 ? Number(p.age) : null, std: p.std === 'sg' ? 'sg' : 'us' }; }
+// Which recommended values to use: 'us' (US National Academies and WHO, the
+// default) or 'sg' (Singapore HPB, from HealthHub's RDA tables, Nov 2022).
+// Singapore publishes values for these; the rest stay on the US/WHO values.
+const SG_REC_KEYS = { protein: 1, sodium: 1, sugar: 1, calcium: 1, vitd: 1, vitc: 1, b6: 1, folate: 1, b12: 1, iron: 1, vita: 1 };
+const REC_STD = { us: 'US & WHO', sg: 'Singapore HPB' };
+function recFrom(k, prof) { return prof && prof.std === 'sg' && SG_REC_KEYS[k] ? 'sg' : 'us'; }
 // the recommended item for a nutrient: { type, perKg | pct | per1000 | goal }
 function nutRec(k, prof) {
   const f = prof && prof.sex === 'f', a = (prof && prof.age) || 30;
+  if (prof && prof.std === 'sg') {
+    switch (k) {
+      case 'calcium': return { type: 'min', goal: a > 50 ? 1000 : 800 };
+      case 'vitd': return { type: 'min', goal: 2.5 };
+      case 'vitc': return { type: 'min', goal: f ? 85 : 105 };
+      case 'iron': return { type: 'min', goal: f && a < 60 ? 18 : 8 };
+      case 'vita': return { type: 'min', goal: 750 };
+      default: break; // protein, sodium, sugar, B6, folate, B12: Singapore's values match the ones below
+    }
+  }
   switch (k) {
     case 'kcal': return { type: 'target', perKg: 30 };
     case 'fluid': return { type: 'min', perKg: a > 65 ? 25 : 30 };
@@ -4942,7 +4982,7 @@ function nutRec(k, prof) {
 //   'yes' (calories, protein, fluid), 'athletes' (carbs), or 'no'
 // why: plain-language summary of the evidence, by group; src: where it comes from
 const NUT_INFO = {
-  kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.'], src: [SRC.espen] },
+  kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.', 'For comparison, Singapore HPB’s average needs at moderate activity: men 2,700 kcal (18–29), 2,590 (30–59), 2,235 (60+); women 2,070, 2,035 and 1,865. Low activity is about 15% less. Its tables assume 63.5 kg (men) and 54 kg (women), so per kg they run about 35–43 kcal.'], src: [SRC.espen, SRC.hpbRda] },
   fluid: { kg: 'yes', why: ['Adults need about 30–35 ml per kg a day (35–40 under 30, about 30 from 55 to 65, 25 over 65). More with fever, heat, diarrhoea or exercise.', 'Fixed alternative: EFSA’s 2.0 L (women) or 2.5 L (men) of total water a day, about 80% of it from drinks.', 'Only what you log counts here, so log water and drinks. Some heart and kidney conditions need a fluid limit set by a doctor.'], src: [SRC.aafp, SRC.efsaWater] },
   protein: { kg: 'yes', why: ['0.8 g per kg is the minimum for healthy adults (the RDA, and Singapore’s value under 50).', '1.0–1.2 g/kg from 50 or 65 (Singapore uses 1.2 g/kg from 50; PROT-AGE says 1.0–1.2 over 65, 1.2–1.5 when ill).', '1.4–2.0 g/kg if you exercise regularly (ISSN). About 1.6 g/kg is where extra protein stopped adding muscle in strength training (Morton 2018).', 'People with kidney disease may need less; check with your doctor.'], src: [SRC.hpbNns, SRC.protage, SRC.issn, SRC.morton] },
   carbs: { kg: 'athletes', why: ['For most adults, carbohydrate is 45–65% of calories (US National Academies), with at least 130 g a day. The default is about half your calories.', 'For training, sports guidelines use body weight: 3–5 g/kg for light activity, 5–7 g/kg for about an hour a day, 6–10 g/kg for 1–3 hours, 8–12 g/kg for 4+ hours.', 'WHO 2023 says carbs should come mostly from whole grains, vegetables, fruit and pulses.'], src: [SRC.driTable, SRC.athletes, SRC.whoFats] },
@@ -4955,17 +4995,17 @@ const NUT_INFO = {
   calcium: { kg: 'no', why: ['US: 1,000 mg at 19–50 and for men 51–70; 1,200 mg for women over 50 and everyone over 70. Upper limit 2,500 mg (2,000 mg over 50), from all sources.', 'Singapore HPB: 800 mg at 19–50, 1,000 mg from 51.'], src: [ods('Calcium', 'Calcium'), SRC.hpbRda] },
   vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70. Upper limit 100 µg (4,000 IU).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda] },
   vitk: { kg: 'no', why: ['Adequate intake: 120 µg (men), 90 µg (women). No upper limit set.', 'If you take warfarin, keep vitamin K steady day to day rather than raising it; ask your doctor.'], src: [ods('Vitamin K', 'VitaminK')] },
-  vitc: { kg: 'no', why: ['RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC')] },
-  b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women).', 'Upper limit 100 mg (nerve damage at high supplement doses).'], src: [ods('Vitamin B6', 'VitaminB6')] },
-  folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy).', 'Upper limit 1,000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate')] },
-  b12: { kg: 'no', why: ['RDA: 2.4 µg for adults.', 'Absorption falls with age and with metformin or acid-reducing drugs, so over-50s are advised to get some from fortified foods or supplements. No upper limit.'], src: [ods('Vitamin B12', 'VitaminB12')] },
+  vitc: { kg: 'no', why: ['US RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Singapore HPB: 105 mg (men), 85 mg (women).', 'Upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC'), SRC.hpbRda] },
+  b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women). Singapore HPB uses the same values.', 'Upper limit 100 mg (nerve damage at high supplement doses).'], src: [ods('Vitamin B6', 'VitaminB6'), SRC.hpbRda] },
+  folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy). Singapore HPB: 400 µg too.', 'Upper limit 1,000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate'), SRC.hpbRda] },
+  b12: { kg: 'no', why: ['RDA: 2.4 µg for adults, in the US and Singapore.', 'Absorption falls with age and with metformin or acid-reducing drugs, so over-50s are advised to get some from fortified foods or supplements. No upper limit.'], src: [ods('Vitamin B12', 'VitaminB12'), SRC.hpbRda] },
   magnesium: { kg: 'no', why: ['RDA: men 400 mg (19–30) or 420 mg (31+); women 310 mg or 320 mg.', 'The 350 mg upper limit applies to supplements and medicines only, not food.'], src: [ods('Magnesium', 'Magnesium')] },
-  iron: { kg: 'no', why: ['RDA: 8 mg for men and for women over 50; 18 mg for women 19–50.', 'Upper limit 45 mg. Vitamin C with a meal helps absorb iron from plants.'], src: [ods('Iron', 'Iron')] },
+  iron: { kg: 'no', why: ['US RDA: 8 mg for men and for women over 50; 18 mg for women 19–50.', 'Singapore HPB: 8 mg for men; 18 mg for women until 60, then 8 mg.', 'Upper limit 45 mg. Vitamin C with a meal helps absorb iron from plants.'], src: [ods('Iron', 'Iron'), SRC.hpbRda] },
   phosphorus: { kg: 'no', why: ['RDA: 700 mg for adults. Upper limit 4,000 mg (3,000 over 70).', 'Most people get enough; people with kidney disease often need to limit it.'], src: [ods('Phosphorus', 'Phosphorus'), SRC.driTable] },
   zinc: { kg: 'no', why: ['RDA: 11 mg (men), 8 mg (women). Upper limit 40 mg.'], src: [ods('Zinc', 'Zinc')] },
   copper: { kg: 'no', why: ['RDA: 0.9 mg (900 µg) for adults. Upper limit 10 mg.'], src: [ods('Copper', 'Copper')] },
   manganese: { kg: 'no', why: ['Adequate intake: 2.3 mg (men), 1.8 mg (women). Upper limit 11 mg.'], src: [ods('Manganese', 'Manganese')] },
-  vita: { kg: 'no', why: ['RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Upper limit 3,000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA')] },
+  vita: { kg: 'no', why: ['US RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Singapore HPB: 750 µg for all adults.', 'Upper limit 3,000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA'), SRC.hpbRda] },
 };
 const KG_STATUS = { yes: 'Per kg of body weight: researched', athletes: 'Per kg: researched for training and sport', no: 'Per kg: no guideline sets it this way' };
 // what a basis value means, e.g. "10% of calories", "1.2 g/kg"
@@ -5479,6 +5519,22 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
   if (onClick) return <button onClick={onClick} aria-label={label || name} aria-pressed={on} style={{ ...wBtn, ...st }}>{ini}</button>;
   return <span style={st} aria-hidden="true">{ini}</span>;
 }
+// "Set my nutrition goals": a calm dusk card at the top of Intake. With no goal
+// set yet it says "Start here" and explains that a starter goal is in use.
+function IntakeGoalsButton({ set, name, main, target, onClick, compact }) {
+  const fresh = !set;
+  return (
+    <button onClick={onClick} className={fresh ? 'fl-dusk-glow' : undefined} style={{ ...wBtn, width: '100%', minHeight: compact ? 56 : 64, padding: compact ? '9px 12px' : '11px 14px', borderRadius: 20, background: 'linear-gradient(115deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', boxShadow: '0 8px 20px -14px rgba(60,55,100,0.7)' }}>
+      <span style={{ width: 40, height: 40, borderRadius: 20, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={20} c={WM.cream} /></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {fresh && <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#E9DDF0' }}>Start here</span>}
+        <span style={{ fontSize: 15.5, fontWeight: 600 }}>{fresh ? 'Set your nutrition goals' : 'My nutrition goals'}</span>
+        <span style={{ fontSize: 12.5, opacity: 0.86, lineHeight: 1.35, ...(fresh ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>{fresh ? 'Pick Basics, Liquid diet, Bone or your own. Until then a starter ' + fmtAmt(target, main) + ' ' + NUT[main].u + ' is used.' : '“' + name + '” · ' + NUT[main].label + ' ' + fmtAmt(target, main) + ' ' + NUT[main].u}</span>
+      </span>
+      <Ic d={IP.chev} size={16} c={WM.cream} />
+    </button>
+  );
+}
 // the "One-tap add" pill that opens and closes your usual choices
 function IntakeTapToggle({ open, onClick, style }) {
   return (
@@ -5701,7 +5757,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
   const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
   const [saveName, setSaveName] = React.useState('');
-  React.useEffect(() => { if (openLogSlot) { setScreen({ kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
+  React.useEffect(() => { if (openLogSlot) { setScreen(openLogSlot === 'goals' ? { kind: 'trackers' } : { kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
   React.useEffect(() => { onChrome && onChrome(!screen); }, [screen]);
   // a goal set someone shared by link
   const [invite, setInvite] = React.useState(() => { try { return decodeGoalSet(localStorage.getItem(INTAKE_PENDING_SET)); } catch (e) { return null; } });
@@ -5805,6 +5861,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           <span style={{ width: 30, height: 30, borderRadius: 15, background: calOpen ? 'rgba(255,248,239,0.18)' : WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.cal} size={16} c={calOpen ? WM.cream : WM.clay2} /></span>
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
+      </div>
+      <div style={{ padding: '12px 16px 0' }}>
+        <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
       </div>
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
@@ -5992,16 +6051,6 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
         </div>
       </section>
       {isToday && <div style={{ paddingTop: 18 }}><IntakeWeekCard intake={intake} today={today} /></div>}
-      <div style={{ padding: isToday ? '0 16px' : '18px 16px 0' }}>
-        <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-          <span style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={22} c={WM.cream} /></span>
-          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <span style={{ fontSize: 16, fontWeight: 600 }}>Set my nutrition goals</span>
-            <span style={{ fontSize: 12.5, opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{G.set ? 'Using “' + G.name + '” · ' + NUT[mk].label + ' ' + fmtAmt(target, mk) + ' ' + NUT[mk].u : 'Make your own sets: calories, ml, protein by body weight…'}</span>
-          </span>
-          <Ic d={IP.chev} size={16} c={WM.cream} />
-        </button>
-      </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
       {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
@@ -6143,8 +6192,8 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
             </div>
           );
         })()}
-        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3, padding: 4, marginTop: 12, background: WM.peach2, borderRadius: 22 }}>
-          {[['saved', 'Saved', IP.bookmark], ['products', 'Products', IP.box], ['recent', 'Recent', IP.clock], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
+        <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, padding: 4, marginTop: 12, background: WM.peach2, borderRadius: 22 }}>
+          {[['saved', 'Saved', IP.bookmark], ['products', 'Products', IP.box], ['recent', 'Recent', IP.clock], ['hawker', 'Hawker', IP.bowl], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 48, borderRadius: 18, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 11.5, fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}><Ic d={ic} size={15} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
           ))}
         </div>
@@ -6153,6 +6202,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
           {tab === 'saved' && <SavedMealsList intake={intake} onUse={useSaved} activeId={fromSaved} />}
           {tab === 'products' && <ProductsList intake={intake} onAdd={(it) => { addItem(it); setMsg(null); }} onEdit={(p) => setEditing({ p })} onNew={() => setEditing({ p: null })} />}
           {tab === 'recent' && <RecentFoods intake={intake} onAdd={addItem} />}
+          {tab === 'hawker' && <HawkerList onAdd={addItem} />}
           {tab === 'quick' && <QuickAdd onAdd={addItem} />}
         </div>
         </>}
@@ -6161,7 +6211,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '48%', overflowY: 'auto' }}>
         {msg && <div key={msg} className="fl-toast" style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{msg}</div>}
         {basket.length === 0 ? (
-          <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a product, a recent food, or search — it lands here.</span>
+          <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a product, a recent food or a hawker dish, or search — it lands here.</span>
         ) : basket.map((b, i) => (
           <div key={b.key || i} className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
@@ -6709,6 +6759,136 @@ function FoodRow({ f, onAdd, sub }) {
     </button>
   );
 }
+// ── Hawker & kopitiam dishes: built in, so they log without typing ─────────
+// Values are for one plate, bowl or cup as sold. Blank stays blank ("—").
+//   s: 'shf'   Singapore Heart Foundation tables (figures from the Health Promotion Board)
+//      'study' Lab-analysed plates from a Singapore food court (Foods 2021, 10(7):1659);
+//              Yang Zhou fried rice uses the paper's per-100 g figures (its per-plate kcal is a typo)
+//      'hpb'   HealthHub (Health Promotion Board) articles
+//      'est'   worked out from HPB figures: siu dai takes off about 1 tsp (5 g) of sugar,
+//              20 kcal; teh has 1 tsp more than kopi. Black coffee or tea is about 2 kcal.
+// a: other names people search by. n: kcal, protein, fat, satfat, carbs, sugar, fiber (g), sodium (mg).
+const SG_DISH_SRC = {
+  shf: { short: 'HPB figures', label: 'Singapore Heart Foundation: common food and drinks (HPB figures)', url: 'https://www.myheart.org.sg/techniques/common-food-drinks-sauces-content/' },
+  shf2: { short: 'HPB figures', label: 'Singapore Heart Foundation: 10 saltiest hawker dishes', url: 'https://www.myheart.org.sg/heart-news/10-saltiest-hawker-dishes-in-singapore/' },
+  study: { short: 'SG lab study', label: 'Energy and nutrients of frequently eaten meals in Singapore (Foods, 2021)', url: 'https://www.mdpi.com/2304-8158/10/7/1659' },
+  hpb: { short: 'HealthHub', label: 'HealthHub: cut 100 calories from hawker meals', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/cut-100-calories-from-each-meal-every-day--without-going-hungry' },
+  hpbDrink: { short: 'HealthHub', label: 'HealthHub: how to order healthier drinks', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/how-to-order-healthier-drinks' },
+  est: { short: 'Est. from HPB', label: 'Worked out from the HPB kopi figure and HealthHub’s teaspoons of sugar', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/say-siu-dai-instead' },
+};
+const SG_DISH_CATS = [['chinese', 'Chinese'], ['malay', 'Malay'], ['indian', 'Indian'], ['drinks', 'Drinks']];
+const SG_DISHES = [
+  // Chinese
+  { id: 'chickenrice-roast', c: 'chinese', name: 'Roasted chicken rice', a: 'chicken rice char siew', s: 'shf', n: { kcal: 525, fat: 19.8, satfat: 7.6, sugar: 0, sodium: 1112 } },
+  { id: 'chickenrice-steam', c: 'chinese', name: 'Steamed chicken rice', a: 'hainanese chicken rice white chicken', g: 412, s: 'study', n: { kcal: 778, protein: 38, fat: 30, carbs: 88, sodium: 638 } },
+  { id: 'duckrice', c: 'chinese', name: 'Roasted duck rice', a: 'duck rice', s: 'hpb', n: { kcal: 714 } },
+  { id: 'duckyam', c: 'chinese', name: 'Braised duck with yam rice', a: 'duck rice yam rice', s: 'hpb', n: { kcal: 540 } },
+  { id: 'ckt', c: 'chinese', name: 'Char kway teow', a: 'char kuay teow fried kway teow ckt', g: 362, s: 'study', n: { kcal: 659, protein: 15, fat: 23, carbs: 99, sodium: 929 } },
+  { id: 'hokkienmee', c: 'chinese', name: 'Fried Hokkien mee', a: 'hokkien prawn mee', s: 'shf2', n: { kcal: 522, protein: 18, fat: 19, satfat: 7.3, carbs: 69, sugar: 17.2, fiber: 4.4, sodium: 1423 } },
+  { id: 'wanton-dry', c: 'chinese', name: 'Wanton noodles, dry', a: 'wonton mee wanton mee char siew', s: 'shf', n: { kcal: 441, fat: 13.8, satfat: 4.5, sugar: 10.6, sodium: 1454 } },
+  { id: 'wanton-soup', c: 'chinese', name: 'Wanton noodles, soup', a: 'wonton mee soup', s: 'shf2', n: { kcal: 318, protein: 25, fat: 7, satfat: 1.9, carbs: 36.6, fiber: 1.7, sodium: 1970 } },
+  { id: 'fishball', c: 'chinese', name: 'Fishball noodles, soup', a: 'fish ball noodle mee pok kway teow', s: 'shf2', n: { kcal: 551, protein: 30, fat: 10, satfat: 2.4, carbs: 88, fiber: 8.8, sodium: 2913 } },
+  { id: 'bcm', c: 'chinese', name: 'Minced meat mee pok, dry', a: 'bak chor mee bcm minced pork noodles', g: 383, s: 'study', n: { kcal: 620, protein: 32, fat: 26, carbs: 64, sodium: 1041 } },
+  { id: 'fishsoup', c: 'chinese', name: 'Sliced fish bee hoon soup', a: 'fish soup beehoon no milk', s: 'shf2', n: { kcal: 349, protein: 22, fat: 8, satfat: 3.5, carbs: 48, fiber: 3.4, sodium: 1413 } },
+  { id: 'fishsoup-milk', c: 'chinese', name: 'Fried fish bee hoon soup with milk', a: 'fish soup beehoon', s: 'shf', n: { kcal: 642, fat: 19.9, satfat: 7.4, sugar: 8.7, sodium: 2708 } },
+  { id: 'lormee', c: 'chinese', name: 'Lor mee', a: 'lor mee', s: 'shf2', n: { kcal: 383, protein: 15, fat: 11, carbs: 55, fiber: 6.5, sodium: 2538 } },
+  { id: 'banmian-soup', c: 'chinese', name: 'Ban mian, soup', a: 'mee hoon kueh handmade noodles', s: 'shf2', n: { kcal: 475, protein: 22, fat: 22, satfat: 8.4, carbs: 48, fiber: 3.2, sodium: 2196 } },
+  { id: 'banmian-dry', c: 'chinese', name: 'Ban mian, dry', a: 'mee hoon kueh handmade noodles', g: 311, s: 'study', n: { kcal: 462, protein: 21, fat: 13, carbs: 66, sodium: 755 } },
+  { id: 'laksa', c: 'chinese', name: 'Laksa', a: 'curry laksa katong', g: 577, s: 'study', n: { kcal: 881, protein: 46, fat: 30, carbs: 106, sodium: 1380 } },
+  { id: 'porridge', c: 'chinese', name: 'Minced pork porridge', a: 'congee porridge', s: 'shf', n: { kcal: 320, fat: 10, satfat: 5.3, sugar: 0, sodium: 739 } },
+  { id: 'carrotcake', c: 'chinese', name: 'Fried carrot cake', a: 'chai tow kway chye tow kueh radish cake', g: 271, s: 'study', n: { kcal: 475, protein: 25, fat: 31, carbs: 24, sodium: 427 } },
+  { id: 'friedrice', c: 'chinese', name: 'Yang Zhou fried rice', a: 'yangzhou fried rice', g: 388, s: 'study', n: { kcal: 692, protein: 23, fat: 19, carbs: 107, sodium: 1046 } },
+  { id: 'sinchew', c: 'chinese', name: 'Sin Chew bee hoon', a: 'fried beehoon singapore noodles', g: 386, s: 'study', n: { kcal: 635, protein: 26, fat: 20, carbs: 88, sodium: 932 } },
+  { id: 'econmee', c: 'chinese', name: 'Economic fried noodles', a: 'economical mee goreng economy bee hoon', g: 350, s: 'study', n: { kcal: 566, protein: 12, fat: 8, carbs: 112, sodium: 1575 } },
+  { id: 'lormaikai', c: 'chinese', name: 'Lor mai kai', a: 'glutinous rice chicken dim sum', g: 354, s: 'study', n: { kcal: 547, protein: 15, fat: 6, carbs: 108, sodium: 1154 } },
+  { id: 'chickennoodle', c: 'chinese', name: 'Steamed chicken noodles', a: 'chicken noodle', g: 367, s: 'study', n: { kcal: 527, protein: 40, fat: 12, carbs: 64, sodium: 625 } },
+  { id: 'youmian', c: 'chinese', name: 'Dumpling you mian, soup', a: 'dumpling noodle soup', g: 761, s: 'study', n: { kcal: 903, protein: 42, fat: 20, carbs: 139, sodium: 1086 } },
+  { id: 'hargow', c: 'chinese', name: 'Steamed prawn dumpling (1)', a: 'har gow dim sum', s: 'hpb', n: { kcal: 48 } },
+  { id: 'hargow-fried', c: 'chinese', name: 'Fried prawn dumpling (1)', a: 'dim sum', s: 'hpb', n: { kcal: 62 } },
+  // Malay
+  { id: 'nasilemak', c: 'malay', name: 'Nasi lemak with chicken wing', a: 'nasi lemak', s: 'shf', n: { kcal: 657, fat: 24.9, satfat: 10.7, sugar: 1, sodium: 877 } },
+  { id: 'nasigoreng', c: 'malay', name: 'Nasi goreng', a: 'fried rice', s: 'shf', n: { kcal: 742, fat: 27.1, satfat: 11.3, sugar: 0, sodium: 1467 } },
+  { id: 'nasikampung', c: 'malay', name: 'Nasi goreng kampung', a: 'kampung fried rice', g: 405, s: 'study', n: { kcal: 772, protein: 29, fat: 29, carbs: 100, sodium: 746 } },
+  { id: 'ayampenyet', c: 'malay', name: 'Ayam penyet', a: 'nasi ayam penyet smashed chicken', g: 425, s: 'study', n: { kcal: 862, protein: 38, fat: 38, carbs: 92, sodium: 415 } },
+  { id: 'ikanpenyet', c: 'malay', name: 'Ikan penyet', a: 'fish penyet', g: 274, s: 'study', n: { kcal: 501, protein: 21, fat: 19, carbs: 61, sodium: 390 } },
+  { id: 'meesiam', c: 'malay', name: 'Mee siam', a: 'mee siam', s: 'shf', n: { kcal: 562, fat: 18.5, satfat: 6.7, sugar: 39.3, sodium: 2808 } },
+  { id: 'meerebus', c: 'malay', name: 'Mee rebus', a: 'mee rebus', s: 'shf', n: { kcal: 559, fat: 18.2, satfat: 3.6, sugar: 14.2, sodium: 2269 } },
+  { id: 'meesoto', c: 'malay', name: 'Mee soto', a: 'soto', s: 'shf2', n: { kcal: 359, protein: 20, fat: 17, satfat: 6.8, carbs: 31, fiber: 3.5, sodium: 1537 } },
+  { id: 'sotoayam', c: 'malay', name: 'Soto ayam', a: 'chicken soup soto', g: 693, s: 'study', n: { kcal: 797, protein: 43, fat: 10, carbs: 132, sodium: 811 } },
+  { id: 'lontong', c: 'malay', name: 'Lontong with sayur lodeh', a: 'lontong', s: 'shf2', n: { kcal: 798, protein: 46, fat: 40, satfat: 21.9, carbs: 64, fiber: 13.2, sodium: 1930 } },
+  { id: 'meebandung', c: 'malay', name: 'Mee bandung', a: 'mee bandung muar', g: 466, s: 'study', n: { kcal: 693, protein: 35, fat: 24, carbs: 84, sodium: 625 } },
+  { id: 'meebakso', c: 'malay', name: 'Mee bakso', a: 'meatball noodles bakso', g: 435, s: 'study', n: { kcal: 635, protein: 25, fat: 10, carbs: 113, sodium: 734 } },
+  { id: 'tahugoreng', c: 'malay', name: 'Tahu goreng', a: 'fried tofu tauhu', g: 402, s: 'study', n: { kcal: 663, protein: 41, fat: 40, carbs: 35, sodium: 573 } },
+  { id: 'muttonsoup', c: 'malay', name: 'Mutton soup', a: 'sup kambing', s: 'shf2', n: { kcal: 211, protein: 20, fat: 9, satfat: 3.2, carbs: 13, fiber: 6.3, sodium: 1658 } },
+  // Indian
+  { id: 'briyani', c: 'indian', name: 'Chicken nasi briyani', a: 'biryani briyani', s: 'shf2', n: { kcal: 877, protein: 39, fat: 35, satfat: 14.8, carbs: 102, fiber: 8.4, sodium: 1656 } },
+  { id: 'muttonbriyani', c: 'indian', name: 'Mutton biryani', a: 'briyani', g: 459, s: 'study', n: { kcal: 799, protein: 40, fat: 41, carbs: 67, sodium: 868 } },
+  { id: 'vegbriyani', c: 'indian', name: 'Vegetable biryani', a: 'briyani', g: 640, s: 'study', n: { kcal: 911, protein: 27, fat: 36, carbs: 120, sodium: 1100 } },
+  { id: 'prata', c: 'indian', name: 'Roti prata, plain (2 pieces)', a: 'roti prata kosong paratha', s: 'shf', n: { kcal: 326, fat: 14.2, satfat: 6.8, sugar: 4.6, sodium: 520 } },
+  { id: 'prata-egg', c: 'indian', name: 'Egg prata with chicken curry', a: 'roti prata telur', g: 477, s: 'study', n: { kcal: 891, protein: 37, fat: 34, carbs: 110, sodium: 1057 } },
+  { id: 'murtabak', c: 'indian', name: 'Vegetable murtabak', a: 'murtabak', s: 'shf', n: { kcal: 621, fat: 33, satfat: 14, sugar: 8.6, sodium: 1205 } },
+  { id: 'thosai-masala', c: 'indian', name: 'Thosai masala', a: 'dosa masala thosai', s: 'shf', n: { kcal: 362, fat: 13.3, satfat: 5.8, sugar: 3.2, sodium: 779 } },
+  { id: 'thosai-egg', c: 'indian', name: 'Egg thosai', a: 'dosa', g: 325, s: 'study', n: { kcal: 484, protein: 24, fat: 19, carbs: 55, sodium: 888 } },
+  { id: 'idli', c: 'indian', name: 'Idli set', a: 'idly', g: 389, s: 'study', n: { kcal: 594, protein: 24, fat: 25, carbs: 68, sodium: 408 } },
+  { id: 'appam', c: 'indian', name: 'Appam set', a: 'appom', g: 344, s: 'study', n: { kcal: 941, protein: 27, fat: 20, carbs: 164, sodium: 340 } },
+  { id: 'appam-egg', c: 'indian', name: 'Egg appam set', a: 'appom', g: 304, s: 'study', n: { kcal: 642, protein: 12, fat: 19, carbs: 106, sodium: 254 } },
+  { id: 'poori', c: 'indian', name: 'Poori set', a: 'puri', g: 474, s: 'study', n: { kcal: 811, protein: 31, fat: 32, carbs: 100, sodium: 877 } },
+  { id: 'chapati', c: 'indian', name: 'Chapati set with potato', a: 'chapatti', g: 336, s: 'study', n: { kcal: 558, protein: 20, fat: 21, carbs: 73, sodium: 862 } },
+  { id: 'vegset', c: 'indian', name: 'Vegetarian set meal', a: 'banana leaf rice vegetarian', g: 513, s: 'study', n: { kcal: 646, protein: 19, fat: 17, carbs: 104, sodium: 1021 } },
+  { id: 'putumayam', c: 'indian', name: 'Putu mayam', a: 'string hoppers', s: 'shf', n: { kcal: 195, fat: 3.5, satfat: 3, sugar: 6.8, sodium: 302 } },
+  // Drinks: one cup or can as sold; sugar 1 tsp = 5 g, as HPB counts it
+  { id: 'kopi', c: 'drinks', name: 'Kopi', a: 'coffee condensed milk', s: 'shf', n: { kcal: 135, sugar: 17.5 } },
+  { id: 'kopi-siudai', c: 'drinks', name: 'Kopi siu dai', a: 'coffee less sweet', s: 'est', n: { kcal: 115, sugar: 12.5 } },
+  { id: 'kopi-o-kosong', c: 'drinks', name: 'Kopi O kosong', a: 'black coffee no sugar', s: 'est', n: { kcal: 2, sugar: 0 } },
+  { id: 'teh', c: 'drinks', name: 'Teh', a: 'tea condensed milk', s: 'est', n: { kcal: 155, sugar: 25 } },
+  { id: 'teh-siudai', c: 'drinks', name: 'Teh siu dai', a: 'tea less sweet', s: 'est', n: { kcal: 135, sugar: 20 } },
+  { id: 'teh-o-kosong', c: 'drinks', name: 'Teh O kosong', a: 'tea no sugar plain', s: 'est', n: { kcal: 2, sugar: 0 } },
+  { id: 'tehtarik', c: 'drinks', name: 'Teh tarik', a: 'pulled tea', s: 'shf', n: { kcal: 229, sugar: 41 } },
+  { id: 'milodino', c: 'drinks', name: 'Milo dinosaur', a: 'milo', s: 'shf', n: { kcal: 357, sugar: 46.4 } },
+  { id: 'bandung', c: 'drinks', name: 'Bandung', a: 'rose syrup milk', s: 'shf', n: { kcal: 158, sugar: 33 } },
+  { id: 'sugarcane', c: 'drinks', name: 'Sugar cane juice', a: 'sugarcane', s: 'shf', n: { kcal: 115, sugar: 28.1 } },
+  { id: 'applejuice', c: 'drinks', name: 'Apple juice (1 cup)', a: 'juice', s: 'shf', n: { kcal: 100, sugar: 24.75 } },
+  { id: 'softdrink', c: 'drinks', name: 'Soft drink (1 can)', a: 'soda coke cola fizzy carbonated', s: 'shf', n: { kcal: 134, sugar: 32 } },
+  { id: 'isotonic', c: 'drinks', name: 'Isotonic drink (1 can)', a: '100plus 100 plus sports drink', s: 'shf', n: { kcal: 88, sugar: 22.1 } },
+  { id: 'bubbletea', c: 'drinks', name: 'Bubble tea, no toppings, 50% sugar', a: 'boba milk tea', s: 'hpbDrink', n: { sugar: 25 } },
+];
+const SG_DISH_HAY = {};
+SG_DISHES.forEach(d => { SG_DISH_HAY[d.id] = (d.name + ' ' + (d.a || '')).toLowerCase().replace(/[^a-z0-9 ]/g, ' '); });
+// every word typed must appear; "chicken rice" finds both chicken rices
+function sgDishSearch(q, max) {
+  const words = String(q || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return SG_DISHES.filter(d => words.every(w => SG_DISH_HAY[d.id].includes(w))).slice(0, max || 8);
+}
+function sgDishItem(d) { return { name: d.name, base: d.n, src: SG_DISH_SRC[d.s].short, origin: 'sg:' + d.id }; }
+function sgDishSub(d) { return SG_DISH_SRC[d.s].short + (d.g ? ' · ' + d.g + ' g' : '') + (d.n.sodium != null ? ' · ' + fmtInt(d.n.sodium) + ' mg sodium' : d.n.sugar != null && d.c === 'drinks' ? ' · ' + fmtAmt(d.n.sugar, 'sugar') + ' g sugar' : ''); }
+function SgDishSources({ keys }) {
+  const ks = keys || Object.keys(SG_DISH_SRC);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 2px 2px' }}>
+      <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>One plate, bowl or cup as sold; yours may differ. Blank values weren’t measured and show as “—”.</span>
+      {ks.map(k => <a key={k} href={SG_DISH_SRC[k].url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11.5, color: WM.clay2, lineHeight: 1.4 }}>{SG_DISH_SRC[k].label} ↗</a>)}
+    </div>
+  );
+}
+function HawkerList({ onAdd }) {
+  const [cat, setCat] = React.useState('chinese');
+  const list = SG_DISHES.filter(d => d.c === cat);
+  const used = Array.from(new Set(list.map(d => d.s)));
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div role="radiogroup" aria-label="Hawker dishes by cuisine" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+        {SG_DISH_CATS.map(([k, l]) => (
+          <button key={k} role="radio" aria-checked={cat === k} onClick={() => setCat(k)} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: cat === k ? WM.clay : WM.card, color: cat === k ? WM.cream : WM.ink2, boxShadow: cat === k ? 'none' : 'inset 0 0 0 1px ' + WM.line, fontSize: 13, fontWeight: 600 }}>{l}</button>
+        ))}
+      </div>
+      <div key={cat} className="fl-stagger" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {list.map(d => <FoodRow key={d.id} f={{ name: d.name, base: d.n }} sub={sgDishSub(d)} onAdd={() => onAdd(sgDishItem(d))} />)}
+      </div>
+      <SgDishSources keys={used} />
+    </div>
+  );
+}
 // Open Food Facts search limited to products sold in Singapore (free; ~10 searches a minute)
 const SG_SEARCH_CACHE = {};
 async function offSearchSG(q) {
@@ -6745,6 +6925,7 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
   const prods = intakeProducts(intake).filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(ql)).slice(0, 6);
   const prodNames = {}; prods.forEach(p => { prodNames[p.name.toLowerCase()] = 1; });
   const foods = intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(ql) && !prodNames[f.name.toLowerCase()]).slice(0, 6);
+  const hawk = sgDishSearch(q, 8);
   const runDb = async () => {
     if (db && db.busy) return;
     setPick(null);
@@ -6776,7 +6957,9 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
       {prods.map(p => <FoodRow key={p.id} f={{ name: p.name, base: p.n }} sub={'Product · ' + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} />)}
       {foods.length > 0 && head('Your foods', IP.clock)}
       {foods.map((f, i) => <FoodRow key={'f' + i} f={f} sub={(f.src || 'Yours') + ' · as you logged it'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
-      {!meals.length && !prods.length && !foods.length && <span style={{ fontSize: 13, color: WM.ink3, padding: '6px 2px' }}>Nothing of yours matches “{q}”.</span>}
+      {hawk.length > 0 && head('Hawker & kopitiam · Singapore', IP.bowl)}
+      {hawk.map(d => <FoodRow key={d.id} f={{ name: d.name, base: d.n }} sub={sgDishSub(d)} onAdd={() => onAdd(sgDishItem(d))} />)}
+      {!meals.length && !prods.length && !foods.length && !hawk.length && <span style={{ fontSize: 13, color: WM.ink3, padding: '6px 2px' }}>Nothing of yours, and no hawker dish, matches “{q}”.</span>}
 
       {!fresh && <WPill kind="soft" onClick={runDb} style={{ minHeight: 46, fontSize: 14, marginTop: 6 }}><Ic d={IP.globe} size={15} c={WM.ink} />Search Singapore & USDA databases</WPill>}
       {fresh && db.busy && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>Looking it up…</span>}
@@ -6792,7 +6975,8 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
         {!db.usdaErr && !db.usda.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 4 }}>No USDA match. Try simpler words.</span>}
         {db.usda.slice(0, 8).map(f => per100Row({ id: f.id, name: f.name, per100: f.per100 }, 'USDA'))}
       </>}
-      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '6px 2px', lineHeight: 1.5 }}>Hawker dish? Singapore’s Health Promotion Board lists 3,000+ local foods in <a href="https://www.hpb.gov.sg/healthy-living/food-and-beverage/sgfoodid/" target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>SG FoodID</a>. Look it up there, then use Quick to type the numbers.</span>
+      {hawk.length > 0 && <SgDishSources keys={Array.from(new Set(hawk.map(d => d.s)))} />}
+      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '6px 2px', lineHeight: 1.5 }}>{hawk.length ? 'Not the one?' : 'Hawker dish not here?'} Singapore’s Health Promotion Board lists 3,000+ local foods in <a href="https://www.hpb.gov.sg/healthy-living/food-and-beverage/sgfoodid/" target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>SG FoodID</a>. Look it up there, then use Quick to type the numbers.</span>
     </div>
   );
 }
@@ -7008,12 +7192,16 @@ function profLabel(prof) {
   if (!prof.sex && !prof.age) return 'Not set, so values for men aged 19–50 are used';
   return (prof.sex === 'f' ? 'Woman' : prof.sex === 'm' ? 'Man' : 'Sex not set') + (prof.age ? ', ' + prof.age : ', age not set');
 }
-function NutWhy({ k }) {
+function NutWhy({ k, prof }) {
   const info = NUT_INFO[k];
   if (!info) return null;
+  const from = recFrom(k, prof), sgAsked = prof && prof.std === 'sg';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', background: WM.bg, borderRadius: 12 }}>
-      <span style={{ ...chipSt(info.kg === 'no' ? WM.peach2 : WM.oliveT, info.kg === 'no' ? WM.ink2 : WM.olive2), alignSelf: 'flex-start', minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{KG_STATUS[info.kg]}</span>
+      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <span style={{ ...chipSt(info.kg === 'no' ? WM.peach2 : WM.oliveT, info.kg === 'no' ? WM.ink2 : WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{KG_STATUS[info.kg]}</span>
+        <span style={{ ...chipSt(from === 'sg' ? WM.duskT : WM.peach2, from === 'sg' ? WM.dusk : WM.ink2), minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{'Recommended uses ' + REC_STD[from] + (sgAsked && from !== 'sg' ? ' (Singapore sets none)' : '')}</span>
+      </span>
       {info.why.map((w, i) => <span key={i} style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5 }}>{w}</span>)}
       <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: 2 }}>Sources</span>
       {info.src.map(([label, url]) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, color: WM.clay2, lineHeight: 1.4, wordBreak: 'break-word' }}>{label} ↗</a>)}
@@ -7125,7 +7313,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
   React.useEffect(() => { intake.loadFriendSets && intake.loadFriendSets(); }, []);
   if (editing) return <IntakeSetEditor intake={intake} set={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />;
   const full = sets.length >= INTAKE_MAX_SETS;
-  const saveProf = (patch) => { const n = { ...prof, ...patch }; intake.saveSettings({ profile: { sex: n.sex, age: n.age } }); };
+  const saveProf = (patch) => { const n = { ...prof, ...patch }; intake.saveSettings({ profile: { sex: n.sex, age: n.age, std: n.std } }); };
   const ctx0 = goalCtx(st, [], body);
   const chip = (on) => ({ ...wBtn, minHeight: 40, padding: '0 16px', borderRadius: 20, background: on ? WM.clay : WM.cream, color: on ? WM.cream : WM.ink, fontSize: 13.5, fontWeight: 600 });
   return (
@@ -7141,6 +7329,17 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
             <span style={{ flex: 1 }} />
             <input value={ageText} onChange={e => setAgeText(e.target.value)} onBlur={() => { const v = parseInt(ageText, 10); saveProf({ age: v >= 14 && v <= 120 ? v : null }); }} inputMode="numeric" placeholder="Age" aria-label="Your age" style={{ width: 70, minHeight: 40, borderRadius: 12, border: 0, background: WM.cream, textAlign: 'right', padding: '0 10px', fontFamily: WM_MONO, fontSize: 14 }} />
             <span style={{ fontSize: 12.5, color: WM.ink3 }}>years</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 10, borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink }}>Recommended values from</span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="radiogroup" aria-label="Recommended values from">
+              <button role="radio" aria-checked={prof.std === 'sg'} onClick={() => saveProf({ std: 'sg' })} style={chip(prof.std === 'sg')}>Singapore (HPB)</button>
+              <button role="radio" aria-checked={prof.std !== 'sg'} onClick={() => saveProf({ std: 'us' })} style={chip(prof.std !== 'sg')}>US &amp; WHO</button>
+            </div>
+            <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{prof.std === 'sg'
+              ? 'Singapore’s Health Promotion Board values: calcium 800 mg (1,000 from 51), iron 18 mg for women until 60, vitamin C 105 / 85 mg, vitamin A 750 µg, vitamin D 2.5 µg. Protein, salt, sugar, B6, folate and B12 match the US/WHO values. Singapore sets none for the rest, so those stay on US/WHO.'
+              : 'US National Academies and WHO values. Singapore’s differ for calcium, iron and vitamins A, C and D; switch to use them.'}</span>
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>Changes goals that follow the recommendation; amounts you set yourself stay. Source: <a href={SRC.hpbRda[1]} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>HealthHub RDA tables</a>.</span>
           </div>
           <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{body.from === 'weigh-in' ? 'Goals by body weight use ' + body.kg.toFixed(1) + ' kg, your latest weigh-in, and follow new weigh-ins.' : body.kg ? 'Goals by body weight use ' + body.kg + ' kg. Once you log weigh-ins, the latest one is used.' : 'Goals by body weight need your weight. Log a weigh-in, or type it here.'}</span>
           {body.from !== 'weigh-in' && (
@@ -7199,7 +7398,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
                   {NUT_INFO[n.k] && NUT_INFO[n.k].kg !== 'no' && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 22, fontSize: 10.5, padding: '0 7px', whiteSpace: 'nowrap' }}>{NUT_INFO[n.k].kg === 'athletes' ? 'per kg · sport' : 'per kg'}</span>}
                   <FlChev open={why === n.k} size={14} c={WM.ink3} />
                 </button>
-                {why === n.k && <NutWhy k={n.k} />}
+                {why === n.k && <NutWhy k={n.k} prof={prof} />}
               </div>
             ))}
           </div>
@@ -7305,7 +7504,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
           {!it.auto && off && <button onClick={() => useRec(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: WM.oliveT, color: WM.olive2, fontSize: 11.5, fontWeight: 600 }}>Use recommended</button>}
           <button onClick={() => setWhy(w => w === k ? null : k)} aria-expanded={why === k} style={{ ...wBtn, minHeight: 30, padding: '0 4px', fontSize: 11.5, fontWeight: 600, color: WM.clay2 }}>{why === k ? 'Hide why' : 'Why & sources'}</button>
         </div>
-        {why === k && <NutWhy k={k} />}
+        {why === k && <NutWhy k={k} prof={ctx.prof} />}
       </div>
     );
   };
@@ -7438,7 +7637,7 @@ function IntakeWeekCard({ intake, today }) {
     </section>
   );
 }
-function IntakeHomeCard({ intake, onOpen, nudge, inSection }) {
+function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
   const [done, setDone] = React.useState(null); // { text, ids }
   const [tapOpen, setTapOpen] = React.useState(false);
   const [busyKey, setBusyKey] = React.useState(null);
@@ -7487,6 +7686,11 @@ function IntakeHomeCard({ intake, onOpen, nudge, inSection }) {
           </span>
           <Ic d={IP.chev} size={16} c="#8A5A3A" />
         </button>
+        {!G.set && onGoals && (
+          <div style={{ padding: '0 12px 12px' }}>
+            <IntakeGoalsButton set={null} main={mk} target={target} onClick={onGoals} compact />
+          </div>
+        )}
         {favs.length > 0 && (
           <div style={{ padding: '0 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex' }}><IntakeTapToggle open={tapOpen} onClick={() => setTapOpen(o => !o)} style={{ background: tapOpen ? WM.clay : WM.card }} /></div>
@@ -10440,7 +10644,7 @@ function SignedApp({ user }) {
   const greetName = profile && profile.name && profile.name !== emailLocal ? profile.name : '';
   let body;
   if (tab === 'overview') {
-    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
+    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} onGoals={() => { setIntakeLog('goals'); selectTab('intake'); }} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
   } else if (tab === 'intake') {
     body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
   } else if (tab === 'tables') {
