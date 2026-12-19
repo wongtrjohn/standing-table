@@ -4,7 +4,7 @@
   const tbl = (n) => (db[n] = db[n] || []);
   let n = 0; const uuid = () => 'id' + (++n);
   window.crypto.randomUUID = uuid;
-  const PK = { place_links: ['owner', 'shared_place_id'], shared_reviews: ['place_id', 'user_id'], personal_list_places: ['list_id', 'place_id'], shared_favourites: ['place_id', 'user_id'] };
+  const PK = { place_links: ['owner', 'shared_place_id'], shared_reviews: ['place_id', 'user_id'], personal_list_places: ['list_id', 'place_id'], shared_favourites: ['place_id', 'user_id'], intake_viewers: ['owner', 'viewer'] };
   function Q(name) {
     this.name = name; this.filters = []; this.op = 'select'; this.payload = null; this.opts = {}; this.one = false; this.maybe = false; this.wantRows = false;
   }
@@ -25,7 +25,7 @@
   Q.prototype.run = function () {
     const t = tbl(this.name); const match = r => this.filters.every(f => f(r));
     let out = [];
-    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...r });
+    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...(this.name === 'intake_shares' ? { token: 'tok' + uuid() + 'x'.repeat(40) } : {}), ...r });
     if (this.op === 'select') {
       out = t.filter(match);
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
@@ -67,7 +67,32 @@
     from: (name) => new Q(name),
     storage: { from: () => ({ upload: async () => ({ error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn, args) => {
+      // the share-link lookup in supabase/food_shares.sql
+      if (fn === 'shared_food_log') {
+        const sh = tbl('intake_shares').find(x => x.token === (args || {}).p_token && x.active);
+        if (!sh) return { data: null, error: null };
+        const me = tbl('profiles').find(p => p.id === sh.owner);
+        const entries = tbl('intake_entries').filter(e => e.owner === sh.owner && (!sh.from_day || e.day >= sh.from_day) && (!sh.to_day || e.day <= sh.to_day))
+          .map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n }));
+        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, label: sh.label, from: sh.from_day, to: sh.to_day, goals: sh.goals, entries })), error: null };
+      }
+      // the in-app meal share lookup in supabase/meal_shares.sql (the fake skips the shared-list check)
+      if (fn === 'shared_meals') {
+        const a = args || {};
+        const g = tbl('intake_viewers').find(x => x.owner === a.p_owner && x.viewer === 'me' && x.active);
+        if (!g) return { data: null, error: null };
+        const add = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+        let lo = add(a.p_until, -a.p_days);
+        if (g.from_day && lo < add(g.from_day, -1)) lo = add(g.from_day, -1);
+        const mine = tbl('intake_entries').filter(e => e.owner === a.p_owner);
+        const me = tbl('profiles').find(p => p.id === a.p_owner);
+        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, from: g.from_day, goals: g.goals, since: add(lo, 1),
+          more: mine.some(e => e.day <= lo && (!g.from_day || e.day >= g.from_day)),
+          entries: mine.filter(e => e.day > lo && e.day <= a.p_until).map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n })) })), error: null };
+      }
+      return { data: null, error: null };
+    },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
   };
   window.supabase = { createClient: () => client };
