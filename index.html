@@ -5239,7 +5239,8 @@ function fmtAmt(v, k) {
   if (v < 1) return String(Math.round(v * 100) / 100);
   return String(Math.round(v * 10) / 10);
 }
-function scaleN(base, q) { const out = {}; Object.keys(base || {}).forEach(k => { const v = Number(base[k]); if (!isNaN(v)) out[k] = Math.round(v * q * 100) / 100; }); return out; }
+// a blank value (null or '') stays unknown: Number(null) would make it 0
+function scaleN(base, q) { const out = {}; Object.keys(base || {}).forEach(k => { const b = base[k]; if (b == null || b === '') return; const v = Number(b); if (!isNaN(v)) out[k] = Math.round(v * q * 100) / 100; }); return out; }
 function sumN(rows) { const t = {}; (rows || []).forEach(r => { const n = r.n || {}; Object.keys(n).forEach(k => { const v = Number(n[k]); if (!isNaN(v)) t[k] = (t[k] || 0) + v; }); }); return t; }
 function fracLabel(x) {
   const r = Math.round(x * 100) / 100;
@@ -5586,10 +5587,14 @@ function intakeFillFluid(entries, products) {
   if (!entries || !entries.length) return entries;
   const ml = {};
   (products || []).forEach(p => { const v = p && p.n && Number(p.n.fluid); if (v > 0) { const k = String(p.name || '').trim().toLowerCase(); if (k && ml[k] == null) ml[k] = v; } });
+  // a product's earlier names (a built-in that was renamed), unless something else has that name
+  (products || []).forEach(p => { const v = p && p.n && Number(p.n.fluid); if (v > 0) (p.aliases || []).forEach(a => { const k = String(a || '').trim().toLowerCase(); if (k && ml[k] == null) ml[k] = v; }); });
   let changed = false;
   const out = entries.map(r => {
     const n = r.n || {};
-    if (n.fluid != null || (r.base && r.base.fluid != null)) return r;
+    // keep a real ml (on the serving, or above 0); a 0 with no ml on the serving came from a blank
+    const bf = r.base ? r.base.fluid : null;
+    if ((bf != null && bf !== '' && !isNaN(Number(bf))) || Number(n.fluid) > 0) return r;
     const v = ml[String(r.name || '').trim().toLowerCase()];
     if (v == null) return r;
     changed = true;
@@ -6517,6 +6522,7 @@ const PRODUCT_SAMPLES = [
   },
   {
     id: 'sample-clear-whey', sample: true, name: 'Clear Whey Isolate (Peach Tea)', brand: 'Myprotein', serving: '1 scoop · 25 g (in ~400 ml water)',
+    aliases: ['Clear Whey Isolate'], // its earlier name: food logged under it still gets ml
     n: { kcal: 85, fluid: 400, protein: 20, fat: 0, satfat: 0, carbs: 1.6, sugar: 0, sodium: 12 },
     note: 'From the Myprotein Peach Tea label (per 25 g serving). Fat (<0.5 g), saturates (<0.1 g) and sugars (<0.5 g) are counted as 0. Sodium is worked out from 0.03 g salt. Fluid counts the ~400 ml of water it’s mixed with.',
   },
@@ -8041,12 +8047,14 @@ function intakeShareSnapshot(intake) {
   const snap = intakeGoalsSnapshot(intakeGoals(intake));
   const ml = {};
   let size = 0;
-  intakeProducts(intake).forEach(p => {
-    const v = p && p.n && Number(p.n.fluid);
-    const k = String((p && p.name) || '').trim().toLowerCase().slice(0, 80);
+  const add = (name, v) => {
+    const k = String(name || '').trim().toLowerCase().slice(0, 80);
     if (!(v > 0) || !k || ml[k] != null || size > 15000) return;
     ml[k] = Math.round(v * 100) / 100; size += k.length + 12;
-  });
+  };
+  const prods = intakeProducts(intake);
+  prods.forEach(p => add(p && p.name, p && p.n && Number(p.n.fluid)));
+  prods.forEach(p => (p && p.aliases || []).forEach(a => add(a, p.n && Number(p.n.fluid))));
   return Object.keys(ml).length ? { ...snap, ml } : snap;
 }
 // a shared log's foods, with ml filled in from the drinks the share carries
