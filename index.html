@@ -4845,6 +4845,11 @@ function useIntake(user) {
     const { error } = await sb.from('intake_entries').update(patch).eq('id', id);
     if (error) fail('Could not change the amount', error);
   };
+  const updateEntry = async (id, patch) => {
+    setEntries(prev => prev.map(r => r.id === id ? { ...r, ...patch } : r));
+    const { error } = await sb.from('intake_entries').update(patch).eq('id', id);
+    if (error) { fail('Could not change that', error); load(); }
+  };
   const saveMeal = async (name, slot, items) => {
     const row = { owner: user.id, name: String(name || 'My meal').slice(0, 120), slot: slot || null, items: items.slice(0, 60).map(it => ({ name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null })) };
     const { data, error } = await sb.from('saved_meals').insert(row).select().single();
@@ -4866,6 +4871,11 @@ function useIntake(user) {
     setWeights(prev => prev.filter(w => w.day !== day).concat([{ day, kg }]).sort((a, b) => a.day.localeCompare(b.day)));
     const { error } = await sb.from('weights').upsert({ owner: user.id, day, kg }, { onConflict: 'owner,day' });
     if (error) fail('Could not save your weight', error);
+  };
+  const deleteWeight = async (day) => {
+    setWeights(prev => prev.filter(w => w.day !== day));
+    const { error } = await sb.from('weights').delete().eq('owner', user.id).eq('day', day);
+    if (error) fail('Could not remove that weigh-in', error);
   };
   const saveSettings = async (next) => {
     const merged = { ...settings, ...next };
@@ -4931,7 +4941,7 @@ function useIntake(user) {
 
   // entries logged before a drink had its ml (or before ml was tracked) pick it up from the matching product
   const entriesOut = React.useMemo(() => intakeFillFluid(entries, intakeProducts({ products, friendProducts, settings })), [entries, products, friendProducts, settings]);
-  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, saveMeal, deleteSaved, renameSaved, logWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet };
+  return { products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet };
 }
 
 // per-day totals + status against the calorie target
@@ -5044,9 +5054,9 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
   return <span style={st} aria-hidden="true">{ini}</span>;
 }
 function intakeKicker(text, color) { return <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: color || '#B04A22' }}>{text}</span>; }
-function WSheet({ onClose, title, children }) {
+function WSheet({ onClose, title, children, fixed }) {
   return (
-    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 30, background: 'rgba(42,33,27,0.35)', display: 'flex', alignItems: 'flex-end' }}>
+    <div onClick={onClose} style={{ position: fixed ? 'fixed' : 'absolute', inset: 0, zIndex: 30, background: 'rgba(42,33,27,0.35)', display: 'flex', alignItems: 'flex-end' }}>
       <div onClick={e => e.stopPropagation()} role="dialog" aria-label={title} style={{ width: '100%', maxHeight: '88%', overflowY: 'auto', background: WM.bg, borderRadius: '26px 26px 0 0', padding: '10px 18px calc(20px + env(safe-area-inset-bottom))', boxSizing: 'border-box' }}>
         <div style={{ width: 40, height: 4, borderRadius: 2, background: WM.track, margin: '0 auto 12px' }} />
         {title && <div style={{ fontFamily: WM_SERIF, fontWeight: 600, fontSize: 24, color: WM.ink, marginBottom: 10 }}>{title}</div>}
@@ -5182,6 +5192,66 @@ function IntakeCalendar({ totals, target, mk = 'kcal', mtype = 'target', viewDay
 function chipSt(bg, fg) { return { minHeight: 28, padding: '0 10px', borderRadius: 14, background: bg, color: fg, display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontFamily: WM_SANS }; }
 
 // ── the Intake tab ─────────────────────────────────────────────────────────
+// ── change or remove one logged item ─────────────────────────────────────
+function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
+  const q0 = Number(row.qty) || 1;
+  const base0 = row.base && Object.keys(row.base).length ? row.base : scaleN(row.n || {}, 1 / q0);
+  const totalsFor = (q) => { const n = scaleN(base0, q), o = {}; Object.keys(n).forEach(k => { o[k] = String(Math.round(n[k] * 10) / 10); }); return o; };
+  const [name, setName] = React.useState(row.name || '');
+  const [qty, setQty] = React.useState(String(q0));
+  const [slot, setSlot] = React.useState(SLOT[row.slot] ? row.slot : 'snack');
+  const [vals, setVals] = React.useState(() => totalsFor(q0));
+  const [touched, setTouched] = React.useState(false);
+  const [more, setMore] = React.useState(false);
+  const [confirmDel, setConfirmDel] = React.useState(false);
+  const qn = (v) => { const n = parseFloat(v); return isFinite(n) && n >= 0.05 && n <= 50 ? Math.round(n * 100) / 100 : null; };
+  const changeQty = (v) => { setQty(v); const n = qn(v); if (n != null && !touched) setVals(totalsFor(n)); };
+  const step = (d) => { const n = Math.max(0.25, Math.round(((qn(qty) || q0) + d) * 4) / 4); changeQty(String(n)); };
+  const main = ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
+  const keys = more ? NUTS.map(x => x.k) : main.concat(Object.keys(vals).filter(k => NUT[k] && !main.includes(k)));
+  const save = () => {
+    const q = qn(qty) || q0;
+    let n, base;
+    if (touched) {
+      n = {};
+      Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = Math.round(v * 100) / 100; });
+      base = scaleN(n, 1 / q);
+    } else { base = base0; n = scaleN(base0, q); }
+    intake.updateEntry(row.id, { name: (name.trim() || row.name || 'Something').slice(0, 160), qty: q, slot, base, n });
+    onClose();
+  };
+  const remove = () => { intake.removeEntries([row.id]); onRemoved && onRemoved([row]); onClose(); };
+  const box = { width: '100%', minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
+  return (
+    <WSheet onClose={onClose} title="Change this item" fixed>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <WInput value={name} onChange={setName} placeholder="What was it?" label="Name" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span style={{ fontSize: 13.5, color: WM.ink2, flex: 1 }}>Amount (servings)</span>
+          <WRound onClick={() => step(-0.5)} label="Less" size={44}><span style={{ fontSize: 20 }}>−</span></WRound>
+          <input value={qty} onChange={e => changeQty(e.target.value)} inputMode="decimal" aria-label="Amount in servings" style={{ ...box, width: 70, textAlign: 'center' }} />
+          <WRound onClick={() => step(0.5)} label="More" size={44}><span style={{ fontSize: 20 }}>+</span></WRound>
+        </div>
+        <div role="radiogroup" aria-label="Meal" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {SLOTS.map(x => <button key={x.k} role="radio" aria-checked={slot === x.k} onClick={() => setSlot(x.k)} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, fontSize: 13, fontWeight: 600, background: slot === x.k ? WM.ink : WM.card, color: slot === x.k ? WM.cream : WM.ink2, boxShadow: slot === x.k ? 'none' : 'inset 0 0 0 1px ' + WM.line }}>{x.label}</button>)}
+        </div>
+        <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{touched ? 'Totals for the amount above, as you typed them.' : 'Totals for the amount above. Change any number to correct it.'}</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+          {keys.map(k => (
+            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
+              <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
+              <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: 76 }} />
+              <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
+            </label>
+          ))}
+        </div>
+        {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+        <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save changes</WPill>
+        <button onClick={() => confirmDel ? remove() : setConfirmDel(true)} style={{ ...wBtn, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.rose, borderRadius: 22, background: confirmDel ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={15} c={WM.rose} />{confirmDel ? 'Tap again to remove it' : 'Remove from ' + SLOT[row.slot].label}</button>
+      </div>
+    </WSheet>
+  );
+}
 function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedLog, onChrome }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
@@ -5200,6 +5270,22 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const [invite, setInvite] = React.useState(() => { try { return decodeGoalSet(localStorage.getItem(INTAKE_PENDING_SET)); } catch (e) { return null; } });
   React.useEffect(() => { if (!invite) { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} } }, []);
   const doneInvite = () => { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} setInvite(null); };
+  // changing or removing logged items, with Undo
+  const [editRow, setEditRow] = React.useState(null);
+  const [undo, setUndo] = React.useState(null); // { rows, label }
+  const [clearing, setClearing] = React.useState(null);
+  React.useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 8000); return () => clearTimeout(t); }, [undo]);
+  const removed = (rows, label) => setUndo({ rows, label: label || ('Removed ' + rows[0].name) });
+  const undoRemove = async () => {
+    const u = undo; setUndo(null);
+    if (!u) return;
+    const groups = {};
+    u.rows.forEach(r => { const key = String(r.day).slice(0, 10) + '|' + r.slot; (groups[key] = groups[key] || []).push(r); });
+    for (const key of Object.keys(groups)) {
+      const rs = groups[key];
+      try { await intake.addItems(String(rs[0].day).slice(0, 10), rs[0].slot, rs.map(r => ({ name: r.name, qty: r.qty, base: r.base, src: r.src })), { place_id: rs[0].place_id || null, visit_id: rs[0].visit_id || null }); } catch (e) {}
+    }
+  };
 
   if (intake.missing) return <IntakeSetupNeeded onRetry={intake.reload} />;
   if (intake.entries === null) return <div style={{ height: '100%', background: WM.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink3 }}>Setting the table…</div>;
@@ -5371,12 +5457,13 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
               {open && (
                 <div style={{ padding: '0 14px 12px 66px', display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {rows.map(r => (
-                    <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: WM.ink2, minHeight: 32 }}>
+                    <button key={r.id} onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: WM.ink2, minHeight: 40, textAlign: 'left', width: '100%' }}>
                       <span style={{ flex: 1, minWidth: 0 }}>{(Number(r.qty) !== 1 ? fracLabel(Number(r.qty)) + ' × ' : '') + r.name}{r.src ? <span style={{ color: WM.faint }}>{' · ' + r.src}</span> : null}</span>
-                      <span style={{ fontFamily: WM_MONO, fontSize: 12 }}>{r.n && r.n.kcal != null ? fmtInt(r.n.kcal) : '—'}</span>
-                      <button onClick={() => intake.removeEntries([r.id])} aria-label={'Remove ' + r.name} style={{ ...wBtn, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
-                    </div>
+                      <span style={{ fontFamily: WM_MONO, fontSize: 12 }}>{mk === 'fluid' ? (r.n && r.n.fluid != null ? fmtInt(r.n.fluid) + ' ml' : '—') : (r.n && r.n.kcal != null ? fmtInt(r.n.kcal) : '—')}</span>
+                      <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={13} c={WM.ink2} /></span>
+                    </button>
                   ))}
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>Tap an item to change its amount, meal or numbers, or remove it.</span>
                   {fromPlace && <button onClick={() => onOpenPlace && onOpenPlace(fromPlace.place_id)} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 32 }}>From your {placeName || 'visit'} →</button>}
                   {saving === s.k ? (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', paddingTop: 6 }}>
@@ -5384,7 +5471,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                       <WRound onClick={() => saveSlot(s.k)} label="Save this meal" bg={WM.clay}><Ic d={IP.check} size={16} c={WM.cream} sw={2.2} /></WRound>
                     </div>
                   ) : (
-                    <button onClick={() => { setSaving(s.k); setSaveName(''); }} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.ink2} />Save this meal</button>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <button onClick={() => { setSaving(s.k); setSaveName(''); }} style={{ ...wBtn, minHeight: 36, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.ink2} />Save this meal</button>
+                      <button onClick={() => { if (clearing === s.k) { intake.removeEntries(rows.map(r => r.id)); removed(rows, 'Removed ' + s.label.toLowerCase()); setClearing(null); setOpenSlot(null); } else setClearing(s.k); }} style={{ ...wBtn, minHeight: 36, padding: '0 10px', borderRadius: 18, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.rose, fontWeight: 600, background: clearing === s.k ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={14} c={WM.rose} />{clearing === s.k ? 'Tap again to remove all' : 'Remove whole meal'}</button>
+                    </div>
                   )}
                 </div>
               )}
@@ -5408,6 +5498,13 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
+      {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
+      {undo && (
+        <div role="status" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '8px 8px 8px 16px', borderRadius: 24, background: WM.ink, color: WM.cream, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, zIndex: 20 }}>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{undo.label}</span>
+          <button onClick={undoRemove} style={{ ...wBtn, minHeight: 36, padding: '0 14px', borderRadius: 18, background: 'rgba(255,248,239,0.16)', color: WM.cream, fontSize: 13.5, fontWeight: 600 }}>Undo</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -6151,10 +6248,19 @@ function QuickAdd({ onAdd, initialName }) {
 // ── weight ────────────────────────────────────────────────────────────────
 function IntakeWeight({ intake, onClose }) {
   const today = isoOf(new Date());
-  const last = intake.weights.length ? intake.weights[intake.weights.length - 1].kg : 70;
-  const todays = intake.weights.find(w => w.day === today);
-  const [entry, setEntry] = React.useState(todays ? todays.kg : last);
-  const [saved, setSaved] = React.useState(!!todays);
+  const yesterday = addDays(today, -1);
+  const latest = intake.weights.length ? intake.weights[intake.weights.length - 1] : null;
+  const last = latest ? latest.kg : 70;
+  // the day being logged: today by default; any earlier day can be added or fixed
+  const [day, setDay] = React.useState(today);
+  const startFor = (d) => { const on = intake.weights.find(w => w.day === d); if (on) return on.kg; const before = intake.weights.filter(w => w.day < d); return before.length ? before[before.length - 1].kg : last; };
+  const [entry, setEntry] = React.useState(() => startFor(today));
+  const [saved, setSaved] = React.useState(() => intake.weights.some(w => w.day === today));
+  const [showAll, setShowAll] = React.useState(false);
+  const [confirmDel, setConfirmDel] = React.useState(null);
+  const pickDay = (d) => { if (d > today || d < addDays(today, -730)) return; setDay(d); setEntry(startFor(d)); setSaved(intake.weights.some(w => w.day === d)); setConfirmDel(null); };
+  const dayName = (d) => (d === today ? 'Today, ' : d === yesterday ? 'Yesterday, ' : '') + dayLabel(d);
+  const history = intake.weights.slice().reverse();
   const [range, setRange] = React.useState(0);
   const [goal, setGoal] = React.useState(intake.settings.goalKg != null ? String(intake.settings.goalKg) : '');
   const days = [14, 92, 365][range];
@@ -6183,6 +6289,7 @@ function IntakeWeight({ intake, onClose }) {
         {!isNaN(goalKg) && <><line x1="0" y1={Y(goalKg)} x2={W} y2={Y(goalKg)} stroke="#8FA05A" strokeWidth="1" strokeDasharray="4 4" /><text x={W} y={Number(Y(goalKg)) - 6} textAnchor="end" fontFamily="Spline Sans Mono, monospace" fontSize="10" fill={WM.olive2}>{'goal ' + goalKg.toFixed(1)}</text></>}
         <polyline points={pts.map(p => X(p.day) + ',' + Y(p.kg)).join(' ')} fill="none" stroke="#E2C89A" strokeWidth="1.4" />
         <polyline points={pts.map(p => X(p.day) + ',' + Y(p.trend)).join(' ')} fill="none" stroke="#B07418" strokeWidth="2.6" strokeLinecap="round" />
+        {pts.map(p => <circle key={p.day} cx={X(p.day)} cy={Y(p.kg)} r={p.day === day ? 4.5 : 3} fill={p.day === day ? WM.clay : '#C99A52'} stroke={WM.honeyT} strokeWidth="1.2" />)}
       </svg>
     );
   }
@@ -6193,7 +6300,7 @@ function IntakeWeight({ intake, onClose }) {
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.honey2 }}><Ic d={IP.scale} size={16} c={WM.honey2} />Weight</span>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
           <span style={{ fontFamily: WM_MONO, fontWeight: 500, fontSize: 44, letterSpacing: '-0.02em' }}>{intake.weights.length ? last.toFixed(1) : '—'}</span>
-          <span style={{ fontFamily: WM_MONO, fontSize: 14, color: WM.ink2 }}>kg latest</span>
+          <span style={{ fontFamily: WM_MONO, fontSize: 14, color: WM.ink2 }}>{latest ? 'kg · ' + (latest.day === today ? 'today' : latest.day === yesterday ? 'yesterday' : dayLabel(latest.day)) : 'kg'}</span>
         </div>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {wc != null && <span style={chipSt(WM.honeyT, WM.honey2)}><Ic d={IP.trend} size={14} c={WM.honey2} />{(wc <= 0 ? '−' : '+') + Math.abs(wc).toFixed(1) + ' kg in 2 weeks'}</span>}
@@ -6204,10 +6311,21 @@ function IntakeWeight({ intake, onClose }) {
         <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, padding: 3, background: WM.peach2, borderRadius: 12 }}>
           {['2 weeks', '3 months', '1 year'].map((l, i) => <button key={l} role="tab" aria-selected={range === i} onClick={() => setRange(i)} style={{ ...wBtn, minHeight: 36, borderRadius: 9, fontFamily: WM_MONO, fontSize: 12, background: range === i ? WM.cream : 'transparent', color: WM.ink }}>{l}</button>)}
         </div>
-        <div style={{ padding: '14px 12px 10px', background: WM.honeyT, borderRadius: 22 }}>{chart}</div>
+        <div style={{ padding: '14px 12px 10px', background: WM.honeyT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {chart}
+          {pts.length >= 2 && <span style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: 11.5, color: WM.ink2, padding: '0 4px' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 7, height: 7, borderRadius: 4, background: '#C99A52' }} />Each weigh-in</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 16, height: 3, borderRadius: 2, background: '#B07418' }} />Trend (smooths out day-to-day water swings)</span>
+          </span>}
+        </div>
       </section>
       <section style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.ink2 }}><Ic d={IP.cal} size={15} c={WM.ink2} />Today, {dayLabel(today)}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button onClick={() => pickDay(addDays(day, -1))} aria-label="Previous day" style={{ ...wBtn, width: 40, height: 40, borderRadius: 20, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.back} size={16} c={WM.ink2} sw={2} /></button>
+          <span style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={IP.cal} size={15} c={WM.ink2} />{dayName(day)}</span>
+          <button onClick={() => pickDay(addDays(day, 1))} disabled={day >= today} aria-label="Next day" style={{ ...wBtn, width: 40, height: 40, borderRadius: 20, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: day >= today ? 0.35 : 1 }}><Ic d={IP.chev} size={16} c={WM.ink2} sw={2} /></button>
+        </div>
+        {day !== today && <span style={{ fontSize: 12.5, color: WM.ink3, textAlign: 'center' }}>{intake.weights.some(w => w.day === day) ? 'Change this day’s weigh-in, or go back to today.' : 'No weigh-in on this day yet. Add one if you forgot.'} <button onClick={() => pickDay(today)} style={{ ...wBtn, fontSize: 12.5, color: WM.clay2, fontWeight: 600 }}>Today</button></span>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <WRound onClick={() => { setEntry(e => Math.round((e - 0.1) * 10) / 10); setSaved(false); }} label="Decrease by 0.1 kg" size={52}><span style={{ fontSize: 22 }}>−</span></WRound>
           <span style={{ flex: 1, textAlign: 'center', fontFamily: WM_MONO, fontSize: 30 }}>{entry.toFixed(1)} <span style={{ fontSize: 14, color: WM.ink2 }}>kg</span></span>
@@ -6215,8 +6333,32 @@ function IntakeWeight({ intake, onClose }) {
         </div>
         {saved
           ? <div style={{ minHeight: 50, borderRadius: 25, background: WM.olive, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 600 }}><Ic d={IP.check} size={18} c={WM.cream} sw={2.2} />Saved</div>
-          : <WPill onClick={() => { intake.logWeight(today, entry); setSaved(true); }}><Ic d={IP.scale} size={18} c={WM.cream} />Save weight</WPill>}
+          : <WPill onClick={() => { intake.logWeight(day, entry); setSaved(true); }}><Ic d={IP.scale} size={18} c={WM.cream} />{day === today ? 'Save weight' : 'Save for ' + dayLabel(day)}</WPill>}
       </section>
+      {history.length > 0 && (
+        <section style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 600, color: WM.ink2 }}><span>Your weigh-ins</span><span style={{ fontWeight: 400, color: WM.ink3 }}>{history.length + (history.length === 1 ? ' day' : ' days')}</span></span>
+          <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, overflow: 'hidden' }}>
+            {(showAll ? history : history.slice(0, 10)).map((w, i, arr) => {
+              const prev = history[history.indexOf(w) + 1];
+              const diff = prev ? w.kg - prev.kg : null;
+              const on = w.day === day;
+              return (
+                <div key={w.day} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 6px 0 14px', minHeight: 52, background: on ? WM.peach4 : 'transparent', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+                  <button onClick={() => pickDay(w.day)} aria-label={'Change ' + dayLabel(w.day) + ', ' + w.kg + ' kg'} style={{ ...wBtn, flex: 1, minHeight: 52, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', color: WM.ink }}>
+                    <span style={{ flex: 1, fontSize: 14 }}>{w.day === today ? 'Today' : w.day === yesterday ? 'Yesterday' : dayLabel(w.day)}</span>
+                    {diff != null && <span style={{ fontFamily: WM_MONO, fontSize: 12, color: WM.ink3 }}>{(diff > 0 ? '+' : diff < 0 ? '−' : '±') + Math.abs(diff).toFixed(1)}</span>}
+                    <span style={{ fontFamily: WM_MONO, fontSize: 15, minWidth: 64, textAlign: 'right' }}>{Number(w.kg).toFixed(1) + ' kg'}</span>
+                  </button>
+                  <button onClick={() => { if (confirmDel === w.day) { intake.deleteWeight(w.day); setConfirmDel(null); if (w.day === day) setSaved(false); } else setConfirmDel(w.day); }} aria-label={confirmDel === w.day ? 'Tap again to remove ' + dayLabel(w.day) : 'Remove ' + dayLabel(w.day)} style={{ ...wBtn, minWidth: 40, height: 40, padding: confirmDel === w.day ? '0 10px' : 0, borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: WM.rose, background: confirmDel === w.day ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={14} c={confirmDel === w.day ? WM.rose : WM.ink3} />{confirmDel === w.day ? 'Remove' : ''}</button>
+                </div>
+              );
+            })}
+          </div>
+          {history.length > 10 && <button onClick={() => setShowAll(a => !a)} style={{ ...wBtn, minHeight: 40, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{showAll ? 'Show fewer' : 'Show all ' + history.length}</button>}
+          <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>Tap a day to change it. Each day keeps its own weigh-in; saving today never changes another day.</span>
+        </section>
+      )}
       <section style={{ padding: '18px 20px 0' }}>
         <div style={{ background: WM.honeyT, borderRadius: 22, padding: '14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -6355,7 +6497,7 @@ function IntakeSetInvite({ intake, invite, onDone }) {
     onDone();
   };
   return (
-    <WSheet onClose={onDone} title="A shared goal set">
+    <WSheet onClose={onDone} title="A shared goal set" fixed>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{(invite.by || 'Someone') + ' shared a set of nutrition goals with you.'}</span>
         <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
