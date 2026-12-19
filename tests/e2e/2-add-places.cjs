@@ -2,7 +2,7 @@ const { open } = require('./lib.cjs');
 (async () => {
   const t = await open(); const { pg, check, db } = t;
   const tab = async (k) => { await pg.locator('[data-tour=tab-' + k + ']').click(); await pg.waitForTimeout(500); };
-  check('A9 catch-up marked done (won\'t run again)', await pg.evaluate(() => !!localStorage.getItem('st7-links-caughtup-me')));
+  check('A9 catch-up marked done (won\'t run again)', await pg.evaluate(() => !!localStorage.getItem('st7-links-caughtup-v2-me')));
   await tab('tables');
   await t.shot('02-lists');
   let txt = await pg.locator('body').innerText();

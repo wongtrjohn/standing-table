@@ -2,7 +2,7 @@ const { open } = require('./lib.cjs');
 (async () => {
   const t = await open(); const { pg, check, db } = t;
   const s = await db(() => ({ links: __db.place_links.map(l => l.place_id + '>' + l.shared_place_id).sort(), j1: __db.places.find(p => p.id === 'j1'), j1v: __db.visits.filter(v => v.place_id === 'j1').map(v => [v.day, v.overall, v.shared_place_id || null, v.legacy]), sp5: __db.shared_places.find(p => p.id === 'sp5'), j5: __db.places.find(p => p.id === 'j5') }));
-  check('A1 catch-up links Burnt Ends and Odette only', JSON.stringify(s.links) === JSON.stringify(['j1>sp1', 'j5>sp5']), s.links);
+  check('A1 catch-up links Burnt Ends and Odette to their matches', s.links.includes('j1>sp1') && s.links.includes('j5>sp5'), s.links);
   check('A2 other Din Tai Fung branch (different address) not linked', !s.links.some(l => l.includes('sp4')));
   check('A3 past shared verdict (9) added as a visit, original review kept as a visit', s.j1v.length === 2 && s.j1v.some(v => v[1] === 9 && v[2] === 'sp1') && s.j1v.some(v => v[1] === 8 && v[3]), s.j1v);
   check('A4 journal score is the average of visits (8.5)', Number(s.j1.overall) === 8.5, s.j1.overall);

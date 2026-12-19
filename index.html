@@ -8175,11 +8175,13 @@ function useLinks(user, col, vs, intake, tables) {
   };
 
   // ── one-time catch-up: link the matches already there and bring my past
-  // shared verdicts into the journal as visits (where they aren't yet) ──
+  // shared verdicts into the journal as visits (where they aren't yet). A
+  // place I gave a verdict on that isn't in my journal at all is added, with
+  // that verdict as a dated visit — the same as a verdict given from now on ──
   const caught = React.useRef(false);
   React.useEffect(() => {
     if (!ready || caught.current || !col.places || !vs || !vs.loaded) return;
-    let key = 'st7-links-caughtup-' + user.id;
+    let key = 'st7-links-caughtup-v2-' + user.id;
     try { if (localStorage.getItem(key)) { caught.current = true; return; } } catch (e) {}
     caught.current = true;
     (async () => {
@@ -8187,7 +8189,15 @@ function useLinks(user, col, vs, intake, tables) {
         const ts = await window.socialApi.fetchSharedForPicker(user.id);
         for (const t of ts) for (const sp of t.places) {
           const place = journalFor(sp);
-          if (!place) continue;
+          if (!place) {
+            const r0 = sp.myReview;
+            if (r0 && r0.s) {
+              const v0 = { s: r0.s, overall: Number(r0.overall), again: r0.again == null ? null : r0.again, note: r0.note || null, spent: r0.spent == null ? null : Number(r0.spent), people: r0.people == null ? null : Number(r0.people) };
+              await addFromShared(sp, { day: String(r0.created_at || window.todayISO()).slice(0, 10), shared_place_id: sp.id,
+                s: v0.s, overall: v0.overall, again: v0.again, note: v0.note, spent: v0.spent, party: v0.people }, v0);
+            }
+            continue;
+          }
           await link(place.id, sp.id);
           await fillGaps(place, sp);
           const r = sp.myReview;
