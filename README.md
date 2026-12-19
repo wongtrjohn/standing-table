@@ -36,6 +36,20 @@ those days and your goals, never weight, places or reviews.
 You pick someone on a shared list with you, from all days or a day you choose, and they see your meals
 in their Intake under Shared with you while it's on. It goes one way, and stops if you no longer share a list.
 
+## Hawker dishes
+
+The Hawker tab and food search use `sg-foods.json`: about 1,700 dishes, snacks, desserts and drinks from the
+Health Promotion Board's SG FoodID (Singapore Food Insights Database), each for HPB's default serving.
+The app loads it the first time it's needed. To refresh it from HPB:
+
+```bash
+python3 tools/sg-foodid.py fetch /tmp/sgfoodid
+python3 tools/sg-foodid.py build /tmp/sgfoodid sg-foods.json
+```
+
+The fetch takes about 40 minutes (it pauses between requests). The few dishes SG FoodID doesn't list,
+and the order dishes appear in, are in `index.html` (`SG_DISHES_OTHER`, `SG_POPULAR`).
+
 ## Testing
 
 ```bash
