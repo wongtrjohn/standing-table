@@ -1448,6 +1448,7 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
             )}
           </div>
         )}
+        <BackToTop />
       </div>
       {selecting && (
         <div className="sans" style={{ flexShrink: 0, borderTop: '1px solid var(--line)', background: 'var(--paper)', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1513,6 +1514,72 @@ function HomeFeature({ kicker, title, line, cta, photo, onClick }) {
   );
 }
 
+function LayoutGlyph({ color = 'var(--ink-2)' }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="5" height="5" rx="1.3" stroke={color} strokeWidth="1.3" />
+      <rect x="9" y="2" width="5" height="5" rx="1.3" stroke={color} strokeWidth="1.3" />
+      <rect x="2" y="9" width="5" height="5" rx="1.3" stroke={color} strokeWidth="1.3" />
+      <rect x="9" y="9" width="5" height="5" rx="1.3" stroke={color} strokeWidth="1.3" />
+    </svg>
+  );
+}
+// what Home leads with
+const HOME_MODES = [
+  { k: 'food', title: 'Food reviews', line: 'Recent places, lists and your finest first; nutrition at the end' },
+  { k: 'nutrition', title: 'Your nutrition', line: 'Today’s intake first, then your places' },
+];
+function HomeLayoutMenu({ mode, onPick, onClose }) {
+  return (
+    <>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+      <div role="menu" aria-label="Home layout" className="sans fl-menu" style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 41, width: 264, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 32px rgba(28,24,21,0.16)', padding: 6, transformOrigin: 'top right' }}>
+        <div className="kl" style={{ padding: '8px 10px 6px' }}>Home layout</div>
+        {HOME_MODES.map(m => {
+          const on = mode === m.k;
+          return (
+            <button key={m.k} role="menuitemradio" aria-checked={on} onClick={() => onPick(m.k)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', background: on ? 'var(--paper-2)' : 'none', border: 'none', borderRadius: 12, padding: '10px', cursor: 'pointer' }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="serif" style={{ display: 'block', fontSize: 18, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15 }}>{m.title}</span>
+                <span className="serif it" style={{ display: 'block', fontSize: 13.5, color: 'var(--ink-3)', marginTop: 2, lineHeight: 1.3 }}>{m.line}</span>
+              </span>
+              <span style={{ width: 20, height: 20, borderRadius: 10, flexShrink: 0, border: on ? 'none' : '1.3px solid var(--line)', background: on ? 'var(--spot)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {on && <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="M1 4l2.6 2.6L9 1" stroke="var(--paper)" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+// "Back to top" at the end of a page; shows only when the page is long enough to need it
+function BackToTop({ warm }) {
+  const ref = React.useRef(null);
+  const [show, setShow] = React.useState(false);
+  const scroller = () => {
+    let n = ref.current && ref.current.parentElement;
+    while (n) { const o = getComputedStyle(n).overflowY; if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight) return n; n = n.parentElement; }
+    return null;
+  };
+  React.useEffect(() => {
+    const check = () => { const sc = scroller(); setShow(!!sc && sc.scrollHeight > sc.clientHeight * 1.6); };
+    check();
+    const t = setInterval(check, 1500);
+    return () => clearInterval(t);
+  }, []);
+  const go = () => { const sc = scroller(); if (sc) sc.scrollTo({ top: 0, behavior: flReduced() ? 'auto' : 'smooth' }); };
+  return (
+    <div ref={ref} style={{ display: 'flex', justifyContent: 'center', padding: show ? '30px 0 6px' : 0 }}>
+      {show && (
+        <button onClick={go} className="sans" style={{ display: 'flex', alignItems: 'center', gap: 7, minHeight: 40, padding: '0 16px', borderRadius: 20, border: '1px solid ' + (warm ? 'rgba(140,90,50,0.18)' : 'var(--line)'), background: 'transparent', color: warm ? '#5A4636' : 'var(--ink-2)', fontSize: 13.5, cursor: 'pointer', fontFamily: '"Jost",system-ui,sans-serif' }}>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 10.5V2M2.2 5.6L6 1.8l3.8 3.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          Back to top
+        </button>
+      )}
+    </div>
+  );
+}
 function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, onOpenPlace, onLog, onSearch, intakeCard, lists, tables, onOpenList, onOpenTable, onOpenLists }) {
   const now = new Date();
   const dateLine = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -1541,26 +1608,15 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       cta: 'Open', photo: p.photos && p.photos[0], onClick: () => onOpenPlace(p.id) };
   }
   const statusWord = { want: 'Wishlist', visited: 'Visited', reviewed: 'Reviewed' };
+  const [mode, setMode] = React.useState(() => { try { return localStorage.getItem('st7-home-mode') === 'nutrition' ? 'nutrition' : 'food'; } catch (e) { return 'food'; } });
+  const [layoutOpen, setLayoutOpen] = React.useState(false);
+  const pickMode = (m) => { setMode(m); setLayoutOpen(false); try { localStorage.setItem('st7-home-mode', m); } catch (e) {} };
 
-  return (
-    <div className="fl sans" style={{ height: '100%', overflowY: 'auto', background: 'var(--paper)', paddingBottom: 40 }}>
-      <div style={{ padding: '14px 22px 0' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 38 }}>
-          <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <window.HeadIconBtn label="Search your places" onClick={onSearch}><window.SearchGlyph /></window.HeadIconBtn>
-            <window.HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><window.PlusGlyph /></window.HeadIconBtn>
-          </div>
-        </div>
-        <div className="kl" style={{ marginTop: 22 }}>{dateLine}</div>
-        <h1 className="serif" style={{ margin: '8px 0 0', fontSize: 40, fontWeight: 500, lineHeight: 1.02, color: 'var(--ink)', letterSpacing: '-0.01em' }}>
-          {greetingFor(now)}{first ? ',' : '.'}
-          {first && <><br /><span style={{ fontStyle: 'italic', color: 'var(--spot)' }}>{first}.</span></>}
-        </h1>
-      </div>
-
-
-      <div style={{ padding: '22px 22px 0' }}>
+  const hasIntake = !!(intakeCard && intakeCard.props && intakeCard.props.intake && !intakeCard.props.intake.missing && intakeCard.props.intake.entries !== null);
+  // two layouts: food reviews first, or your nutrition first
+  const parts = {
+    feature: <React.Fragment key="feature">
+      <div style={{ padding: feature ? '34px 22px 0' : '22px 22px 0' }}>
         {feature
           ? <HomeFeature {...feature} />
           : (
@@ -1571,42 +1627,49 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
             </div>
           )}
       </div>
-
-      <HomeSection title="Your collection" tour="lanes">
-        {window.APP_LANES.map(l => (
-          <button key={l.key} onClick={() => onOpenLane(l.key)} style={{
-            width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
-            borderBottom: '1px solid var(--line-2)', padding: '15px 0', cursor: 'pointer', textAlign: 'left',
-          }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="serif" style={{ fontSize: 23, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>{l.tab}</div>
-              <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2 }}>{l.blurb}</div>
-            </div>
-            <span className="score" style={{ fontSize: 30, fontWeight: 500, color: l.key === 'visited' && count('visited') ? 'var(--spot)' : 'var(--ink-2)' }}>{count(l.key)}</span>
-            <svg width="7" height="12" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1l4.6 5-4.6 5" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
-        ))}
-      </HomeSection>
-
-      {top.length > 0 && (
-        <HomeSection title="Your finest" action="See all" onAction={() => onOpenLane('reviewed')}>
-          {top.map((p, i) => (
-            <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{
-              width: '100%', display: 'flex', alignItems: 'center', gap: 14, background: 'none', border: 'none',
-              borderBottom: i < top.length - 1 ? '1px solid var(--line-2)' : 'none', padding: '13px 0', cursor: 'pointer', textAlign: 'left',
-            }}>
-              <span className="serif it" style={{ width: 18, fontSize: 22, color: 'var(--ink-3)', textAlign: 'center', flexShrink: 0 }}>{i + 1}</span>
-              <window.PlaceThumb p={p} size={48} radius={10} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="serif" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[p.cuisine, p.hood].filter(Boolean).join(' · ')}</div>
-              </div>
-              <span className="score" style={{ fontSize: 26, color: 'var(--spot)' }}>{p.overall.toFixed(1)}</span>
-            </button>
-          ))}
+    </React.Fragment>,
+    nutrition: <React.Fragment key="nutrition">
+      {hasIntake && (
+        <HomeSection title="Your nutrition" action="Open" onAction={intakeCard.props.onOpen}>
+          {React.cloneElement(intakeCard, { inSection: true })}
         </HomeSection>
       )}
-
+    </React.Fragment>,
+    resume: <React.Fragment key="resume">
+      {resume && resume.label && (
+        <div style={{ padding: '26px 22px 0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line-2)', borderBottom: '1px solid var(--line-2)', padding: '10px 0' }}>
+            <button onClick={() => onResume && onResume(resume)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', flexShrink: 0 }}>Continue in</span>
+              <span className="serif" style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resume.label}</span>
+              <span style={{ color: 'var(--spot)', fontSize: 14 }}>→</span>
+            </button>
+            {onDismissResume && <button onClick={onDismissResume} aria-label="Dismiss" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 18, lineHeight: 1, padding: '0 2px' }}>×</button>}
+          </div>
+        </div>
+      )}
+    </React.Fragment>,
+    recent: <React.Fragment key="recent">
+      {recent.length > 0 && (
+        <section style={{ marginTop: 34 }}>
+          <div style={{ padding: '0 22px' }}>
+            <div style={{ paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+              <window.KLabel style={{ color: 'var(--ink-2)' }}>Recently added</window.KLabel>
+            </div>
+          </div>
+          <div className="hscroll" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '16px 22px 4px', scrollSnapType: 'x mandatory', scrollPaddingLeft: 22 }}>
+            {recent.map(p => (
+              <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{ flex: '0 0 132px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', scrollSnapAlign: 'start' }}>
+                <window.PlaceThumb p={p} size={132} radius={14} />
+                <div className="serif" style={{ fontSize: 16.5, fontWeight: 600, color: 'var(--ink)', marginTop: 8, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 1 }}>{statusWord[p.status] || ''}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+    </React.Fragment>,
+    lists: <React.Fragment key="lists">
       {(lists || tables) && (
         <HomeSection title="Your lists" action={(lists || []).length + (tables || []).length ? 'See all' : null} onAction={onOpenLists}>
           {(() => {
@@ -1636,41 +1699,74 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
           })()}
         </HomeSection>
       )}
-
-      {recent.length > 0 && (
-        <section style={{ marginTop: 34 }}>
-          <div style={{ padding: '0 22px' }}>
-            <div style={{ paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
-              <window.KLabel style={{ color: 'var(--ink-2)' }}>Recently added</window.KLabel>
+    </React.Fragment>,
+    collection: <React.Fragment key="collection">
+      <HomeSection title="Your collection" tour="lanes">
+        {window.APP_LANES.map(l => (
+          <button key={l.key} onClick={() => onOpenLane(l.key)} style={{
+            width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
+            borderBottom: '1px solid var(--line-2)', padding: '15px 0', cursor: 'pointer', textAlign: 'left',
+          }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="serif" style={{ fontSize: 23, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>{l.tab}</div>
+              <div className="serif it" style={{ fontSize: 14.5, color: 'var(--ink-3)', marginTop: 2 }}>{l.blurb}</div>
             </div>
-          </div>
-          <div className="hscroll" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '16px 22px 4px', scrollSnapType: 'x mandatory', scrollPaddingLeft: 22 }}>
-            {recent.map(p => (
-              <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{ flex: '0 0 132px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', scrollSnapAlign: 'start' }}>
-                <window.PlaceThumb p={p} size={132} radius={14} />
-                <div className="serif" style={{ fontSize: 16.5, fontWeight: 600, color: 'var(--ink)', marginTop: 8, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                <div className="serif it" style={{ fontSize: 13.5, color: 'var(--ink-3)', marginTop: 1 }}>{statusWord[p.status] || ''}</div>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {intakeCard || null}
-
-      {resume && resume.label && (
-        <div style={{ padding: '26px 22px 0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, borderTop: '1px solid var(--line-2)', borderBottom: '1px solid var(--line-2)', padding: '10px 0' }}>
-            <button onClick={() => onResume && onResume(resume)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <span className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', flexShrink: 0 }}>Continue in</span>
-              <span className="serif" style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resume.label}</span>
-              <span style={{ color: 'var(--spot)', fontSize: 14 }}>→</span>
+            <span className="score" style={{ fontSize: 30, fontWeight: 500, color: l.key === 'visited' && count('visited') ? 'var(--spot)' : 'var(--ink-2)' }}>{count(l.key)}</span>
+            <svg width="7" height="12" viewBox="0 0 7 12" aria-hidden="true"><path d="M1.2 1l4.6 5-4.6 5" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        ))}
+      </HomeSection>
+    </React.Fragment>,
+    finest: <React.Fragment key="finest">
+      {top.length > 0 && (
+        <HomeSection title="Your finest" action="See all" onAction={() => onOpenLane('reviewed')}>
+          {top.map((p, i) => (
+            <button key={p.id} onClick={() => onOpenPlace(p.id)} style={{
+              width: '100%', display: 'flex', alignItems: 'center', gap: 14, background: 'none', border: 'none',
+              borderBottom: i < top.length - 1 ? '1px solid var(--line-2)' : 'none', padding: '13px 0', cursor: 'pointer', textAlign: 'left',
+            }}>
+              <span className="serif it" style={{ width: 18, fontSize: 22, color: 'var(--ink-3)', textAlign: 'center', flexShrink: 0 }}>{i + 1}</span>
+              <window.PlaceThumb p={p} size={48} radius={10} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="serif" style={{ fontSize: 18, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[p.cuisine, p.hood].filter(Boolean).join(' · ')}</div>
+              </div>
+              <span className="score" style={{ fontSize: 26, color: 'var(--spot)' }}>{p.overall.toFixed(1)}</span>
             </button>
-            {onDismissResume && <button onClick={onDismissResume} aria-label="Dismiss" style={{ flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 18, lineHeight: 1, padding: '0 2px' }}>×</button>}
+          ))}
+        </HomeSection>
+      )}
+    </React.Fragment>,
+  };
+  // "Awaiting your verdict" sits below Your finest; the blank-journal welcome stays at the top
+  const order = (mode === 'nutrition'
+    ? ['nutrition', 'resume', 'recent', 'lists', 'collection', 'finest', 'feature']
+    : ['recent', 'resume', 'lists', 'collection', 'finest', 'feature', 'nutrition'])
+    .filter(k => feature || k !== 'feature');
+  if (!feature) order.unshift('feature');
+
+  return (
+    <div className="fl sans" style={{ height: '100%', overflowY: 'auto', background: 'var(--paper)', paddingBottom: 40 }}>
+      <div style={{ padding: '14px 22px 0' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 38 }}>
+          <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
+          <div style={{ display: 'flex', gap: 8, position: 'relative' }}>
+            <window.HeadIconBtn label="Home layout" active={layoutOpen} onClick={() => setLayoutOpen(o => !o)}><LayoutGlyph /></window.HeadIconBtn>
+            {layoutOpen && <HomeLayoutMenu mode={mode} onPick={pickMode} onClose={() => setLayoutOpen(false)} />}
+            <window.HeadIconBtn label="Search your places" onClick={onSearch}><window.SearchGlyph /></window.HeadIconBtn>
+            <window.HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><window.PlusGlyph /></window.HeadIconBtn>
           </div>
         </div>
-      )}
+        <div className="kl" style={{ marginTop: 22 }}>{dateLine}</div>
+        <h1 className="serif" style={{ margin: '8px 0 0', fontSize: 40, fontWeight: 500, lineHeight: 1.02, color: 'var(--ink)', letterSpacing: '-0.01em' }}>
+          {greetingFor(now)}{first ? ',' : '.'}
+          {first && <><br /><span style={{ fontStyle: 'italic', color: 'var(--spot)' }}>{first}.</span></>}
+        </h1>
+      </div>
 
+      <div key={mode} className="fade-up">{order.map(k => parts[k])}</div>
+
+      <BackToTop />
     </div>
   );
 }
@@ -1942,6 +2038,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
         {onOpenVisit && p.status !== 'want' && <window.PlaceVisits place={p} list={visits || []} onOpen={onOpenVisit} onNew={onNewVisit} />}
         <DetailPhotos photos={p.photos} />
         <DetailFacts p={p} extra={extra} />
+        <BackToTop />
       </div>
       {primary && <DetailPrimary label={primary.label} onClick={primary.onClick} />}
       {menu && <DetailMenu items={menuItems} onClose={() => setMenu(false)} />}
@@ -3191,6 +3288,7 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
             The Standing Table. Your places and photos are private to your account; reading works offline.
           </p>
         </div>
+        <BackToTop />
       </div>
 
       {msg && (
@@ -4221,6 +4319,7 @@ function GuideView({ handle }) {
             Keep your own table — The Standing Table
           </a>
         </div>
+        <BackToTop />
       </div>
     </div>
   );
@@ -4457,6 +4556,7 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
         <window.DetailNote note={p.note} label="Note" />
         <window.DetailPhotos photos={p.photos} />
         <window.DetailFacts p={p} extra={extra} />
+        <BackToTop />
       </div>
       <window.DetailPrimary label={primary.label} onClick={primary.onClick} />
       {menu && <window.DetailMenu items={menuItems} onClose={() => setMenu(false)} />}
@@ -5590,7 +5690,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const pins = [
     { id: 'protein', name: 'Protein', icon: IP.egg, frac: (t.protein || 0) / prot.goal, sub: fmtInt(t.protein || 0) + '/' + fmtInt(prot.goal) + ' g', color: WM.clay, track: '#F3CDB8', tint: WM.peach3 },
     { id: 'set', name: G.name, icon: G.icon === 'bone' ? IP.bone : IP.leaf, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length, color: WM.olive, track: WM.oliveTrack, tint: WM.oliveT },
-    { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + (wc2 != null ? (wc2 <= 0 ? ' ↓' : ' ↑') + Math.abs(wc2).toFixed(1) : '') : 'Log it', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
+    { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + ' kg' : 'Log it', sub2: { m: 'Male', f: 'Female' }[profOf(intake.settings).sex] || 'Sex not set', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
   ];
   const SUB_COLORS = [WM.clay, '#D98A4E', WM.honey, WM.clay2];
   const macroRows = G.show.map((k, i) => { const g = G.goal(k); const v = t[k] || 0; return { k, v, g, frac: v / g.goal, color: SUB_COLORS[i % 4] }; });
@@ -5659,6 +5759,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                 <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track}><Ic d={p.icon} size={24} c={p.color} /></WRing>
                 <span style={{ fontSize: 13.5, fontWeight: 600 }}>{p.name}</span>
                 <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: WM.ink2 }}>{p.sub}</span>
+                {p.sub2 && <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: -3 }}>{p.sub2}</span>}
                 <span style={{ position: 'absolute', top: 9, right: 10 }}><FlChev open={on} size={12} c={p.color} sw={2} /></span>
               </button>
             );
@@ -5818,6 +5919,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
           <button onClick={undoRemove} style={{ ...wBtn, minHeight: 36, padding: '0 14px', borderRadius: 18, background: 'rgba(255,248,239,0.16)', color: WM.cream, fontSize: 13.5, fontWeight: 600 }}>Undo</button>
         </div>
       )}
+      <BackToTop warm />
     </div>
   );
 }
@@ -6775,6 +6877,7 @@ function IntakeWeight({ intake, onClose }) {
           </div>
         </div>
       </section>
+      <BackToTop warm />
     </div>
   );
 }
@@ -7010,6 +7113,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
           </div>
         </FlCollapse>
         <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>These are general reference values for healthy adults: a starting point, not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease, diabetes or a fluid limit, or are pregnant.</span>
+        <BackToTop warm />
       </div>
     </div>
   );
@@ -7242,7 +7346,7 @@ function IntakeWeekCard({ intake, today }) {
     </section>
   );
 }
-function IntakeHomeCard({ intake, onOpen, nudge }) {
+function IntakeHomeCard({ intake, onOpen, nudge, inSection }) {
   const [done, setDone] = React.useState(null); // { text, ids }
   const [tapOpen, setTapOpen] = React.useState(false);
   const [busyKey, setBusyKey] = React.useState(null);
@@ -7277,7 +7381,7 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
   const met = keys.filter(k => metGoal(t[k], G.goal(k))).length;
   const wc = weightChange(intake.weights, 14);
   return (
-    <div style={{ padding: '22px 22px 0' }}>
+    <div style={{ padding: inSection ? '16px 0 0' : '22px 22px 0' }}>
       <div className={flashK === 'card' ? 'fl-glow' : undefined} style={{ background: fluidMain ? WM.sky : WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
         <button onClick={onOpen} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: 14, textAlign: 'left', color: WM.ink }}>
           <WRing size={60} r={25} stroke={5} frac={eaten / target} color={ringColor} track={fluidMain ? WM.skyTrack : WM.track}><Ic d={fluidMain ? IP.drop : IP.bowl} size={22} c={ringColor} sw={1.6} /></WRing>
@@ -8395,6 +8499,7 @@ function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, on
             </div>
           )}
         </div>
+        <BackToTop />
       </div>
       {menu && <window.DetailMenu items={menuItems} onClose={() => setMenu(null)} />}
     </div>
