@@ -2290,11 +2290,35 @@ function AFInput(props) {
   return <input {...props} className={'af-in ' + (props.className || '')} style={{ ...afInputStyle, ...props.style }} />;
 }
 
+// The place's name: labelled, and it wraps onto more lines rather than cutting a long name off.
+function AFName({ value, onChange }) {
+  const ref = React.useRef(null);
+  React.useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }, [value]);
+  return (
+    <AFField label="Name" style={{ marginTop: 18 }}>
+      <textarea ref={ref} rows={1} value={value} aria-label="Place name" placeholder="Name of the place"
+        onChange={e => onChange(e.target.value.replace(/\s*\n+\s*/g, ' '))}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }}
+        className="serif af-in" style={{ ...afInputStyle, fontSize: 24, fontWeight: 500, fontFamily: '"Cormorant Garamond",Georgia,serif', padding: '4px 0 7px', lineHeight: 1.2, resize: 'none', overflow: 'hidden', display: 'block' }} />
+    </AFField>
+  );
+}
+
+// a quiet box under the name, e.g. to say the details came from Google
+function AFNote({ children }) {
+  return <div className="sans" role="note" style={{ marginTop: 14, padding: '10px 14px', borderRadius: 14, background: 'var(--card)', border: '1px solid var(--line)', fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>{children}</div>;
+}
+
+// the same Save as the top bar, at the end of the form where your thumb is
+function AFSaveBottom({ onSave, label }) {
+  return <button type="button" onClick={onSave} className="sans" style={{ width: '100%', marginTop: 34, minHeight: 50, border: 'none', borderRadius: 999, background: 'var(--ink)', color: 'var(--paper)', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{label || 'Save'}</button>;
+}
+
 function AFSelect({ value, onChange, options }) {
   return (
     <div style={{ position: 'relative' }}>
       <select value={value} onChange={onChange} className="af-in" style={{ ...afInputStyle, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', paddingRight: 18 }}>
-        {options.map(c => <option key={c} value={c}>{c}</option>)}
+        {(value && !options.includes(value) ? [value].concat(options) : options).map(c => <option key={c} value={c}>{c}</option>)}
       </select>
       <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ position: 'absolute', right: 2, top: '50%', marginTop: -3, pointerEvents: 'none' }}>
         <path d="M1 1l4 4 4-4" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -2321,13 +2345,13 @@ function AFTopBar({ title, onCancel, onSave, canSave = true }) {
   );
 }
 
-// serif section heading with a hairline
+// section heading: a small label with a hairline, so it never competes with the name
 function AFSection({ title, note, children, first }) {
   return (
-    <section style={{ marginTop: first ? 26 : 40 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
-        <h2 className="serif" style={{ margin: 0, fontSize: 23, fontWeight: 500, color: 'var(--ink)' }}>{title}</h2>
-        {note && <span className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)' }}>{note}</span>}
+    <section style={{ marginTop: first ? 24 : 34 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, paddingBottom: 7, borderBottom: '1px solid var(--line)' }}>
+        <h2 className="sans" style={{ margin: 0, fontSize: 12, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--ink-2)' }}>{title}</h2>
+        {note && <span className="sans" style={{ fontSize: 12, color: 'var(--ink-3)' }}>{note}</span>}
       </div>
       {children}
     </section>
@@ -2580,6 +2604,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
     });
   };
   const reviewFlow = !!(place && forceStatus === 'reviewed');
+  const fromGoogle = !place && !!(prefill && prefill.name);
   const title = place ? (reviewFlow && place.status !== 'reviewed' ? 'Your review' : 'Edit place') : 'New place';
   const verdictSection = reviewed ? (
           <AFSection title="The verdict" first={reviewFlow}>
@@ -2632,8 +2657,8 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
         <AFError text={err} />
-        <input value={d.name} onChange={e => { set({ name: e.target.value }); if (err) setErr(null); }} placeholder="Name of the place"
-          aria-label="Place name" className="serif af-in" style={{ ...afInputStyle, marginTop: 18, fontSize: 32, fontWeight: 500, fontFamily: '"Cormorant Garamond",Georgia,serif', padding: '6px 0 8px', lineHeight: 1.15 }} />
+        <AFName value={d.name} onChange={v => { set({ name: v }); if (err) setErr(null); }} />
+        {fromGoogle && <AFNote>Filled in from Google. Check the details, choose where it stands, then save.</AFNote>}
 
         {reviewFlow && verdictSection}
         <AFSection title="The place" first={!reviewFlow}>
@@ -2645,7 +2670,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
               <AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
             </AFField>
           </div>
-          <AFField label="Address" hint="Optional — it puts the place on your map.">
+          <AFField label="Address" hint={d.lat != null ? 'On your map.' : 'Optional — it puts the place on your map.'}>
             <AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
           </AFField>
           <AFField label="Website">
@@ -2695,12 +2720,13 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
         <AFSection title="Photos" note="up to three">
           <AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
         </AFSection>
+        <AFSaveBottom onSave={save} label={place ? 'Save changes' : 'Save place'} />
       </div>
     </div>
   );
 }
 
-Object.assign(window, { AppForm, AFField, AFInput, AFChips, AFPhotos, AFAxisSlider, afInputStyle, afAreaStyle, AFSelect, AFTopBar, AFSection, AFSegment, AFPrice, AFAgain, AFOverall, AFSpend, AFError });
+Object.assign(window, { AppForm, AFField, AFInput, AFName, AFNote, AFSaveBottom, AFChips, AFPhotos, AFAxisSlider, afInputStyle, afAreaStyle, AFSelect, AFTopBar, AFSection, AFSegment, AFPrice, AFAgain, AFOverall, AFSpend, AFError });
 
 </script>
 <script type="text/babel">
@@ -4771,8 +4797,8 @@ function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
         <F.AFError text={err} />
-        <input value={d.name} onChange={e => { set({ name: e.target.value }); if (err) setErr(null); }} placeholder="Name of the place"
-          aria-label="Place name" className="serif af-in" style={{ ...F.afInputStyle, marginTop: 18, fontSize: 32, fontWeight: 500, fontFamily: '"Cormorant Garamond",Georgia,serif', padding: '6px 0 8px', lineHeight: 1.15 }} />
+        <F.AFName value={d.name} onChange={v => { set({ name: v }); if (err) setErr(null); }} />
+        {!place && prefill && prefill.name && <F.AFNote>Filled in from Google. Check the details, then save.</F.AFNote>}
 
         <F.AFSection title="The place" first>
           <div style={{ display: 'flex', gap: 18 }}>
@@ -4783,7 +4809,7 @@ function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
               <F.AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
             </F.AFField>
           </div>
-          <F.AFField label="Address" hint="Optional — it puts the place on the map.">
+          <F.AFField label="Address" hint={d.lat != null ? 'On the map.' : 'Optional — it puts the place on the map.'}>
             <F.AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
           </F.AFField>
           <F.AFField label="Website">
@@ -4808,6 +4834,7 @@ function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
         <F.AFSection title="Photos" note="up to three">
           <F.AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
         </F.AFSection>
+        <F.AFSaveBottom onSave={save} label={place ? 'Save changes' : 'Add to the list'} />
       </div>
     </div>
   );
@@ -8609,12 +8636,12 @@ function IntakeFriendLog({ intake, person, onClose }) {
 function IntakeSharedWithMe({ intake, onOpen }) {
   const [open, setOpen] = React.useState(false);
   const list = intake.sharedWithMe || [];
-  if (!list.length) return null;
   return (
     <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
-      <IntakeFoldHead title="Shared with you" sub={list.length === 1 ? list[0].name : list.length + ' people'} open={open} onClick={() => setOpen(o => !o)} label={'Shared with you: ' + list.length + (list.length === 1 ? ' person' : ' people') + '. ' + (open ? 'Hide' : 'Show')} />
+      <IntakeFoldHead title="Shared with you" sub={!list.length ? 'No one yet' : list.length === 1 ? list[0].name : list.length + ' people'} open={open} onClick={() => setOpen(o => !o)} label={'Shared with you: ' + (list.length ? list.length + (list.length === 1 ? ' person' : ' people') : 'no one yet') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
         <div style={{ display: 'flex', flexDirection: 'column', padding: '0 0 6px' }}>
+          {!list.length && <p style={{ margin: '2px 0 8px', fontSize: 13, color: WM.ink3, lineHeight: 1.5 }}>No one is sharing their meals with you yet. When someone on one of your shared lists adds you under Sharing, their food log shows up here.</p>}
           {list.map((p, i) => (
             <button key={p.owner} onClick={() => onOpen(p)} aria-label={'Open ' + p.name + '’s food log'} style={{ ...wBtn, minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', borderTop: i ? '1px solid ' + WM.line2 : 'none', color: WM.ink }}>
               <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.peach3, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 16, color: WM.clay2 }}>{String(p.name || '?').trim().charAt(0).toUpperCase()}</span>
