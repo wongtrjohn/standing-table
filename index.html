@@ -263,6 +263,47 @@ function FlCollapse({ open, children, style, className }) {
   if (!mounted) return null;
   return <div className={'fl-collapse' + (className ? ' ' + className : '')} data-open={shown ? '1' : '0'} aria-hidden={shown ? undefined : true}><div style={style}>{children}</div></div>;
 }
+// A pop-up menu drawn above everything else. It sits in the page's top layer
+// (so later sections, cards or animations can never paint over it), opens
+// under its trigger, stays inside the app's edges and flips up when there is no
+// room below. Put it inside the trigger's position:relative wrapper.
+function PopLayer({ open, onClose, align = 'left', gap = 6, className, style, role, label, children }) {
+  const probe = React.useRef(null), menu = React.useRef(null);
+  const [pos, setPos] = React.useState(null);
+  const place = React.useCallback(() => {
+    const host = probe.current && probe.current.parentElement, m = menu.current;
+    if (!host || !m) return;
+    const a = host.getBoundingClientRect();
+    const root = document.getElementById('root');
+    const fr = root ? root.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+    const L = Math.max(0, fr.left) + 8, R = Math.min(window.innerWidth, fr.right) - 8;
+    const w = Math.min(m.offsetWidth, R - L), h = m.offsetHeight;
+    let left = align === 'right' ? a.right - w : a.left;
+    left = Math.max(L, Math.min(left, R - w));
+    let top = a.bottom + gap, up = false;
+    if (top + h > window.innerHeight - 8 && a.top - gap - h > 8) { top = a.top - gap - h; up = true; }
+    setPos({ left, top, maxWidth: R - L, up });
+  }, [align, gap]);
+  React.useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    place();
+    const on = () => place();
+    window.addEventListener('resize', on);
+    window.addEventListener('scroll', on, true);
+    return () => { window.removeEventListener('resize', on); window.removeEventListener('scroll', on, true); };
+  }, [open, place]);
+  if (!open) return null;
+  return (
+    <>
+      <span ref={probe} aria-hidden="true" style={{ display: 'none' }} />
+      {ReactDOM.createPortal(
+        <div className="fl">
+          <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 900 }} />
+          <div ref={menu} role={role} aria-label={label} className={className} style={{ ...(style || {}), position: 'fixed', zIndex: 901, left: pos ? pos.left : 0, top: pos ? pos.top : 0, maxWidth: pos ? pos.maxWidth : undefined, boxSizing: 'border-box', visibility: pos ? 'visible' : 'hidden', transformOrigin: (pos && pos.up ? 'bottom ' : 'top ') + align }}>{children}</div>
+        </div>, document.body)}
+    </>
+  );
+}
 // a chevron that turns over instead of swapping icons
 function FlChev({ open, size = 14, c, sw }) {
   return <span className="fl-chev" data-open={open ? '1' : '0'} aria-hidden="true"><Ic d={IP.down} size={size} c={c} sw={sw} /></span>;
@@ -1257,7 +1298,7 @@ function FilterMenuItem({ selected, onClick, children }) {
   );
 }
 
-function FilterPill({ label, value, options, onChange, formatValue }) {
+function FilterPill({ label, value, options, onChange, formatValue, allLabel }) {
   const [open, setOpen] = React.useState(false);
   const active = value != null;
   const shown = active ? (formatValue ? formatValue(value) : value) : label;
@@ -1273,23 +1314,17 @@ function FilterPill({ label, value, options, onChange, formatValue }) {
         <span>{shown}</span>
         <span style={{ fontSize: 8, opacity: 0.75 }}>▾</span>
       </button>
-      {open && (
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-          <div className="sans fl-menu" style={{
-            position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 41,
+      <PopLayer open={open} onClose={() => setOpen(false)} label={label} className="sans fl-menu" style={{
             background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
             boxShadow: '0 8px 28px rgba(28,24,21,0.16)', padding: 6, minWidth: 156,
             maxHeight: 256, overflowY: 'auto',
           }}>
-            <FilterMenuItem selected={value == null} onClick={() => { onChange(null); setOpen(false); }}>All {label.toLowerCase()}</FilterMenuItem>
+            <FilterMenuItem selected={value == null} onClick={() => { onChange(null); setOpen(false); }}>{'All ' + (allLabel || label.toLowerCase() + 's')}</FilterMenuItem>
             {options.map(opt => (
               <FilterMenuItem key={String(opt.val)} selected={value === opt.val} onClick={() => { onChange(opt.val); setOpen(false); }}>{opt.label}</FilterMenuItem>
             ))}
             {!options.length && <div className="sans" style={{ padding: '8px 10px', fontSize: 12.5, color: 'var(--ink-3)' }}>None yet</div>}
-          </div>
-        </>
-      )}
+      </PopLayer>
     </div>
   );
 }
@@ -1593,8 +1628,7 @@ const HOME_MODES = [
 function HomeLayoutMenu({ mode, onPick, onClose }) {
   return (
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-      <div role="menu" aria-label="Home layout" className="sans fl-menu" style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 41, width: 264, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 32px rgba(28,24,21,0.16)', padding: 6, transformOrigin: 'top right' }}>
+      <PopLayer open onClose={onClose} align="right" gap={8} role="menu" label="Home layout" className="sans fl-menu" style={{ width: 264, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 32px rgba(28,24,21,0.16)', padding: 6 }}>
         <div className="kl" style={{ padding: '8px 10px 6px' }}>Home layout</div>
         {HOME_MODES.map(m => {
           const on = mode === m.k;
@@ -1610,7 +1644,7 @@ function HomeLayoutMenu({ mode, onPick, onClose }) {
             </button>
           );
         })}
-      </div>
+      </PopLayer>
     </>
   );
 }
@@ -4535,11 +4569,7 @@ function TableMeta({ table, members }) {
             {members.length === 1 ? 'Just you so far' : members.map(m => m.name).join(', ')}
           </span>
         </button>
-        {open && (
-          <>
-            <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-            <div className="sans fl-menu" style={{
-              position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 41,
+        <PopLayer open={open} onClose={() => setOpen(false)} label="Members" className="sans fl-menu" style={{
               background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
               boxShadow: '0 8px 28px rgba(28,24,21,0.16)', padding: '10px 12px',
               minWidth: 180, maxWidth: 280, maxHeight: 240, overflowY: 'auto',
@@ -4552,9 +4582,7 @@ function TableMeta({ table, members }) {
                 ))}
                 {!members.length && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>No members yet.</span>}
               </div>
-            </div>
-          </>
-        )}
+        </PopLayer>
       </div>
       <button onClick={copy} className="sans" title={'Invite code ' + table.code} style={{
         flexShrink: 0, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
