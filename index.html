@@ -5604,7 +5604,7 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
   if (onClick) return <button onClick={onClick} aria-label={label || name} aria-pressed={on} style={{ ...wBtn, ...st }}>{ini}</button>;
   return <span style={st} aria-hidden="true">{ini}</span>;
 }
-// "Set my nutrition goals": a calm dusk card at the top of Intake. With no goal
+// "Set your nutrition goals": a calm dusk card at the top of Intake. With no goal
 // set yet it says "Start here" and explains that a starter goal is in use.
 function IntakeGoalsButton({ set, name, main, target, onClick, compact }) {
   const fresh = !set;
@@ -5613,7 +5613,7 @@ function IntakeGoalsButton({ set, name, main, target, onClick, compact }) {
       <span style={{ width: 40, height: 40, borderRadius: 20, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={20} c={WM.cream} /></span>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         {fresh && <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#DCEBDD' }}>Start here</span>}
-        <span style={{ fontSize: 15.5, fontWeight: 600 }}>{fresh ? 'Set your nutrition goals' : 'My nutrition goals'}</span>
+        <span style={{ fontSize: 15.5, fontWeight: 600 }}>{fresh ? 'Set your nutrition goals' : 'Your nutrition goals'}</span>
         <span style={{ fontSize: 12.5, opacity: 0.86, lineHeight: 1.35, ...(fresh ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>{fresh ? 'Pick Basics, Liquid diet, Bone or your own. Until then a starter ' + fmtAmt(target, main) + ' ' + NUT[main].u + ' is used.' : '“' + name + '” · ' + NUT[main].label + ' ' + fmtAmt(target, main) + ' ' + NUT[main].u}</span>
       </span>
       <Ic d={IP.chev} size={16} c={WM.cream} />
@@ -5981,10 +5981,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div className={flashK === 'goal' ? 'fl-glow' : undefined} style={{ borderRadius: 24, overflow: 'hidden', boxShadow: '0 10px 24px -16px rgba(30,60,40,0.55)' }}>
-          <button onClick={() => setSetOpen(o => !o)} aria-expanded={setOpen} aria-label={'My Nutrition Goal: ' + setMet + ' of ' + setKeys.length + ' met. ' + (setOpen ? 'Hide' : 'Show') + ' the set in use'} style={{ ...wBtn, width: '100%', minHeight: 104, padding: '16px 18px', background: 'linear-gradient(120deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 16, textAlign: 'left' }}>
+          <button onClick={() => setSetOpen(o => !o)} aria-expanded={setOpen} aria-label={'Your nutrition goals: ' + setMet + ' of ' + setKeys.length + ' met. ' + (setOpen ? 'Hide' : 'Show') + ' the set in use'} style={{ ...wBtn, width: '100%', minHeight: 104, padding: '16px 18px', background: 'linear-gradient(120deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 16, textAlign: 'left' }}>
             <WRing size={68} r={28} stroke={6} frac={setKeys.length ? setMet / setKeys.length : 0} color={WM.cream} track="rgba(255,248,239,0.26)" fill="rgba(255,248,239,0.12)"><Ic d={G.icon === 'bone' ? IP.bone : IP.target} size={26} c={WM.cream} /></WRing>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.85 }}>{setOpen ? 'Set in use' : 'My Nutrition Goal'}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.85 }}>{setOpen ? 'Set in use' : 'Your nutrition goals'}</span>
               <span key={setOpen ? 'n' : 'm'} className="fl-pop" style={{ fontFamily: WM_SERIF, fontSize: 26, fontWeight: 600, lineHeight: 1.05, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{setOpen ? G.name : setMet + ' of ' + setKeys.length + ' met'}</span>
               <span style={{ fontSize: 12.5, opacity: 0.88 }}>{setOpen ? setMet + ' of ' + setKeys.length + ' met ' + (isToday ? 'today' : 'that day') : 'Tap for the set in use'}</span>
             </span>
@@ -6129,7 +6129,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={16} c={WM.honey2} sw={1.8} /></span>
         </button>
       </div>
-      {isToday && <div style={{ paddingTop: 18 }}><IntakeWeekCard intake={intake} today={today} /></div>}
+      <div style={{ paddingTop: 18 }}>
+        <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
+        {isToday && <IntakeWeekCard intake={intake} today={today} />}
+      </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
       {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
@@ -6526,6 +6529,36 @@ function intakeUsuals(intake, slot, opts) {
     })
     .filter((x, i, all) => !hidden[x.key])
     .slice(0, o.max || 3);
+}
+// ── most eaten: the meals you've had most often, whatever the slot ──
+// Each day's meal (e.g. Ensure Plus + Water at breakfast) is one combination;
+// combinations you've had at least twice, most often first.
+function intakeMostEaten(intake, max) {
+  const rows = intake.entries || [];
+  const groups = {};
+  rows.forEach(r => { const k = String(r.day).slice(0, 10) + '|' + r.slot; (groups[k] = groups[k] || []).push(r); });
+  const cand = {};
+  Object.keys(groups).forEach(k => {
+    const day = k.slice(0, 10), sl = k.slice(11);
+    const rs = groups[k].slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    const sig = rs.map(intakeItemSig).sort().join('+');
+    if (!sig) return;
+    const c = cand[sig] || (cand[sig] = { sig, count: 0, slots: {}, last: '', rows: rs });
+    c.count += 1; c.slots[sl] = (c.slots[sl] || 0) + 1;
+    if (day >= c.last) { c.last = day; c.rows = rs; }
+  });
+  const savedBySig = {};
+  (intake.saved || []).forEach(m => { const sig = (m.items || []).map(intakeItemSig).sort().join('+'); if (sig) savedBySig[sig] = m; });
+  return Object.values(cand)
+    .filter(c => c.count >= 2)
+    .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
+    .slice(0, max || 10)
+    .map(c => {
+      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null }));
+      const m = savedBySig[c.sig];
+      const top = Object.keys(c.slots).sort((a, b) => c.slots[b] - c.slots[a])[0];
+      return { key: m ? 'm:' + m.id : 'h:' + c.sig, kind: m ? 'meal' : 'usual', name: m ? m.name : intakeComboName(items), items, count: c.count, slot: top, last: c.last };
+    });
 }
 // the main metric in force on screen (set by Intake and Log food), for lists that don't get intake
 let INTAKE_MK = 'kcal';
@@ -7333,7 +7366,7 @@ function IntakeWeight({ intake, onClose }) {
   );
 }
 
-// ── My Nutrition Goals: up to 5 sets, each built from presets and metrics ──
+// ── Your nutrition goals: up to 5 sets, each built from presets and metrics ──
 // An item with no override follows the recommendation (auto); presets with an
 // override (e.g. Muscle's 1.6 g/kg protein) store it as a fixed choice.
 function setItemDefault(k, over) {
@@ -7465,9 +7498,9 @@ function IntakeSetInvite({ intake, invite, onDone }) {
           <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{x.items.filter(it => it.k !== x.main).map(it => NUT[it.k].label).join(', ')}</span>
         </div>
         <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>Goals by body weight and recommended amounts use your own weight, age and sex. You can change anything after adding it.</span>
-        {full ? <span role="alert" style={{ fontSize: 13.5, color: WM.rose, lineHeight: 1.45 }}>You already have 5 sets. Delete one in My Nutrition Goals, then open the link again.</span> : (<>
+        {full ? <span role="alert" style={{ fontSize: 13.5, color: WM.rose, lineHeight: 1.45 }}>You already have 5 sets. Delete one in Your nutrition goals, then open the link again.</span> : (<>
           <WPill onClick={() => add(true)} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Add and use it</WPill>
-          <WPill kind="soft" onClick={() => add(false)} style={{ width: '100%' }}>Add to my sets</WPill>
+          <WPill kind="soft" onClick={() => add(false)} style={{ width: '100%' }}>Add to your sets</WPill>
         </>)}
         <button onClick={onDone} style={{ ...wBtn, minHeight: 44, fontSize: 14, color: WM.ink2, fontWeight: 600 }}>Not now</button>
       </div>
@@ -7494,7 +7527,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
   const chip = (on) => ({ ...wBtn, minHeight: 40, padding: '0 16px', borderRadius: 20, background: on ? WM.clay : WM.cream, color: on ? WM.cream : WM.ink, fontSize: 13.5, fontWeight: 600 });
   return (
     <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title="My Nutrition Goals" />
+      <WTop onBack={onClose} title="Your nutrition goals" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ background: WM.honeyT, borderRadius: 20, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5, fontWeight: 600 }}><Ic d={IP.scale} size={17} c={WM.honey2} />About you</span>
@@ -7527,7 +7560,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', margin: '4px 4px 0' }}>
-          <span style={{ fontFamily: WM_SERIF, fontSize: 24, fontWeight: 600 }}>My sets</span>
+          <span style={{ fontFamily: WM_SERIF, fontSize: 24, fontWeight: 600 }}>Your sets</span>
           <span style={{ fontSize: 12.5, color: WM.ink3 }}>{sets.length + ' of ' + INTAKE_MAX_SETS}</span>
         </div>
         {sets.length === 0 && (
@@ -7741,7 +7774,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
         )}
 
         {sectionHead('Other metrics', <span style={{ fontSize: 12, color: WM.ink3 }}>{d.show.length + ' of 4 under the ring'}</span>)}
-        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the My Nutrition Goal bubble.</span>
+        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the Your nutrition goals bubble.</span>
         {others.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, margin: '0 4px' }}>None yet. Add a preset above, or a metric below.</span>}
         {others.map(it => row(it, false))}
         <button onClick={() => setAdding(o => !o)} aria-expanded={adding} style={{ ...wBtn, minHeight: 46, borderRadius: 23, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={adding ? IP.up : IP.plus} size={15} c={WM.ink2} sw={2} />New metric</button>
@@ -7769,7 +7802,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
           <span style={{ width: 40, height: 24, borderRadius: 12, background: d.shared ? WM.olive : '#D8CBB8', position: 'relative', flexShrink: 0 }}><span style={{ position: 'absolute', top: 3, left: d.shared ? 19 : 3, width: 18, height: 18, borderRadius: 9, background: WM.cream }} /></span>
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             <span>Share with friends</span>
-            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>{intake.setsShareOk === false ? 'Needs a one-time database step: run supabase/shared_sets.sql in Supabase. The Share button on My sets works without it.' : 'People on your shared lists can add a copy from New set. Only the goals are shared, never your logs, weight or age.'}</span>
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>{intake.setsShareOk === false ? 'Needs a one-time database step: run supabase/shared_sets.sql in Supabase. The Share button on Your sets works without it.' : 'People on your shared lists can add a copy from New set. Only the goals are shared, never your logs, weight or age.'}</span>
           </span>
         </button>
         {set && <button onClick={() => confirmDel ? del() : setConfirmDel(true)} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13, color: WM.rose, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.trash} size={14} c={WM.rose} />{confirmDel ? 'Tap again to delete this set' : 'Delete this set'}</button>}
@@ -7777,6 +7810,75 @@ function IntakeSetEditor({ intake, set, onClose }) {
       </div>
       <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}><WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save set</WPill></div>
     </div>
+  );
+}
+
+// ── Your Meals: saved meals and what you eat most, each one opens to its items ──
+function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
+  const saved = (intake.saved || []).map(m => ({ key: 'm:' + m.id, kind: 'meal', name: m.name, slot: m.slot, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
+  const most = intakeMostEaten(intake, 10);
+  const [tab, setTab] = React.useState(saved.length || !most.length ? 'saved' : 'most');
+  const [open, setOpen] = React.useState(null);
+  const [all, setAll] = React.useState(false);
+  if (!saved.length && !most.length) return null;
+  const list = tab === 'saved' ? saved : most;
+  const shown = all ? list : list.slice(0, 4);
+  const pick = (k) => { setTab(k); setOpen(null); setAll(false); };
+  const slotFor = (m) => SLOT[m.slot] ? m.slot : slotForNow();
+  return (
+    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600 }}>Your Meals</span>
+        <span style={{ fontSize: 12, color: WM.ink3 }}>{tab === 'saved' ? saved.length + ' saved' : 'from your log'}</span>
+      </div>
+      <div role="tablist" aria-label="Your Meals" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
+        {[['saved', 'Saved Meals', IP.bookmark], ['most', 'Most Eaten', IP.star]].map(([k, l, ic]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => pick(k)} style={{ ...wBtn, minHeight: 40, borderRadius: 999, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><Ic d={ic} size={14} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
+        ))}
+      </div>
+      {!list.length && (
+        <div style={{ padding: '12px 4px', fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{tab === 'saved'
+          ? 'No saved meals yet. Open a meal above and tap Save as a meal.'
+          : 'Nothing yet. Meals you have on two or more days show up here.'}</div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {shown.map((m, i) => {
+          const s = SLOT[m.slot] || SLOT.lunch;
+          const on = open === m.key;
+          const tot = intakeMealBase(m.items);
+          const sl = slotFor(m);
+          const busy = adding === m.key + sl;
+          const sub = m.items.length + ' item' + (m.items.length === 1 ? '' : 's') + ' · ' + (tot[INTAKE_MK] != null ? intakeMainAmt(tot[INTAKE_MK], INTAKE_MK) : fmtInt(tot.kcal || 0) + ' kcal') + (tab === 'most' ? ' · had ' + m.count + ' times' : (SLOT[m.slot] ? ' · usually ' + s.label.toLowerCase() : ''));
+          return (
+            <div key={m.key} style={{ borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+              <button onClick={() => setOpen(on ? null : m.key)} aria-expanded={on} style={{ ...wBtn, width: '100%', minHeight: 56, padding: '6px 2px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+                <span style={{ width: 36, height: 36, borderRadius: 18, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={tab === 'saved' ? IP.bookmark : IP[s.icon]} size={16} c={s.ink} /></span>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
+                  <span style={{ fontSize: 12, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</span>
+                </span>
+                <FlChev open={on} size={13} c={WM.ink3} sw={2} />
+              </button>
+              <FlCollapse open={on}>
+                <div style={{ margin: '0 0 10px', padding: '8px 12px 10px', background: WM.peach4, borderRadius: 16, display: 'flex', flexDirection: 'column' }}>
+                  {m.items.map((it, j) => (
+                    <div key={j} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40, borderTop: j ? '1px solid rgba(168,64,28,0.12)' : 'none' }}>
+                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                        <span style={{ fontSize: 13.5, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
+                        {it.base && it.base.protein != null && <span style={{ fontSize: 11.5, color: WM.ink3 }}>{fmtAmt(Number(it.base.protein) * it.qty, 'protein') + ' g protein'}</span>}
+                      </span>
+                      <IntakeAmt base={it.base} mult={it.qty} />
+                    </div>
+                  ))}
+                  <button onClick={() => onAdd(sl, m)} disabled={!!adding} style={{ ...wBtn, marginTop: 8, minHeight: 40, borderRadius: 20, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 13.5, fontWeight: 600, opacity: adding && !busy ? 0.6 : 1 }}><Ic d={busy ? IP.check : IP.plus} size={14} c={WM.cream} sw={2.2} />{'Add to ' + SLOT[sl].label.toLowerCase() + (isToday ? '' : ' that day')}</button>
+                </div>
+              </FlCollapse>
+            </div>
+          );
+        })}
+      </div>
+      {list.length > 4 && <button onClick={() => setAll(a => !a)} style={{ ...wBtn, minHeight: 36, fontSize: 13, fontWeight: 600, color: WM.clay2 }}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
+    </section>
   );
 }
 
@@ -8279,7 +8381,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
