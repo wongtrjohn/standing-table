@@ -5937,7 +5937,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   React.useEffect(() => { if (!invite) { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} } }, []);
   // share links carry the goals in use; keep them in step when the goals change
   React.useEffect(() => { if (intake.loadShares && intake.entries !== null && !intake.missing) { intake.loadShares(); intake.loadViewers(); intake.loadSharedWithMe(); } }, [intake.entries === null, intake.missing]);
-  const goalSnap = intake.entries === null ? '' : JSON.stringify(intakeGoalsSnapshot(intakeGoals(intake)));
+  const goalSnap = intake.entries === null ? '' : JSON.stringify(intakeShareSnapshot(intake));
   React.useEffect(() => {
     if (!goalSnap || !intake.shares) return;
     intake.shares.forEach(x => { if (intakeCanon(x.goals || null) !== intakeCanon(JSON.parse(goalSnap))) intake.updateShare(x.id, { goals: JSON.parse(goalSnap) }).catch(() => {}); });
@@ -5986,7 +5986,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} onAdded={(sl) => { setScreen(null); setOpenSlot(sl); flash(sl); }} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} />;
-  if (screen && screen.kind === 'shares') { const goals = intakeGoalsSnapshot(intakeGoals(intake)); return <IntakeSharesScreen intake={{ ...intake, addShare: (p) => intake.addShare({ ...p, goals }), addViewer: (p) => intake.addViewer({ ...p, goals }) }} onClose={() => setScreen(null)} />; }
+  if (screen && screen.kind === 'shares') { const goals = intakeShareSnapshot(intake); return <IntakeSharesScreen intake={{ ...intake, addShare: (p) => intake.addShare({ ...p, goals }), addViewer: (p) => intake.addViewer({ ...p, goals }) }} onClose={() => setScreen(null)} />; }
   if (screen && screen.kind === 'friend') return <IntakeFriendLog intake={intake} person={screen.person} onClose={() => setScreen(null)} />;
 
   const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
@@ -8035,6 +8035,28 @@ function intakeGoalsSnapshot(G) {
   [G.main].concat(G.keys).forEach(k => { const g = G.goal(k); goals[k] = { goal: g.goal, type: g.type }; });
   return { name: G.name, main: G.main, keys: G.keys, goals };
 }
+// what a share carries: the goals, and ml per serving of your drinks by name (your app works
+// ml out from your products when an item has none, so the viewer needs the same numbers)
+function intakeShareSnapshot(intake) {
+  const snap = intakeGoalsSnapshot(intakeGoals(intake));
+  const ml = {};
+  let size = 0;
+  intakeProducts(intake).forEach(p => {
+    const v = p && p.n && Number(p.n.fluid);
+    const k = String((p && p.name) || '').trim().toLowerCase().slice(0, 80);
+    if (!(v > 0) || !k || ml[k] != null || size > 15000) return;
+    ml[k] = Math.round(v * 100) / 100; size += k.length + 12;
+  });
+  return Object.keys(ml).length ? { ...snap, ml } : snap;
+}
+// a shared log's foods, with ml filled in from the drinks the share carries
+function intakeSharedRows(entries, snap) {
+  const rows = (Array.isArray(entries) ? entries : []).map(r => ({ ...r, day: String(r.day).slice(0, 10), n: r.n || {}, base: r.base || {} }));
+  const ml = snap && snap.ml && typeof snap.ml === 'object' ? snap.ml : null;
+  if (!ml) return rows;
+  const products = Object.keys(ml).filter(k => Number(ml[k]) > 0).map(k => ({ name: k, n: { fluid: Number(ml[k]) } }));
+  return intakeFillFluid(rows, products);
+}
 // …and back into what the summary needs; null if it isn't usable
 function intakeGoalsFromSnapshot(x) {
   if (!x || typeof x !== 'object' || !NUT[x.main] || !x.goals || typeof x.goals !== 'object') return null;
@@ -8398,7 +8420,7 @@ function IntakeSharesScreen({ intake, onClose }) {
 function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
   const [open, setOpen] = React.useState(null);
   const G = intakeGoalsFromSnapshot(data.goals) || { name: 'Goals', main: 'kcal', keys: [], goal: () => ({ goal: 2100, type: 'target' }) };
-  const rows = (Array.isArray(data.entries) ? data.entries : []).map(r => ({ ...r, day: String(r.day).slice(0, 10), n: r.n || {} }));
+  const rows = intakeSharedRows(data.entries, data.goals);
   const byDay = {};
   rows.forEach(r => { (byDay[r.day] = byDay[r.day] || []).push(r); });
   const days = Object.keys(byDay).sort().reverse();

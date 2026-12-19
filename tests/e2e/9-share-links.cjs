@@ -12,11 +12,15 @@ const { open } = require('./lib.cjs');
       e('a2', iso(0), 'dinner', 'Fish soup', { kcal: 350, protein: 28 }),
       e('b1', iso(2), 'lunch', 'Laksa', { kcal: 650, protein: 20 }),
       e('c1', iso(20), 'lunch', 'Nasi lemak', { kcal: 800, protein: 18 }),
+      // someone else's liquid day: no ml stored on the food, only in the share's drinks
+      { id: 'x1', owner: 'f1', day: iso(1), slot: 'breakfast', name: 'Ensure Plus (vanilla)', qty: 2, base: { kcal: 356 }, n: { kcal: 712 }, created_at: iso(1) + 'T08:00:00Z' },
     ];
     const goals = { name: 'Basics', main: 'kcal', keys: ['protein'], goals: { kcal: { goal: 1000, type: 'max' }, protein: { goal: 50, type: 'min' } } };
     db.intake_shares = [
       { id: 'sh1', owner: 'me', token: 'on'.repeat(20), label: 'Dietitian', from_day: iso(6), to_day: null, active: true, goals, created_at: '2026-01-01' },
       { id: 'sh3', owner: 'me', token: 'al'.repeat(20), label: null, from_day: null, to_day: null, active: true, goals, created_at: '2026-01-03' },
+      { id: 'sh4', owner: 'f1', token: 'fl'.repeat(20), label: null, from_day: null, to_day: null, active: true, created_at: '2026-01-04',
+        goals: { name: 'Liquid', main: 'fluid', keys: ['kcal'], goals: { fluid: { goal: 1500, type: 'min' }, kcal: { goal: 1800, type: 'target' } }, ml: { 'ensure plus (vanilla)': 237 } } },
       { id: 'sh2', owner: 'me', token: 'of'.repeat(20), label: 'Old', from_day: iso(30), to_day: iso(1), active: false, goals, created_at: '2026-01-02' },
     ];
   })();`;
@@ -74,6 +78,7 @@ const { open } = require('./lib.cjs');
   await pg.locator('[data-tour=tab-intake]').click(); await pg.waitForTimeout(1200);
   const synced = await pg.evaluate(() => window.__db.intake_shares[0].goals);
   check('V link goals follow the goals in use', synced && synced.name !== 'Basics', synced);
+  check('V link carries drink ml', synced && synced.ml && synced.ml['ensure plus (vanilla)'] > 0, synced && synced.ml);
   await pg.evaluate(() => { const g = { name: 'Basics', main: 'kcal', keys: ['protein'], goals: { kcal: { goal: 1000, type: 'max' }, protein: { goal: 50, type: 'min' } } }; window.__db.intake_shares.forEach(x => { x.goals = g; }); });
   await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'on'.repeat(20)); });
   await pg.reload(); await pg.waitForTimeout(1200);
@@ -94,6 +99,15 @@ const { open } = require('./lib.cjs');
   await pg.reload(); await pg.waitForTimeout(1200);
   const allBody = await pg.locator('body').innerText();
   check('V all-days link shows every day', /All days, and new ones/.test(allBody) && /3\s*days logged/.test(allBody), allBody.slice(0, 400));
+
+  await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'fl'.repeat(20)); });
+  await pg.reload(); await pg.waitForTimeout(1200);
+  const flBody = await pg.locator('body').innerText();
+  check('V liquid day shows ml worked out from the drinks', /474 ml · goal not met/.test(flBody), flBody.slice(0, 500));
+  await pg.getByRole('button', { name: /: main goal not met/ }).first().click(); await pg.waitForTimeout(600);
+  const flOpen = await pg.locator('body').innerText();
+  check('V liquid items and goal in ml', /2 × Ensure Plus \(vanilla\)\s*\n?\s*Breakfast\s*\n?\s*474 ml/.test(flOpen) && /Fluid\s*\n?\s*474 ml/.test(flOpen), flOpen.slice(0, 900));
+  await t.shot('93-share-view-liquid');
 
   await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'of'.repeat(20)); });
   await pg.reload(); await pg.waitForTimeout(1200);
