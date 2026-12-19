@@ -22,14 +22,17 @@ const { open } = require('./lib.cjs');
   const card = sum.locator('xpath=ancestor::section[1]');
   let o = await order(card, ['Sodium', 'Protein', 'Fat']);
   check('O summary in the set’s order', o.ok, o.ix);
-  await card.getByRole('radio', { name: 'Label order' }).click(); await W();
+  await card.getByRole('radio', { name: 'US label' }).click(); await W();
   o = await order(card, ['Fat', 'Sodium', 'Protein']);
-  check('O summary in label order', o.ok, o.ix);
+  check('O summary in US label order', o.ok, o.ix);
+  await card.getByRole('radio', { name: 'SG label' }).click(); await W();
+  o = await order(card, ['Protein', 'Fat', 'Sodium']);
+  check('O summary in Singapore label order', o.ok, o.ix);
   await t.shot('110-label-order');
   // kept after closing and opening
   await sum.click(); await W(500); await sum.click(); await W();
-  check('O label order kept', await card.getByRole('radio', { name: 'Label order' }).getAttribute('aria-checked') === 'true');
-  await card.getByRole('radio', { name: 'Your order' }).click(); await W();
+  check('O label order kept', await card.getByRole('radio', { name: 'SG label' }).getAttribute('aria-checked') === 'true');
+  await card.getByRole('radio', { name: 'Yours' }).click(); await W();
   o = await order(card, ['Sodium', 'Protein', 'Fat']);
   check('O back to the set’s order', o.ok, o.ix);
 
@@ -48,11 +51,16 @@ const { open } = require('./lib.cjs');
   check('O under-ring list follows it', set.show.join() === 'sodium,protein', set.show);
 
   await pg.getByRole('button', { name: 'Edit Mine' }).click(); await W();
-  await pg.getByRole('button', { name: 'Sort like a food label' }).click(); await W(200);
+  await pg.getByRole('button', { name: 'Sort like a Singapore label' }).click(); await W(200);
+  const moves = await pg.evaluate(() => [...document.querySelectorAll('button[aria-label$=" up"]')].map(b => b.getAttribute('aria-label').replace(/^Move | up$/g, '')).join());
+  check('O sort like a Singapore label', moves === 'Protein,Fat,Sodium', moves);
+  await pg.getByRole('button', { name: 'Sort like a US label' }).click(); await W(200);
   await pg.getByRole('button', { name: 'Move Protein up' }).click(); await W(200);
   await pg.getByRole('button', { name: 'Save set' }).click(); await W();
   set = await pg.evaluate(() => window.__db.intake_settings[0].settings.sets[0]);
-  check('O sort like a label, then a move', set.items.map(i => i.k).join() === 'kcal,fat,protein,sodium', set.items.map(i => i.k));
+  check('O sort like a US label, then a move', set.items.map(i => i.k).join() === 'kcal,fat,protein,sodium', set.items.map(i => i.k));
+  check('O Singapore label order', await pg.evaluate(() => intakeLabelSort(['sodium', 'fiber', 'sugar', 'carbs', 'satfat', 'fat', 'protein', 'calcium', 'fluid'], 'sg').join()) === 'protein,fat,satfat,carbs,sugar,fiber,sodium,calcium,fluid');
+  check('O an earlier “label” choice reads as US', await pg.evaluate(() => intakeOrderKey('label')) === 'us');
   await pg.getByRole('button', { name: 'Back' }).first().click(); await W(800);
 
   // ── other screens follow the set ─────────────────────────────────────────

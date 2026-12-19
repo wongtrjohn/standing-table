@@ -5193,15 +5193,26 @@ function goalStatus(v, g) {
   if (g.type === 'target') return v > g.goal * 1.05 ? over : v >= g.goal * 0.8 ? met : short;
   return v >= g.goal ? met : short;
 }
-// The order nutrients appear on a food label: the US Nutrition Facts panel's required lines,
-// then its optional vitamins and minerals in the order the FDA lists them. Fluid isn't on
-// labels, so it goes last; anything else follows in the app's own order.
-const LABEL_ORDER = ['kcal', 'fat', 'satfat', 'sodium', 'carbs', 'fiber', 'sugar', 'protein', 'vitd', 'calcium', 'iron', 'potassium',
-  'vita', 'vitc', 'vitk', 'b6', 'folate', 'b12', 'phosphorus', 'magnesium', 'zinc', 'copper', 'manganese', 'fluid'];
-function intakeLabelSort(keys) {
-  const ix = (k) => { const i = LABEL_ORDER.indexOf(k); return i < 0 ? 100 + NUTS.findIndex(n => n.k === k) : i; };
+// The order nutrients appear on food labels. Fluid isn't on labels, so it goes last;
+// anything else follows in the app's own order.
+//   us: the US Nutrition Facts panel's required lines, then its optional vitamins and
+//       minerals in the order the FDA lists them
+//   sg: Singapore's Nutrition Information Panel (HPB): energy, protein, fat, saturated fat,
+//       carbohydrate with sugar under it, dietary fibre, sodium. Singapore sets no order for
+//       vitamins and minerals, so they follow in the US order
+const LABEL_TAIL = ['vitd', 'calcium', 'iron', 'potassium', 'vita', 'vitc', 'vitk', 'b6', 'folate', 'b12', 'phosphorus', 'magnesium', 'zinc', 'copper', 'manganese', 'fluid'];
+const LABEL_ORDERS = {
+  us: ['kcal', 'fat', 'satfat', 'sodium', 'carbs', 'fiber', 'sugar', 'protein'].concat(LABEL_TAIL),
+  sg: ['kcal', 'protein', 'fat', 'satfat', 'carbs', 'sugar', 'fiber', 'sodium'].concat(LABEL_TAIL),
+};
+const LABEL_NAMES = { us: 'US label', sg: 'Singapore label' };
+function intakeLabelSort(keys, std) {
+  const order = LABEL_ORDERS[std] || LABEL_ORDERS.us;
+  const ix = (k) => { const i = order.indexOf(k); return i < 0 ? 100 + NUTS.findIndex(n => n.k === k) : i; };
   return keys.slice().sort((a, b) => ix(a) - ix(b));
 }
+// the goal order a person chose: 'set', 'us' or 'sg' ('label' was the US order)
+function intakeOrderKey(v) { return v === 'sg' ? 'sg' : v === 'us' || v === 'label' ? 'us' : 'set'; }
 function intakeActiveSet(st) { return ((st && st.sets) || []).find(x => x.id === st.activeSet) || null; }
 // everything the screens need to know about today's goals
 function intakeGoals(intake) {
@@ -7771,9 +7782,9 @@ function IntakeSetEditor({ intake, set, onClose }) {
     const next = rest.slice(); next.splice(j, 0, next.splice(i, 1)[0]);
     return { ...x, items: main.concat(next) };
   });
-  const labelSort = () => setD(x => {
+  const labelSort = (std) => setD(x => {
     const main = x.items.filter(it => it.k === x.main), rest = x.items.filter(it => it.k !== x.main);
-    const ks = intakeLabelSort(rest.map(it => it.k));
+    const ks = intakeLabelSort(rest.map(it => it.k), std);
     return { ...x, items: main.concat(ks.map(k => rest.find(it => it.k === k))) };
   });
   const useRec = (k) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { k, auto: true } : it) }));
@@ -7909,7 +7920,11 @@ function IntakeSetEditor({ intake, set, onClose }) {
 
         {sectionHead('Other metrics', <span style={{ fontSize: 12, color: WM.ink3 }}>{d.show.length + ' of 4 under the ring'}</span>)}
         <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the Your nutrition goals bubble. Use the arrows to set their order, which the goals, Daily summary and what you share follow.</span>
-        {others.length > 1 && <button onClick={labelSort} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, padding: '0 14px', borderRadius: 18, background: WM.peach2, color: WM.ink, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.down} size={13} c={WM.clay2} sw={2.2} />Sort like a food label</button>}
+        {others.length > 1 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {['sg', 'us'].map(std => <button key={std} onClick={() => labelSort(std)} style={{ ...wBtn, minHeight: 36, padding: '0 14px', borderRadius: 18, background: WM.peach2, color: WM.ink, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.down} size={13} c={WM.clay2} sw={2.2} />{'Sort like a ' + LABEL_NAMES[std]}</button>)}
+          </div>
+        )}
         {others.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, margin: '0 4px' }}>None yet. Add a preset above, or a metric below.</span>}
         {others.map((it, i) => row(it, false, i, others.length))}
         <button onClick={() => setAdding(o => !o)} aria-expanded={adding} style={{ ...wBtn, minHeight: 46, borderRadius: 23, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={adding ? IP.up : IP.plus} size={15} c={WM.ink2} sw={2} />New metric</button>
@@ -8035,7 +8050,7 @@ function intakeWeek(intake, todayIso) {
 // ── Daily summary: the day's food in one list, biggest in the main metric first,
 // then how the goals went. It can be shared as text (share sheet or clipboard).
 // Same food logged more than once that day is put together.
-// order: 'set' (as in the set) or 'label' (food label order)
+// order: 'set' (as in the set), 'us' or 'sg' (that food label's order)
 function intakeDaySummary(G, rows, order) {
   const mk = G.main;
   const t = sumN(rows);
@@ -8059,7 +8074,8 @@ function intakeDaySummary(G, rows, order) {
   items.forEach(it => { it.slots.sort((a, b) => SLOTS.findIndex(s => s.k === a) - SLOTS.findIndex(s => s.k === b)); });
   const goal = (k) => { const g = G.goal(k); return { k, g, v: t[k], st: goalStatus(t[k], g) }; };
   const main = goal(mk);
-  const others = (order === 'label' ? intakeLabelSort(G.keys) : G.keys).map(goal);
+  const ok = intakeOrderKey(order);
+  const others = (ok === 'set' ? G.keys : intakeLabelSort(G.keys, ok)).map(goal);
   return { G, mk, t, items, main, others, met: others.filter(x => metGoal(x.v, x.g)).length };
 }
 // JSON with keys in a fixed order (the database reorders them), to compare two values
@@ -8146,8 +8162,9 @@ function IntakeFoldHead({ title, sub, open, onClick, label }) {
 // one day's food (biggest first) and how its goals went; used by the Daily summary and shared links
 // switches the goals between the set's own order and food label order
 function IntakeOrderSwitch({ order, onOrder }) {
-  const opt = (k, l) => <button key={k} role="radio" aria-checked={order === k} onClick={() => onOrder(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: order === k ? WM.card : 'transparent', color: order === k ? WM.ink : WM.ink2, fontSize: 11.5, fontWeight: 600, boxShadow: order === k ? '0 1px 3px rgba(60,40,20,0.15)' : 'none' }}>{l}</button>;
-  return <div role="radiogroup" aria-label="Order of the goals" style={{ display: 'inline-flex', padding: 2, borderRadius: 17, background: 'rgba(62,107,79,0.12)', flexShrink: 0 }}>{opt('set', 'Your order')}{opt('label', 'Label order')}</div>;
+  const cur = intakeOrderKey(order);
+  const opt = (k, l) => <button key={k} role="radio" aria-checked={cur === k} onClick={() => onOrder(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: cur === k ? WM.card : 'transparent', color: cur === k ? WM.ink : WM.ink2, fontSize: 11.5, fontWeight: 600, boxShadow: cur === k ? '0 1px 3px rgba(60,40,20,0.15)' : 'none' }}>{l}</button>;
+  return <div role="radiogroup" aria-label="Order of the goals: yours, or as on a US or Singapore food label" style={{ display: 'inline-flex', padding: 2, borderRadius: 17, background: 'rgba(62,107,79,0.12)', flexShrink: 0 }}>{opt('set', 'Yours')}{opt('us', 'US label')}{opt('sg', 'SG label')}</div>;
 }
 function IntakeDayBody({ s, isToday, children, order, onOrder }) {
   const mk = s.mk;
