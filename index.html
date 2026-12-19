@@ -93,11 +93,61 @@
   .fl .pulse-pill{animation:flPulse .75s ease-out 2 both;border-radius:999px;display:inline-flex;}
   @media (prefers-reduced-motion: reduce){ .fl .pulse,.fl .pulse-pill{animation:none;} }
   @media (prefers-reduced-motion: reduce){ .fl .fade-up{animation:none;} }
-  .fl button,.fl [role="button"]{transition:transform .09s ease, filter .09s ease;}
-  .fl button:active,.fl [role="button"]:active{transform:scale(0.96);filter:brightness(0.97);}
+  /* ── motion: press, ripple, release spring, expand, sheets, success glow ──
+     Press uses the individual "scale"/"translate" properties so it adds to
+     any inline transform a button already has. Durations follow the usual
+     guidance: press-in ~100ms, release spring ~400ms, expand ~300ms. */
+  .fl button,.fl [role="button"]{transition:background-color .22s ease,color .22s ease,box-shadow .22s ease,opacity .22s ease;-webkit-tap-highlight-color:transparent;}
+  .fl [data-fl-press]{scale:var(--fl-s,.97);translate:0 .5px;filter:brightness(.97);transition:scale .1s cubic-bezier(.2,0,0,1),translate .1s cubic-bezier(.2,0,0,1),filter .1s ease;}
+  .fl [data-fl-rel]{animation:flRel .44s cubic-bezier(.3,.7,.4,1) both;}
+  @keyframes flRel{0%{scale:var(--fl-s,.97);}45%{scale:1.012;}100%{scale:1;}}
+  .fl-rip{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;}
+  .fl-rip>i{position:absolute;left:var(--x);top:var(--y);width:var(--d);height:var(--d);margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2);border-radius:50%;background:currentColor;opacity:.13;transform:scale(0);animation:flRipIn .5s cubic-bezier(.2,.8,.2,1) forwards;transition:opacity .38s ease;}
+  .fl-rip.out>i{opacity:0;}
+  @keyframes flRipIn{to{transform:scale(1);}}
+  /* expand / collapse to the content's natural height */
+  .fl-collapse{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .24s ease;}
+  .fl-collapse[data-open="1"]{grid-template-rows:1fr;opacity:1;}
+  .fl-collapse>div{overflow:hidden;min-height:0;}
+  .fl-chev{display:inline-flex;transition:transform .3s cubic-bezier(.2,.8,.2,1);}
+  .fl-chev[data-open="1"]{transform:rotate(180deg);}
+  /* list rows arrive one after another */
+  .fl-stagger>*{animation:flFadeUp .34s cubic-bezier(.2,.8,.2,1) backwards;}
+  .fl-stagger>*:nth-child(2){animation-delay:.04s;} .fl-stagger>*:nth-child(3){animation-delay:.08s;}
+  .fl-stagger>*:nth-child(4){animation-delay:.12s;} .fl-stagger>*:nth-child(5){animation-delay:.16s;}
+  .fl-stagger>*:nth-child(n+6){animation-delay:.2s;}
+  /* sheets rise from the bottom, the backdrop fades */
+  @keyframes flSheetUp{from{transform:translateY(100%);}to{transform:none;}}
+  @keyframes flSheetDown{from{transform:none;}to{transform:translateY(100%);}}
+  @keyframes flScrimIn{from{background-color:rgba(42,33,27,0);}}
+  @keyframes flScrimOut{to{background-color:rgba(42,33,27,0);}}
+  .fl-sheet-bg{animation:flScrimIn .26s ease backwards;}
+  .fl-sheet{animation:flSheetUp .38s cubic-bezier(.2,.9,.25,1) backwards;}
+  .fl-sheet-bg[data-closing]{animation:flScrimOut .24s ease forwards;}
+  .fl-sheet-bg[data-closing] .fl-sheet{animation:flSheetDown .24s cubic-bezier(.5,0,.75,.2) forwards;}
+  /* toasts and undo bars slide in */
+  @keyframes flToast{from{opacity:0;transform:translateY(14px) scale(.97);}to{opacity:1;transform:none;}}
+  .fl-toast{animation:flToast .36s cubic-bezier(.2,.9,.25,1.15) backwards;}
+  /* something just landed: a warm glow ring and a small lift */
+  @keyframes flGlow{0%{box-shadow:0 0 0 0 rgba(201,87,46,.38);}70%{box-shadow:0 0 0 10px rgba(201,87,46,0);}100%{box-shadow:0 0 0 0 rgba(201,87,46,0);}}
+  @keyframes flLand{0%{scale:1;}35%{scale:1.018;}100%{scale:1;}}
+  .fl-glow{animation:flGlow .9s ease-out 1,flLand .5s cubic-bezier(.3,.7,.4,1) 1;}
+  @keyframes flPop{0%{transform:scale(.6);opacity:0;}60%{transform:scale(1.15);opacity:1;}100%{transform:scale(1);}}
+  .fl-pop{animation:flPop .36s cubic-bezier(.3,.7,.4,1) backwards;display:inline-flex;}
+  /* tab switches cross-fade with a short rise */
+  @keyframes flTabIn{from{opacity:0;transform:translateY(5px);}to{opacity:1;transform:none;}}
+  .fl-tabin{animation:flTabIn .28s cubic-bezier(.2,.8,.2,1) backwards;}
+  @keyframes flMenu{from{opacity:0;transform:translateY(-4px) scale(.96);}to{opacity:1;transform:none;}}
+  .fl-menu{animation:flMenu .2s cubic-bezier(.2,.8,.2,1) backwards;transform-origin:top left;}
+  .fl-navind{position:absolute;left:50%;top:50%;width:56px;height:30px;margin:-15px 0 0 -28px;border-radius:15px;background:rgba(201,87,46,0.12);transform:scaleX(.3);opacity:0;transition:transform .34s cubic-bezier(.2,.9,.25,1.2),opacity .2s ease;pointer-events:none;}
+  .fl-navind[data-on="1"]{transform:none;opacity:1;}
+  .fl-ring-arc{transition:stroke-dasharray .7s cubic-bezier(.2,.8,.2,1),stroke .3s ease,opacity .2s ease;}
+  .fl-bar-fill{transition:width .6s cubic-bezier(.2,.8,.2,1),background-color .3s ease;}
   @media (prefers-reduced-motion: reduce){
-    .fl button,.fl [role="button"]{transition:none;}
-    .fl button:active,.fl [role="button"]:active{transform:none;filter:none;}
+    .fl [data-fl-press]{scale:none;translate:none;transition:none;}
+    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
+    .fl-rip{display:none;}
+    .fl-collapse,.fl-chev,.fl-navind,.fl-ring-arc,.fl-bar-fill{transition:none;}
   }
   .fl ::-webkit-scrollbar{width:8px;height:8px;}
   .fl ::-webkit-scrollbar-thumb{background:rgba(28,24,21,0.18);border-radius:4px;}
@@ -108,6 +158,149 @@
   el.textContent = css;
   document.head.appendChild(el);
 })();
+
+// ── Motion helpers shared by every screen ─────────────────────────────────
+function flReduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+// a short buzz on phones that support it (Android Chrome; iPhone Safari has no web vibration)
+function flHaptic(kind) {
+  try { if (navigator.vibrate && !flReduced()) navigator.vibrate(kind === 'success' ? [10, 50, 14] : kind === 'warn' ? [18, 40, 18] : 8); } catch (e) {}
+}
+// Press feedback for everything tappable: it sinks a little (by a few pixels,
+// whatever its size), a soft ripple spreads from the finger, and on release it
+// springs back. Touches that turn into a scroll are ignored.
+(function flPress() {
+  if (window.__flPress) return; window.__flPress = 1;
+  const SKIP = 'input,textarea,select,option,.leaflet-container,[data-nopress]';
+  let cur = null, pend = null, sx = 0, sy = 0, rip = null;
+  const pick = (e) => {
+    const t = e.target;
+    if (!t || !t.closest || t.closest(SKIP)) return null;
+    const root = t.closest('.fl');
+    if (!root) return null;
+    const b = t.closest('button,[role="button"],a[href],summary');
+    if (b && root.contains(b)) return (b.disabled || b.getAttribute('aria-disabled') === 'true') ? null : b;
+    let n = t, i = 0;
+    while (n && n !== root && i < 5) { if (getComputedStyle(n).cursor === 'pointer') return n; n = n.parentElement; i++; }
+    return null;
+  };
+  const fadeRip = () => {
+    const r = rip; rip = null;
+    if (!r) return;
+    r.classList.add('out');
+    setTimeout(() => { if (r.parentNode) r.parentNode.removeChild(r); }, 420);
+  };
+  const start = (el, x, y) => {
+    cur = el;
+    const r = el.getBoundingClientRect();
+    const m = Math.max(r.width, r.height) || 1;
+    el.style.setProperty('--fl-s', String(Math.max(0.955, Math.min(0.988, 1 - 5 / m))));
+    el.removeAttribute('data-fl-rel');
+    el.setAttribute('data-fl-press', '');
+    // ripple: only inside buttons and button-like controls, and not over photos
+    try {
+      const cs = getComputedStyle(el);
+      if (cs.display !== 'inline' && r.width > 0) {
+        if (cs.position === 'static') { el.style.position = 'relative'; el.__flPos = 1; }
+        const wrap = document.createElement('span');
+        wrap.className = 'fl-rip'; wrap.setAttribute('aria-hidden', 'true');
+        const dot = document.createElement('i');
+        const px = x - r.left, py = y - r.top;
+        const d = 2 * Math.hypot(Math.max(px, r.width - px), Math.max(py, r.height - py));
+        dot.style.setProperty('--x', px + 'px'); dot.style.setProperty('--y', py + 'px'); dot.style.setProperty('--d', d + 'px');
+        wrap.appendChild(dot); el.appendChild(wrap); rip = wrap;
+      }
+    } catch (e) {}
+  };
+  const end = (ok) => {
+    clearTimeout(pend && pend.t);
+    if (pend && ok) { const p = pend; pend = null; start(p.el, p.x, p.y); }
+    pend = null;
+    const el = cur; cur = null;
+    fadeRip();
+    if (!el) return;
+    el.removeAttribute('data-fl-press');
+    if (el.__flPos) setTimeout(() => { if (!el.querySelector('.fl-rip')) { el.style.position = ''; el.__flPos = 0; } }, 460);
+    if (!ok) return;
+    void el.offsetWidth;
+    el.setAttribute('data-fl-rel', '');
+    setTimeout(() => el.removeAttribute('data-fl-rel'), 460);
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || flReduced()) return;
+    const el = pick(e);
+    if (!el) return;
+    end(false);
+    sx = e.clientX; sy = e.clientY;
+    // a finger might be starting a scroll: wait a beat before showing the press
+    if (e.pointerType === 'touch') pend = { el, x: e.clientX, y: e.clientY, t: setTimeout(() => { const p = pend; pend = null; if (p) start(p.el, p.x, p.y); }, 70) };
+    else start(el, e.clientX, e.clientY);
+  }, { passive: true, capture: true });
+  document.addEventListener('pointermove', (e) => {
+    if ((cur || pend) && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) end(false);
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerup', () => { if (cur || pend) end(true); }, { passive: true, capture: true });
+  document.addEventListener('pointercancel', () => end(false), { passive: true, capture: true });
+  window.addEventListener('blur', () => end(false));
+})();
+// Opens and closes to the content's own height. Children stay on screen while it closes.
+function FlCollapse({ open, children, style, className }) {
+  const [mounted, setMounted] = React.useState(open);
+  const [shown, setShown] = React.useState(open);
+  React.useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let r2 = 0;
+      const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setShown(true)); });
+      return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); };
+    }
+    setShown(false);
+    const t = setTimeout(() => setMounted(false), flReduced() ? 0 : 340);
+    return () => clearTimeout(t);
+  }, [open]);
+  if (!mounted) return null;
+  return <div className={'fl-collapse' + (className ? ' ' + className : '')} data-open={shown ? '1' : '0'} aria-hidden={shown ? undefined : true}><div style={style}>{children}</div></div>;
+}
+// a chevron that turns over instead of swapping icons
+function FlChev({ open, size = 14, c, sw }) {
+  return <span className="fl-chev" data-open={open ? '1' : '0'} aria-hidden="true"><Ic d={IP.down} size={size} c={c} sw={sw} /></span>;
+}
+// numbers glide to their new value instead of jumping
+function useFlTween(value, ms = 600) {
+  const [v, setV] = React.useState(value);
+  const from = React.useRef(value);
+  React.useEffect(() => {
+    if (typeof value !== 'number' || !isFinite(value)) { setV(value); from.current = value; return; }
+    const a = typeof from.current === 'number' && isFinite(from.current) ? from.current : value;
+    if (a === value || flReduced()) { setV(value); from.current = value; return; }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+      const cur = a + (value - a) * e;
+      from.current = cur; setV(cur);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return v;
+}
+// a number that glides: <FlNum value={x} format={v => fmtAmt(v, 'kcal')} />
+function FlNum({ value, format }) { const v = useFlTween(value); return format ? format(v) : String(Math.round(v)); }
+// grow from empty the first time something appears (rings, bars)
+function useFlGrow(frac) {
+  const [on, setOn] = React.useState(flReduced());
+  React.useEffect(() => { if (on) return; const r = requestAnimationFrame(() => requestAnimationFrame(() => setOn(true))); return () => cancelAnimationFrame(r); }, []);
+  return on ? frac : 0;
+}
+// mark something that just changed so it glows once
+function useFlFlash() {
+  const [k, setK] = React.useState(null);
+  const tRef = React.useRef(0);
+  const flash = React.useCallback((key) => { clearTimeout(tRef.current); setK(null); requestAnimationFrame(() => setK(key)); tRef.current = setTimeout(() => setK(null), 1000); }, []);
+  React.useEffect(() => () => clearTimeout(tRef.current), []);
+  return [k, flash];
+}
 
 const TOKENS = {
   paper:'#FAF7F0', paper2:'#F1ECE1', card:'#FFFDF8',
@@ -1032,7 +1225,7 @@ function FilterPill({ label, value, options, onChange, formatValue }) {
       {open && (
         <>
           <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-          <div className="sans" style={{
+          <div className="sans fl-menu" style={{
             position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 41,
             background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
             boxShadow: '0 8px 28px rgba(28,24,21,0.16)', padding: 6, minWidth: 156,
@@ -1565,7 +1758,7 @@ function DetailScore({ value, verdict, verdictText, sub, children }) {
             Score breakdown
             <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s ease' }}><path d="M1 1l4 4 4-4" stroke="var(--ink-2)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          {open && <div className="fade-up" style={{ marginTop: 16 }}>{children}</div>}
+          <FlCollapse open={open}><div style={{ paddingTop: 16 }}>{children}</div></FlCollapse>
         </>
       )}
     </div>
@@ -1679,9 +1872,11 @@ function DetailPrimary({ label, onClick, done }) {
 // "⋯" bottom sheet with the secondary actions
 function DetailMenu({ items, onClose }) {
   const [confirm, setConfirm] = React.useState(null);
+  const [closing, setClosing] = React.useState(false);
+  const shut = () => { if (closing) return; if (flReduced()) { onClose(); return; } setClosing(true); setTimeout(onClose, 230); };
   return (
-    <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(20,17,15,0.32)', display: 'flex', alignItems: 'flex-end' }}>
-      <div onClick={(e) => e.stopPropagation()} className="sans fade-up" style={{ width: '100%', background: 'var(--paper)', borderRadius: '20px 20px 0 0', padding: '8px 20px calc(14px + env(safe-area-inset-bottom))', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)' }}>
+    <div onClick={shut} className="fl-sheet-bg" data-closing={closing ? '' : undefined} style={{ position: 'absolute', inset: 0, zIndex: 20, background: 'rgba(20,17,15,0.32)', display: 'flex', alignItems: 'flex-end' }}>
+      <div onClick={(e) => e.stopPropagation()} className="sans fl-sheet" style={{ width: '100%', background: 'var(--paper)', borderRadius: '20px 20px 0 0', padding: '8px 20px calc(14px + env(safe-area-inset-bottom))', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)' }}>
         <div style={{ width: 36, height: 4, borderRadius: 4, background: 'var(--line)', margin: '4px auto 8px' }} />
         {items.filter(Boolean).map((it, i, arr) => (
           <button key={it.label} onClick={() => {
@@ -4095,7 +4290,7 @@ function TableMeta({ table, members }) {
         {open && (
           <>
             <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-            <div className="sans" style={{
+            <div className="sans fl-menu" style={{
               position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 41,
               background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
               boxShadow: '0 8px 28px rgba(28,24,21,0.16)', padding: '10px 12px',
@@ -5045,22 +5240,23 @@ function weightChange(weights, days) {
 // ── small warm atoms ──────────────────────────────────────────────────────
 function WRing({ size, r, stroke, frac, color, track, fill, children, label }) {
   const C = 2 * Math.PI * r;
-  const f = Math.max(0, Math.min(1, frac || 0));
+  const f = Math.max(0, Math.min(1, useFlGrow(frac || 0)));
   return (
     <span style={{ position: 'relative', width: size, height: size, flexShrink: 0, display: 'inline-block' }} role={label ? 'img' : undefined} aria-label={label}>
       <svg width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill={fill || WM.cream} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
-        {f > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={(C * f).toFixed(1) + ' ' + C.toFixed(1)} transform={'rotate(-90 ' + size / 2 + ' ' + size / 2 + ')'} />}
+        <circle className="fl-ring-arc" cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={(C * f).toFixed(1) + ' ' + C.toFixed(1)} transform={'rotate(-90 ' + size / 2 + ' ' + size / 2 + ')'} style={{ opacity: f > 0 ? 1 : 0 }} />
       </svg>
       <span style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>{children}</span>
     </span>
   );
 }
 function WBar({ frac, color, track, h = 6 }) {
+  const f = useFlGrow(frac || 0);
   return (
     <span style={{ display: 'block', height: h, borderRadius: h, background: track || '#F1E2D1', overflow: 'hidden' }}>
-      <span style={{ display: 'block', width: Math.max(0, Math.min(100, (frac || 0) * 100)) + '%', height: '100%', borderRadius: h, background: color }} />
+      <span className="fl-bar-fill" style={{ display: 'block', width: Math.max(0, Math.min(100, f * 100)) + '%', height: '100%', borderRadius: h, background: color }} />
     </span>
   );
 }
@@ -5102,15 +5298,18 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
 function IntakeTapToggle({ open, onClick, style }) {
   return (
     <button onClick={onClick} aria-expanded={open} style={{ ...wBtn, minHeight: 34, padding: '0 10px 0 9px', borderRadius: 17, background: open ? WM.clay : WM.peach4, color: open ? WM.cream : WM.clay2, boxShadow: open ? 'none' : 'inset 0 0 0 1px rgba(168,64,28,0.18)', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap', ...(style || {}) }}>
-      <Ic d={IP.bolt} size={13} c={open ? WM.cream : WM.clay2} sw={1.9} />One-tap add<Ic d={open ? IP.up : IP.down} size={11} c={open ? WM.cream : WM.clay2} sw={2.2} />
+      <Ic d={IP.bolt} size={13} c={open ? WM.cream : WM.clay2} sw={1.9} />One-tap add<FlChev open={open} size={11} c={open ? WM.cream : WM.clay2} sw={2.2} />
     </button>
   );
 }
 function intakeKicker(text, color) { return <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: color || '#B04A22' }}>{text}</span>; }
 function WSheet({ onClose, title, children, fixed }) {
+  // tapping outside lets the sheet slide away before it closes
+  const [closing, setClosing] = React.useState(false);
+  const shut = () => { if (closing) return; if (flReduced()) { onClose && onClose(); return; } setClosing(true); setTimeout(() => onClose && onClose(), 230); };
   return (
-    <div onClick={onClose} style={{ position: fixed ? 'fixed' : 'absolute', inset: 0, zIndex: 30, background: 'rgba(42,33,27,0.35)', display: 'flex', alignItems: 'flex-end' }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-label={title} style={{ width: '100%', maxHeight: '88%', overflowY: 'auto', background: WM.bg, borderRadius: '26px 26px 0 0', padding: '10px 18px calc(20px + env(safe-area-inset-bottom))', boxSizing: 'border-box' }}>
+    <div onClick={shut} className="fl-sheet-bg" data-closing={closing ? '' : undefined} style={{ position: fixed ? 'fixed' : 'absolute', inset: 0, zIndex: 30, background: 'rgba(42,33,27,0.35)', display: 'flex', alignItems: 'flex-end' }}>
+      <div onClick={e => e.stopPropagation()} className="fl-sheet" role="dialog" aria-label={title} style={{ width: '100%', maxHeight: '88%', overflowY: 'auto', background: WM.bg, borderRadius: '26px 26px 0 0', padding: '10px 18px calc(20px + env(safe-area-inset-bottom))', boxSizing: 'border-box' }}>
         <div style={{ width: 40, height: 4, borderRadius: 2, background: WM.track, margin: '0 auto 12px' }} />
         {title && <div style={{ fontFamily: WM_SERIF, fontWeight: 600, fontSize: 24, color: WM.ink, marginBottom: 10 }}>{title}</div>}
         {children}
@@ -5331,6 +5530,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   const removed = (rows, label) => setUndo({ rows, label: label || ('Removed ' + rows[0].name) });
   const [adding, setAdding] = React.useState(null);
   const [tapOpen, setTapOpen] = React.useState(null); // which meal's one-tap list is open
+  const [flashK, flash] = useFlFlash(); // the meal card that just got food glows once
   const logUsual = async (slotK, u) => {
     if (adding) return;
     setAdding(u.key + slotK);
@@ -5338,7 +5538,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
       const ids = await intake.addItems(viewDay, slotK, u.items);
       intakeBumpUsage([u.key]);
       setUndo({ ids, label: 'Added to ' + SLOT[slotK].label.toLowerCase() });
-      setOpenSlot(slotK); setTapOpen(null);
+      setOpenSlot(slotK); setTapOpen(null); flash(slotK); flHaptic('success');
     } catch (e) {}
     setAdding(null);
   };
@@ -5358,7 +5558,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
   if (intake.entries === null) return <div style={{ height: '100%', background: WM.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink3 }}>Setting the table…</div>;
 
   const st = intake.settings;
-  if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} onAdded={(sl) => { setScreen(null); setOpenSlot(sl); flash(sl); }} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} />;
 
@@ -5401,7 +5601,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
     const rows = dayRows.filter(r => r.slot === slot);
     if (!rows.length) return;
     await intake.saveMeal(saveName.trim() || (SLOT[slot].label + ' · ' + rows[0].name), slot, rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: r.base || {}, src: r.src })));
-    setSaving(null); setSaveName('');
+    setSaving(null); setSaveName(''); flHaptic('success');
   };
 
   return (
@@ -5421,19 +5621,19 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
       </div>
-      {calOpen && <IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} />}
+      <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
         <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + '. Tap for ' + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
           <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
-            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}>{fmtAmt(Math.abs(left), mk)}</span>
+            <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
-            <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}>{fmtAmt(eaten, mk)} of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
+            <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
           </WRing>
         </button>
         <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink2, textAlign: 'center' }}>{line}</span>
-        {macros ? (
-          <div style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + Math.max(1, macroRows.length) + ', minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
+        {macroRows.length > 0 && <FlCollapse open={macros} style={{ width: '100%' }}>
+          <div className="fl-stagger" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + Math.max(1, macroRows.length) + ', minmax(0, 1fr))', gap: 10, padding: '12px 14px', background: WM.cream, borderRadius: 18, boxSizing: 'border-box' }}>
             {macroRows.map(m => {
               const gs = goalStatus(t[m.k], m.g);
               return (
@@ -5446,7 +5646,8 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
               );
             })}
           </div>
-        ) : macroRows.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3, textAlign: 'center' }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />{'Tap the ring for ' + macroRows.map(m => NUT[m.k].short === 'kcal' ? 'calories' : NUT[m.k].label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' & $1')}</span>}
+        </FlCollapse>}
+        {!macros && macroRows.length > 0 && <span className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3, textAlign: 'center' }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />{'Tap the ring for ' + macroRows.map(m => NUT[m.k].short === 'kcal' ? 'calories' : NUT[m.k].label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' & $1')}</span>}
       </section>
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -5458,18 +5659,18 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                 <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track}><Ic d={p.icon} size={24} c={p.color} /></WRing>
                 <span style={{ fontSize: 13.5, fontWeight: 600 }}>{p.name}</span>
                 <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: WM.ink2 }}>{p.sub}</span>
-                <span style={{ position: 'absolute', top: 9, right: 10 }}><Ic d={on ? IP.up : IP.down} size={12} c={p.color} sw={2} /></span>
+                <span style={{ position: 'absolute', top: 9, right: 10 }}><FlChev open={on} size={12} c={p.color} sw={2} /></span>
               </button>
             );
           })}
         </div>
-        {pin === 'protein' && (
+        <FlCollapse open={pin === 'protein'} style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '16px 18px', background: WM.peach3, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <IntakePanelHead icon={IP.egg} ink={WM.clay2} text={(t.protein || 0) >= prot.goal ? 'Protein goal met' : fmtInt(prot.goal - (t.protein || 0)) + ' g of protein to go'} />
             <span style={{ fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>{IntakeProteinTip(dayRows)}</span>
           </div>
-        )}
-        {pin === 'set' && (
+        </FlCollapse>
+        <FlCollapse open={pin === 'set'} style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '16px 18px', background: WM.oliveT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <IntakePanelHead icon={G.icon === 'bone' ? IP.bone : IP.leaf} ink={WM.olive2} text={G.name} />
@@ -5495,8 +5696,8 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
             })}
             {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(79,94,37,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
           </div>
-        )}
-        {pin === 'weight' && (
+        </FlCollapse>
+        <FlCollapse open={pin === 'weight'} style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ padding: '16px 18px', background: WM.honeyT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <IntakePanelHead icon={IP.scale} ink={WM.honey2} text={lastW ? lastW.kg.toFixed(1) + ' kg' : 'No weigh-ins yet'} />
@@ -5505,7 +5706,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
             {intake.weights.length > 1 && <WeightSpark weights={intake.weights.slice(-14)} />}
             <span style={{ fontSize: 13, color: WM.ink2 }}>{wc2 == null ? 'Weigh in a few mornings and a trend appears here.' : (wc2 <= 0 ? 'Down ' : 'Up ') + Math.abs(wc2).toFixed(1) + ' kg over 2 weeks (trend).'}</span>
           </div>
-        )}
+        </FlCollapse>
       </section>
 
       <section style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -5523,7 +5724,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
           const sub = rows.length ? (placeName ? placeName : rows.slice(0, 2).map(r => r.name).join(' · ') + (rows.length > 2 ? ' +' + (rows.length - 2) : '')) : s.empty;
           const usuals = rows.length ? [] : intakeUsuals(intake, s.k, { max: 3 });
           return (
-            <div key={s.k} style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden', boxShadow: open ? '0 6px 18px -12px rgba(90,60,30,0.35)' : 'none' }}>
+            <div key={s.k} className={flashK === s.k ? 'fl-glow' : undefined} style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden', boxShadow: open ? '0 6px 18px -12px rgba(90,60,30,0.35)' : '0 0 0 0 rgba(90,60,30,0)', transition: 'box-shadow .3s ease, border-color .3s ease' }}>
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <button onClick={() => rows.length ? setOpenSlot(open ? null : s.k) : setScreen({ kind: 'log', slot: s.k })} aria-expanded={rows.length ? open : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 66, padding: '10px 4px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
                   <span style={{ width: 40, height: 40, borderRadius: 20, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s.icon]} size={20} c={s.ink} sw={1.6} /></span>
@@ -5537,13 +5738,14 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                       <span style={{ fontSize: 11, color: WM.ink3 }}>{mu}</span>
                     </span>
                   )}
-                  {rows.length > 0 && <Ic d={open ? IP.up : IP.down} size={14} c={WM.faint} />}
+                  {rows.length > 0 && <FlChev open={open} size={14} c={WM.faint} />}
                 </button>
                 {usuals.length > 0 && <IntakeTapToggle open={tapOpen === s.k} onClick={() => setTapOpen(tapOpen === s.k ? null : s.k)} />}
                 <button onClick={() => setScreen({ kind: 'log', slot: s.k })} aria-label={'Add to ' + s.label} style={{ ...wBtn, width: 48, height: 66, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} /></span></button>
               </div>
-              {usuals.length > 0 && tapOpen === s.k && (
-                <div style={{ padding: '0 12px 12px 66px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {usuals.length > 0 && (
+                <FlCollapse open={tapOpen === s.k}>
+                <div className="fl-stagger" style={{ padding: '0 12px 12px 66px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {usuals.map(u => {
                     const busyHere = adding === u.key + s.k;
                     return (
@@ -5555,10 +5757,11 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                     );
                   })}
                 </div>
+                </FlCollapse>
               )}
-              {open && (
+              <FlCollapse open={open}>
                 <div style={{ borderTop: '1px solid ' + WM.line2, padding: '6px 12px 12px' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column' }}>
                     {rows.map((r, i) => {
                       const q = Number(r.qty) || 1;
                       return (
@@ -5583,11 +5786,11 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, paddingTop: 10, borderTop: '1px solid ' + WM.line2, flexWrap: 'wrap' }}>
                       <button onClick={() => { setSaving(s.k); setSaveName(''); }} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: WM.peach4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.ink, fontWeight: 600 }}><Ic d={IP.bookmark} size={14} c={WM.clay2} />Save as a meal</button>
                       <span style={{ flex: 1 }} />
-                      <button onClick={() => { if (clearing === s.k) { intake.removeEntries(rows.map(r => r.id)); removed(rows, 'Removed ' + s.label.toLowerCase()); setClearing(null); setOpenSlot(null); } else setClearing(s.k); }} style={{ ...wBtn, minHeight: 38, padding: '0 12px', borderRadius: 19, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.rose, fontWeight: 600, background: clearing === s.k ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={14} c={WM.rose} />{clearing === s.k ? 'Tap again to remove all' : 'Remove meal'}</button>
+                      <button onClick={() => { if (clearing === s.k) { flHaptic('warn'); intake.removeEntries(rows.map(r => r.id)); removed(rows, 'Removed ' + s.label.toLowerCase()); setClearing(null); setOpenSlot(null); } else setClearing(s.k); }} style={{ ...wBtn, minHeight: 38, padding: '0 12px', borderRadius: 19, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: WM.rose, fontWeight: 600, background: clearing === s.k ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={14} c={WM.rose} />{clearing === s.k ? 'Tap again to remove all' : 'Remove meal'}</button>
                     </div>
                   )}
                 </div>
-              )}
+              </FlCollapse>
             </div>
           );
         })}
@@ -5610,7 +5813,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
       {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
       {undo && (
-        <div role="status" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '8px 8px 8px 16px', borderRadius: 24, background: WM.ink, color: WM.cream, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, zIndex: 20 }}>
+        <div key={undo.label + (undo.ids ? undo.ids.join() : '')} role="status" className="fl-toast" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '8px 8px 8px 16px', borderRadius: 24, background: WM.ink, color: WM.cream, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, zIndex: 20 }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{undo.label}</span>
           <button onClick={undoRemove} style={{ ...wBtn, minHeight: 36, padding: '0 14px', borderRadius: 18, background: 'rgba(255,248,239,0.16)', color: WM.cream, fontSize: 13.5, fontWeight: 600 }}>Undo</button>
         </div>
@@ -5655,7 +5858,7 @@ function IntakeSetupNeeded({ onRetry }) {
 }
 
 // ── meal input page: saved meals · recent · search · quick add ────────────
-function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
+function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initialTab }) {
   INTAKE_MK = intakeGoals(intake).main;
   const [slot, setSlot] = React.useState(slot0 || slotForNow());
   const [tab, setTab] = React.useState(initialTab === 'search' ? 'recent' : (initialTab || (intake.saved.length ? 'saved' : 'recent')));
@@ -5669,7 +5872,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
   const [msg, setMsg] = React.useState(null);
   const [editing, setEditing] = React.useState(null);
   const total = sumN(basket.map(b => ({ n: scaleN(b.base, b.qty) })));
-  const addItem = (it) => setBasket(b => b.concat([{ ...it, key: Math.random().toString(36).slice(2), qty: it.qty || 1 }]));
+  const addItem = (it) => { flHaptic(); setBasket(b => b.concat([{ ...it, key: Math.random().toString(36).slice(2), qty: it.qty || 1 }])); };
   const useSaved = (m) => {
     setBasket((m.items || []).map(it => ({ ...it, key: Math.random().toString(36).slice(2), qty: Number(it.qty) || 1 })));
     setFromSaved(m.id);
@@ -5681,7 +5884,8 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
     try {
       await intake.addItems(day, slot, basket.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src })));
       intakeBumpUsage(Array.from(new Set(basket.map(b => b.origin).concat(fromSaved ? ['m:' + fromSaved] : []))));
-      onClose();
+      flHaptic('success');
+      if (onAdded) onAdded(slot); else onClose();
     }
     catch (e) { setBusy(false); }
   };
@@ -5761,11 +5965,11 @@ function IntakeLog({ intake, day, slot: slot0, onClose, prefill, initialTab }) {
       </div>
 
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '48%', overflowY: 'auto' }}>
-        {msg && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{msg}</div>}
+        {msg && <div key={msg} className="fl-toast" style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{msg}</div>}
         {basket.length === 0 ? (
           <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a product, a recent food, or search — it lands here.</span>
         ) : basket.map((b, i) => (
-          <div key={b.key || i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div key={b.key || i} className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: Math.max(0.25, Math.round((x.qty - 0.5) * 4) / 4 || 0.25) } : x))} aria-label={'Less ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>−</button>
@@ -6784,9 +6988,9 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
         <button onClick={() => setSrcOpen(o => !o)} aria-expanded={srcOpen} style={{ ...wBtn, minHeight: 52, padding: '0 14px', borderRadius: 18, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', marginTop: 4 }}>
           <Ic d={IP.leaf} size={17} c={WM.olive2} />
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14.5, fontWeight: 600 }}>Where the numbers come from</span><span style={{ fontSize: 12, color: WM.ink3 }}>Every recommendation, which are set by body weight, and sources</span></span>
-          <Ic d={srcOpen ? IP.up : IP.down} size={16} c={WM.ink3} />
+          <FlChev open={srcOpen} size={16} c={WM.ink3} />
         </button>
-        {srcOpen && (
+        <FlCollapse open={srcOpen}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5, margin: '0 4px 4px' }}>Only calories, protein and fluid (and carbs for sport) are set per kg of body weight in the research. Sugar, fat, saturated fat, carbs and fibre are set as a share of calories, so they follow your calorie goal, which follows your weight. Vitamins, minerals, sodium and potassium are fixed daily amounts by sex and age.</span>
             {NUTS.map(n => (
@@ -6798,13 +7002,13 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
                     <span style={{ fontSize: 12, color: WM.ink2 }}>{recSummary(n.k, ctx0)}</span>
                   </span>
                   {NUT_INFO[n.k] && NUT_INFO[n.k].kg !== 'no' && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 22, fontSize: 10.5, padding: '0 7px', whiteSpace: 'nowrap' }}>{NUT_INFO[n.k].kg === 'athletes' ? 'per kg · sport' : 'per kg'}</span>}
-                  <Ic d={why === n.k ? IP.up : IP.down} size={14} c={WM.ink3} />
+                  <FlChev open={why === n.k} size={14} c={WM.ink3} />
                 </button>
                 {why === n.k && <NutWhy k={n.k} />}
               </div>
             ))}
           </div>
-        )}
+        </FlCollapse>
         <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>These are general reference values for healthy adults: a starting point, not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease, diabetes or a fluid limit, or are pregnant.</span>
       </div>
     </div>
@@ -6920,7 +7124,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
         <WInput value={d.name} onChange={(v) => setD(x => ({ ...x, name: v }))} placeholder={'Name, e.g. ' + suggested} label="Set name" />
 
         {sectionHead('Presets', <button onClick={() => setPresetsOpen(o => !o)} aria-expanded={presetsOpen} style={{ ...wBtn, minHeight: 32, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{presetsOpen ? 'Hide' : 'Add a preset'}</button>)}
-        {presetsOpen && (<>
+        <FlCollapse open={presetsOpen} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><>
           <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Add one or more. Where two presets set the same metric, the one added last wins. Metrics follow the recommendation for your sex, age and weight unless the preset says otherwise.</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
             {TRACK_SETS.map(p => {
@@ -6948,7 +7152,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
               })}
             </div>
           </>)}
-        </>)}
+        </></FlCollapse>
 
         {sectionHead('Main metric')}
         <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px' }}>The big ring on Intake and Home.</span>
@@ -7042,6 +7246,7 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
   const [done, setDone] = React.useState(null); // { text, ids }
   const [tapOpen, setTapOpen] = React.useState(false);
   const [busyKey, setBusyKey] = React.useState(null);
+  const [flashK, flash] = useFlFlash();
   if (!intake || intake.missing || intake.entries === null) return null;
   // your usual for this time of day first (from history), then most-used products and saved meals
   const favs = (() => {
@@ -7057,7 +7262,7 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
       const ids = await intake.addItems(isoOf(new Date()), slot, f.items);
       intakeBumpUsage([f.key]);
       setDone({ text: f.name + ' added to ' + SLOT[slot].label.toLowerCase(), ids });
-      setTapOpen(false);
+      setTapOpen(false); flash('card'); flHaptic('success');
     } catch (e) {}
     setBusyKey(null);
   };
@@ -7073,12 +7278,12 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
   const wc = weightChange(intake.weights, 14);
   return (
     <div style={{ padding: '22px 22px 0' }}>
-      <div style={{ background: fluidMain ? WM.sky : WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
+      <div className={flashK === 'card' ? 'fl-glow' : undefined} style={{ background: fluidMain ? WM.sky : WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
         <button onClick={onOpen} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: 14, textAlign: 'left', color: WM.ink }}>
           <WRing size={60} r={25} stroke={5} frac={eaten / target} color={ringColor} track={fluidMain ? WM.skyTrack : WM.track}><Ic d={fluidMain ? IP.drop : IP.bowl} size={22} c={ringColor} sw={1.6} /></WRing>
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {intakeKicker('Today’s intake', WM.clay2)}
-            <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : mg.type === 'min' ? NUT[mk].label + ' goal met' : fmtAmt(-left, mk) + ' ' + mu + ' over'}</span>
+            <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? <React.Fragment><FlNum value={left} format={v => fmtAmt(v, mk)} />{' ' + mu + ' to go'}</React.Fragment> : mg.type === 'min' ? NUT[mk].label + ' goal met' : fmtAmt(-left, mk) + ' ' + mu + ' over'}</span>
             <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {keys.length > 0 && <span style={{ ...chipSt(WM.oliveT, WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={G.icon === 'bone' ? IP.bone : IP.leaf} size={12} c={WM.olive2} />{met + '/' + keys.length}</span>}
               {wc != null && <span style={{ ...chipSt(WM.honeyT, WM.honey2), minHeight: 24, fontSize: 11.5, padding: '0 8px' }}><Ic d={IP.trend} size={12} c={WM.honey2} />{(wc <= 0 ? '−' : '+') + Math.abs(wc).toFixed(1) + ' kg'}</span>}
@@ -7089,7 +7294,7 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
         {favs.length > 0 && (
           <div style={{ padding: '0 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex' }}><IntakeTapToggle open={tapOpen} onClick={() => setTapOpen(o => !o)} style={{ background: tapOpen ? WM.clay : WM.card }} /></div>
-            {tapOpen && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} aria-label="Log in one tap">
+            <FlCollapse open={tapOpen}><div className="fl-stagger" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '2px 0' }} aria-label="Log in one tap">
               {favs.map(f => (
                 <button key={f.key} onClick={() => quick(f)} disabled={!!busyKey} aria-label={'Log ' + f.name + ' now'} style={{ ...wBtn, flex: '0 1 auto', minWidth: 0, maxWidth: '100%', minHeight: 40, padding: '0 12px 0 8px', borderRadius: 20, background: WM.card, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.18)', display: 'flex', alignItems: 'center', gap: 6, opacity: busyKey && busyKey !== f.key ? 0.6 : 1 }}>
                   <span style={{ width: 24, height: 24, borderRadius: 12, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={f.kind === 'meal' ? IP.bookmark : f.kind === 'usual' ? IP.plus : IP.box} size={12} c={WM.clay2} sw={f.kind === 'usual' ? 2.4 : 1.7} /></span>
@@ -7097,10 +7302,10 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
                   <IntakeAmt base={intakeMealBase(f.items)} k={mk} size={11} />
                 </button>
               ))}
-            </div>}
+            </div></FlCollapse>
             {done && (
-              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '6px 6px 6px 10px' }}>
-                <Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} /><span style={{ flex: 1, minWidth: 0 }}>{done.text}</span>
+              <div role="status" className="fl-toast" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '6px 6px 6px 10px' }}>
+                <span className="fl-pop"><Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} /></span><span style={{ flex: 1, minWidth: 0 }}>{done.text}</span>
                 <button onClick={() => { intake.removeEntries(done.ids); setDone(null); }} style={{ ...wBtn, minHeight: 32, padding: '0 10px', fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Undo</button>
               </div>
             )}
@@ -7700,7 +7905,7 @@ function markTableSeen(id) {
 function UndoBar({ info, onUndo }) {
   if (!info) return null;
   return (
-    <div key={info.key} className="fl sans" style={{
+    <div key={info.key} role="status" className="fl sans fl-toast" style={{
       position: 'absolute', left: 16, right: 16, bottom: 14, zIndex: 70,
       maxWidth: 340, margin: '0 auto', background: 'var(--ink)', borderRadius: 12,
       padding: '11px 14px', display: 'flex', alignItems: 'center', gap: 10,
@@ -8059,7 +8264,8 @@ function BottomTabs({ active, onPick, alert }) {
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '9px 0 8px',
           }}>
             <span style={{ position: 'relative', display: 'inline-flex' }}>
-              <TabIcon tab={k} on={on} />
+              <span className="fl-navind" data-on={on ? '1' : '0'} />
+              <span key={on ? 'on' : 'off'} className={on ? 'fl-pop' : undefined} style={{ position: 'relative', display: 'inline-flex' }}><TabIcon tab={k} on={on} /></span>
               {alert === k && (
                 <span style={{ position: 'absolute', top: -2, right: -5, width: 8, height: 8, borderRadius: '50%', background: 'var(--spot)', border: '1.5px solid var(--paper)' }} />
               )}
@@ -8440,7 +8646,7 @@ function MapSheet({ title, action, onAction, onClose, children, footer, closing,
   const leaving = tucking || closing === 'slide';
   return (
     <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 20, background: leaving ? 'rgba(20,17,15,0)' : 'rgba(20,17,15,0.32)', transition: 'background .45s ease', display: 'flex', alignItems: 'flex-end' }}>
-      <div ref={panel} onClick={(e) => e.stopPropagation()} className={'sans' + (closing ? '' : ' fade-up')} style={{
+      <div ref={panel} onClick={(e) => e.stopPropagation()} className={'sans' + (closing ? '' : ' fl-sheet')} style={{
         width: '100%', maxHeight: '86%', display: 'flex', flexDirection: 'column', background: 'var(--paper)', borderRadius: '20px 20px 0 0', boxShadow: '0 -8px 30px rgba(0,0,0,0.12)',
         transformOrigin: origin || '50% 100%',
         transform: tucking ? 'scale(0.04)' : (closing === 'slide' ? 'translateY(100%)' : 'none'),
@@ -9464,7 +9670,7 @@ function SignedApp({ user }) {
             busy={seeding}
             onDismiss={endTour} />
         )}
-        <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>{body}</div>
+        <div key={tab} className="fl-tabin" style={{ flex: 1, minHeight: 0, position: 'relative' }}>{body}</div>
         {tab === 'overview' && <UndoBar info={col.undo} onUndo={col.undoDelete} />}
       </div>
       {chrome && <BottomTabs active={tab} onPick={goTab} alert={fresh.length > 0 ? 'tables' : null} />}
