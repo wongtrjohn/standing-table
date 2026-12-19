@@ -1,0 +1,65 @@
+const { open } = require('./lib.cjs');
+(async () => {
+  const t = await open(); const { pg, check, db } = t;
+  const tab = async (k) => { await pg.locator('[data-tour=tab-' + k + ']').click(); await pg.waitForTimeout(500); };
+  await tab('tables');
+  await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await pg.waitForTimeout(800);
+  await t.shot('10-table');
+  // Lau Pa Sat is on the wishlist lane
+  const lanes = await pg.locator('body').innerText();
+  await pg.getByRole('button', { name: /^Wishlist|^Want/ }).first().click().catch(() => {});
+  await pg.waitForTimeout(300);
+  await pg.getByRole('button', { name: /Lau Pa Sat/ }).first().click(); await pg.waitForTimeout(600);
+  await t.shot('11-shared-detail');
+  let txt = await pg.locator('body').innerText();
+  check('E1 shared detail says a verdict / We went adds it to the journal', /also adds it to your journal/.test(txt), txt.slice(0, 500));
+  await pg.getByRole('button', { name: /We went/ }).first().click(); await pg.waitForTimeout(1200);
+  let s = await db(() => ({ lps: __db.places.filter(p => p.name === 'Lau Pa Sat'), v: __db.visits.filter(v => __db.places.some(p => p.name === 'Lau Pa Sat' && p.id === v.place_id)), links: __db.place_links }));
+  check('E2 "We went" added Lau Pa Sat to the journal (once)', s.lps.length === 1, s.lps.length);
+  check('E3 journal status Visited, dated today', s.lps[0] && s.lps[0].status === 'visited' && s.lps[0].date === '2026-12-19', s.lps[0] && [s.lps[0].status, s.lps[0].date]);
+  check('E4 a pending visit tagged to this shared place', s.v.length === 1 && !s.v[0].s && s.v[0].shared_place_id === 'sp2', s.v);
+  check('E5 linked to the shared place', s.links.some(l => l.place_id === (s.lps[0] || {}).id && l.shared_place_id === 'sp2'));
+  await t.shot('12-after-went');
+  txt = await pg.locator('body').innerText();
+  check('E6 detail now says it is in your journal', /In your journal — your verdict and visits stay in step/.test(txt), txt.slice(0, 400));
+  await pg.getByRole('button', { name: /Add my verdict/ }).first().click(); await pg.waitForTimeout(600);
+  await t.shot('13-verdict-form');
+  const rate = async (n) => { for (const ax of ['Food', 'Value', 'Vibe', 'Service']) await pg.getByRole('button', { name: ax + ': ' + n + ' out of 10' }).click(); };
+  await rate(7); await pg.getByRole('button', { name: /Once was enough/ }).click();
+  await pg.getByRole('button', { name: /^Save$/ }).click(); await pg.waitForTimeout(1500);
+  s = await db(() => { const p = __db.places.find(p => p.name === 'Lau Pa Sat'); return { p, v: __db.visits.filter(v => v.place_id === p.id), r: __db.shared_reviews.filter(r => r.user_id === 'me' && ['sp2', 'sp3'].includes(r.place_id)) }; });
+  check('E7 first verdict filled the pending visit (still 1 visit, scored 7)', s.v.length === 1 && s.v[0].s && Number(s.v[0].overall) === 7 && s.v[0].again === false, s.v);
+  check('E8 journal place now Reviewed 7, would not go again', s.p.status === 'reviewed' && Number(s.p.overall) === 7 && s.p.again === false, [s.p.status, s.p.overall, s.p.again]);
+  check('E9 the shared verdict itself saved', s.r.some(r => r.place_id === 'sp2' && Number(r.overall) === 7), s.r);
+  // edit the verdict → same visit
+  await pg.getByRole('button', { name: /Edit my verdict/ }).first().click(); await pg.waitForTimeout(500);
+  await rate(9); await pg.getByRole('button', { name: /^Go again$/ }).click();
+  await pg.getByRole('button', { name: /^Save$/ }).click(); await pg.waitForTimeout(1500);
+  s = await db(() => { const p = __db.places.find(p => p.name === 'Lau Pa Sat'); return { p, v: __db.visits.filter(v => v.place_id === p.id) }; });
+  check('E10 editing the verdict updates the same visit (no second visit)', s.v.length === 1 && Number(s.v[0].overall) === 9 && s.v[0].again === true, s.v);
+  check('E11 journal score follows (9)', Number(s.p.overall) === 9, s.p.overall);
+  // the same restaurant on Date nights, linked → my verdict there follows
+  await db(async () => {});
+  await pg.getByRole('button', { name: 'Back' }).first().click(); await pg.waitForTimeout(400);
+  await pg.getByRole('button', { name: /All lists/ }).first().click(); await pg.waitForTimeout(500);
+  await pg.getByRole('button', { name: /Date nights/ }).first().click(); await pg.waitForTimeout(800);
+  await pg.getByRole('button', { name: /Lau Pa Sat/ }).first().click(); await pg.waitForTimeout(600);
+  await t.shot('14-date-nights-lps');
+  let t2 = await pg.locator('body').innerText();
+  check('E12 Date nights Lau Pa Sat recognised as in your journal', /In your journal — your verdict/.test(t2), t2.slice(0, 300));
+  // a verdict here: Lau Pa Sat was already reviewed in the journal → this is a NEW visit (first verdict on this list)
+  await pg.getByRole('button', { name: /We went/ }).first().click(); await pg.waitForTimeout(1200);
+  s = await db(() => { const p = __db.places.find(p => p.name === 'Lau Pa Sat'); return { v: __db.visits.filter(v => v.place_id === p.id), links: __db.place_links.filter(l => l.place_id === p.id).map(l => l.shared_place_id) }; });
+  check('E13 "We went" on a 2nd list the same day: no duplicate visit', s.v.length === 1, s.v);
+  check('E14 the 2nd list is now linked too', s.links.includes('sp2') && s.links.includes('sp3'), s.links);
+  await pg.getByRole('button', { name: /Add my verdict/ }).first().click(); await pg.waitForTimeout(500);
+  await rate(6); await pg.getByRole('button', { name: /Once was enough/ }).click();
+  await pg.getByRole('button', { name: /^Save$/ }).click(); await pg.waitForTimeout(1500);
+  s = await db(() => { const p = __db.places.find(p => p.name === 'Lau Pa Sat'); return { p, v: __db.visits.filter(v => v.place_id === p.id), r: __db.shared_reviews.filter(r => r.user_id === 'me' && ['sp2', 'sp3'].includes(r.place_id)).map(r => [r.place_id, Number(r.overall), r.again]) }; });
+  check('E15 verdict on the 2nd list same day updates today\'s visit (still 1)', s.v.length === 1 && Number(s.v[0].overall) === 6, s.v);
+  check('E16 both shared lists now show my verdict 6', s.r.length === 2 && s.r.every(r => r[1] === 6 && r[2] === false), s.r);
+  await t.shot('15-date-nights-after');
+  check('no app errors', !t.errs.length, t.errs);
+  const fails = t.results.filter(r => !r.ok).length; console.log(fails ? fails + ' FAILED' : 'ALL ' + t.results.length + ' PASSED');
+  await t.b.close();
+})();

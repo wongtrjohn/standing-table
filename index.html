@@ -1279,7 +1279,7 @@ function PlusGlyph({ color = 'var(--paper)' }) {
 }
 Object.assign(window, { HeadIconBtn, SearchGlyph, PlusGlyph, PlaceThumb, niceDay, IconAgain, IconPass, IconPeople, IconStar });
 
-function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav, lane: laneProp, onLane, onHome, homeLabel, startSearch }) {
+function AppPipeline({ places, onOpenPlace, onLog, logLabel, deleteLabel, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav, lane: laneProp, onLane, onHome, homeLabel, startSearch }) {
   const canBatch = !!(onBatchOrganize || onBatchDelete);
   const [selecting, setSelecting] = React.useState(false);
   const [sel, setSel] = React.useState(() => new Set());
@@ -1362,7 +1362,7 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
             : <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <HeadIconBtn label="Search" active={searchOpen} onClick={() => { if (searchOpen) setQ(''); setSearchOpen(o => !o); }}><SearchGlyph /></HeadIconBtn>
-            {!hideLog && <HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><PlusGlyph /></HeadIconBtn>}
+            {!hideLog && <HeadIconBtn label={logLabel || 'Add a place'} filled tour="log" onClick={onLog}><PlusGlyph /></HeadIconBtn>}
           </div>
         </div>
         <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.05 }}>{title || 'The Collection'}</div>
@@ -1444,7 +1444,7 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
             <button onClick={onLog} className="sans" style={{
               marginTop: 16, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
               padding: '9px 18px', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 13,
-            }}>Add a place</button>
+            }}>{logLabel || 'Add a place'}</button>
             )}
           </div>
         )}
@@ -1457,9 +1457,9 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
           <span style={{ flex: 1 }} />
           {onBatchOrganize && <button disabled={!sel.size} onClick={() => onBatchOrganize([...sel])} className="kl" style={{ background: 'var(--spot-soft)', color: 'var(--spot-2)', border: 'none', borderRadius: 999, padding: '8px 13px', cursor: 'pointer', opacity: sel.size ? 1 : 0.4 }}>Add to…</button>}
           {onBatchDelete && (confirmDel ? (
-            <button onClick={() => { onBatchDelete([...sel]); exitSelect(); }} className="kl" style={{ background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 13px', cursor: 'pointer' }}>Delete {sel.size} ✓</button>
+            <button onClick={() => { onBatchDelete([...sel]); exitSelect(); }} className="kl" style={{ background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 13px', cursor: 'pointer' }}>{deleteLabel || 'Delete'} {sel.size} ✓</button>
           ) : (
-            <button disabled={!sel.size} onClick={() => setConfirmDel(true)} className="kl" style={{ background: 'transparent', color: 'var(--spot-2)', border: '1px solid var(--line)', borderRadius: 999, padding: '8px 13px', cursor: 'pointer', opacity: sel.size ? 1 : 0.4 }}>Delete</button>
+            <button disabled={!sel.size} onClick={() => setConfirmDel(true)} className="kl" style={{ background: 'transparent', color: 'var(--spot-2)', border: '1px solid var(--line)', borderRadius: 999, padding: '8px 13px', cursor: 'pointer', opacity: sel.size ? 1 : 0.4 }}>{deleteLabel || 'Delete'}</button>
           ))}
         </div>
       )}
@@ -2015,7 +2015,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
     (onAddTo && p.status !== 'reviewed') ? { label: 'Add to a list', onClick: onAddTo } : null,
     { label: 'Edit details', onClick: onEdit },
     onRemoveFromList ? { label: 'Remove from this list', onClick: onRemoveFromList } : null,
-    { label: 'Delete place', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
+    { label: onRemoveFromList ? 'Delete from my journal' : 'Delete place', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
   ];
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
@@ -2671,10 +2671,35 @@ function cloudSamplePlaces() {
   return (window.PLACES || []).map(p => ({ ...p, date: null, photos: p.photo ? [p.photo] : [] }));
 }
 
+// names of every journal place seen this session, so a meal logged there
+// keeps its restaurant's name right after the place is deleted
+const PLACE_NAMES = {};
+window.placeNameOf = (id) => PLACE_NAMES[id] || null;
+
 // ── the hook ──────────────────────────────────────────────────────────────
 function useCloudCollection(user) {
   const [places, setPlaces] = React.useState(null);   // null = loading
   const [saveError, setSaveError] = React.useState(null);
+  // the newest list, updated at once (not on the next render), so changes made
+  // one right after another (sync, merge) each build on the last
+  const placesRef = React.useRef(null); placesRef.current = places;
+  (places || []).forEach(p => { if (p && p.id && p.name) PLACE_NAMES[p.id] = p.name; });
+  const setP = (fn) => { placesRef.current = fn(placesRef.current); setPlaces(fn); };
+  // photo files still shown by another journal place or a shared-list place
+  // (linked places share files) — those are never removed with a deleted place
+  const photoPathsInUse = async () => {
+    const used = new Set();
+    (placesRef.current || []).forEach(p => (p.photos || []).forEach(u => { const x = cloudPhotoPath(u); if (x) used.add(x); }));
+    const mem = await sb.from('shared_table_members').select('table_id').eq('user_id', user.id);
+    if (mem.error) throw mem.error;
+    const ids = (mem.data || []).map(m => m.table_id);
+    if (ids.length) {
+      const sp = await sb.from('shared_places').select('photos').in('table_id', ids);
+      if (sp.error) throw sp.error;
+      (sp.data || []).forEach(p => (p.photos || []).forEach(u => { const x = cloudPhotoPath(u); if (x) used.add(x); }));
+    }
+    return used;
+  };
 
   const fail = (what, e) => setSaveError(what + ' — ' + (e && e.message ? e.message : 'unknown error'));
 
@@ -2686,7 +2711,7 @@ function useCloudCollection(user) {
       ]);
       if (error) throw error;
       setSaveError(null);
-      setPlaces(data.map(rowToPlace));
+      setP(() => data.map(rowToPlace));
     } catch (e) { fail('Could not load your places', e); }
   }, []);
 
@@ -2695,7 +2720,7 @@ function useCloudCollection(user) {
   const addPlace = (data) => {
     const id = crypto.randomUUID();
     const local = { id, createdAt: new Date().toISOString(), ...data };
-    setPlaces(prev => [local, ...(prev || [])]);
+    setP(prev => [local, ...(prev || [])]);
     (async () => {
       try {
         const photos = await cloudUploadPhotos(user.id, data.photos);
@@ -2703,23 +2728,23 @@ function useCloudCollection(user) {
         row.id = id;
         const { error } = await sb.from('places').insert(row);
         if (error) throw error;
-        setPlaces(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
+        setP(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
       } catch (e) { fail('Could not save to your account', e); }
     })();
     return id;
   };
 
   const updatePlace = (id, patch) => {
-    const current = (places || []).find(p => p.id === id);
+    const current = (placesRef.current || []).find(p => p.id === id);
     if (!current) return;
     const merged = { ...current, ...patch };
-    setPlaces(prev => prev.map(p => p.id === id ? merged : p));
+    setP(prev => (prev || []).map(p => p.id === id ? { ...p, ...patch } : p));
     (async () => {
       try {
         const photos = await cloudUploadPhotos(user.id, merged.photos);
         const { error } = await sb.from('places').update(placeToRow({ ...merged, photos }, user.id)).eq('id', id);
         if (error) throw error;
-        setPlaces(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
+        setP(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
       } catch (e) { fail('Could not save changes', e); }
     })();
   };
@@ -2736,22 +2761,27 @@ function useCloudCollection(user) {
     clearTimeout(p.timer);
     setUndo(null);
     (async () => {
+      let used = null;
       for (const victim of p.places) {
         try {
           const { error } = await sb.from('places').delete().eq('id', victim.id);
           if (error) throw error;
-          const paths = (victim.photos || []).map(cloudPhotoPath).filter(Boolean);
-          if (paths.length) sb.storage.from('photos').remove(paths);
+          let paths = (victim.photos || []).map(cloudPhotoPath).filter(Boolean);
+          if (paths.length) {
+            if (!used) { try { used = await photoPathsInUse(); } catch (e) { used = 'unknown'; } }
+            paths = used === 'unknown' ? [] : paths.filter(x => !used.has(x)); // unsure → keep the files
+            if (paths.length) sb.storage.from('photos').remove(paths);
+          }
         } catch (e) { fail('Could not delete', e); }
       }
     })();
   };
 
   const deletePlaces = (ids) => {
-    const victims = (places || []).filter(p => ids.includes(p.id));
+    const victims = (placesRef.current || []).filter(p => ids.includes(p.id));
     if (!victims.length) return;
     commitPending();
-    setPlaces(prev => prev.filter(p => !ids.includes(p.id)));
+    setP(prev => prev.filter(p => !ids.includes(p.id)));
     const timer = setTimeout(commitPending, 5000);
     pendingRef.current = { places: victims, timer };
     setUndo({ count: victims.length, key: Date.now() });
@@ -2765,7 +2795,7 @@ function useCloudCollection(user) {
     clearTimeout(p.timer);
     pendingRef.current = null;
     setUndo(null);
-    setPlaces(prev => [...p.places, ...(prev || [])]);
+    setP(prev => [...p.places, ...(prev || [])]);
   };
 
   // Like addPlace, but resolves only after the row is committed to the server.
@@ -2774,13 +2804,13 @@ function useCloudCollection(user) {
   const addPlaceAwait = async (data) => {
     const id = crypto.randomUUID();
     const local = { id, createdAt: new Date().toISOString(), ...data };
-    setPlaces(prev => [local, ...(prev || [])]);
+    setP(prev => [local, ...(prev || [])]);
     const photos = await cloudUploadPhotos(user.id, data.photos);
     const row = placeToRow({ ...data, photos }, user.id);
     row.id = id;
     const { error } = await sb.from('places').insert(row);
     if (error) { fail('Could not save to your account', error); throw error; }
-    setPlaces(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
+    setP(prev => prev.map(p => p.id === id ? { ...p, photos } : p));
     return id;
   };
 
@@ -2797,7 +2827,7 @@ function useCloudCollection(user) {
     return rows.length;
   };
 
-  return { places, saveError, addPlace, addPlaceAwait, updatePlace, deletePlace, deletePlaces, undo, undoDelete, importPlaces, refetch };
+  return { places, latest: () => placesRef.current || [], saveError, addPlace, addPlaceAwait, updatePlace, deletePlace, deletePlaces, undo, undoDelete, importPlaces, refetch };
 }
 
 Object.assign(window, { sb, useCloudCollection, cloudSamplePlaces, cloudUploadPhotos, cloudRowToPlace: rowToPlace });
@@ -3928,6 +3958,52 @@ const social = {
       .delete().eq('list_id', listId).eq('place_id', placeId);
     if (error) throw error;
   },
+  // one write for many places (the "Add places" picker inside a list)
+  async addManyToList(listId, placeIds) {
+    const ids = [...new Set((placeIds || []).filter(Boolean))];
+    if (!ids.length) return;
+    const { error } = await window.sb.from('personal_list_places')
+      .upsert(ids.map(place_id => ({ list_id: listId, place_id })), { onConflict: 'list_id,place_id', ignoreDuplicates: true });
+    if (error) throw error;
+  },
+  // Every place on every shared list I'm on, grouped by list, with MY verdict
+  // (not the group's) — what a copy into my journal would carry.
+  async fetchSharedForPicker(uid) {
+    const sb = window.sb;
+    const memQ = await sb.from('shared_table_members').select('table_id').eq('user_id', uid);
+    if (memQ.error) throw memQ.error;
+    const tableIds = (memQ.data || []).map(m => m.table_id);
+    if (!tableIds.length) return [];
+    const [tQ, pQ] = await Promise.all([
+      sb.from('shared_tables').select('id,name,created_at').in('id', tableIds).order('created_at'),
+      sb.from('shared_places').select('*').in('table_id', tableIds).order('created_at', { ascending: false }),
+    ]);
+    if (tQ.error) throw tQ.error;
+    if (pQ.error) throw pQ.error;
+    const ids = (pQ.data || []).map(p => p.id);
+    const mine = {};
+    if (ids.length) {
+      const rQ = await sb.from('shared_reviews').select('*').eq('user_id', uid).in('place_id', ids);
+      if (!rQ.error) (rQ.data || []).forEach(r => { mine[r.place_id] = r; });
+    }
+    return (tQ.data || []).map(t => ({
+      id: t.id, name: t.name,
+      places: (pQ.data || []).filter(sp => sp.table_id === t.id).map(sp => {
+        const r = mine[sp.id] || null;
+        return {
+          id: sp.id, name: sp.name, cuisine: sp.cuisine || '', hood: sp.hood || '',
+          address: sp.address || '', price: sp.price || 2, date: sp.date,
+          dish: sp.dish || '', note: sp.note || '', tags: sp.tags || [], photos: sp.photos || [],
+          lat: sp.lat == null ? null : Number(sp.lat), lng: sp.lng == null ? null : Number(sp.lng),
+          hours: sp.hours || null, website: sp.website || null,
+          status: r ? 'reviewed' : (sp.status || 'want'),
+          overall: r && r.overall != null ? Number(r.overall) : null,
+          again: r ? r.again : null,
+          myReview: r,
+        };
+      }),
+    }));
+  },
   async copyPlaceToTable(tableId, p, uid) {
     // duplicate the photo FILES, not just their URLs — otherwise deleting the
     // journal original deletes the storage file and breaks the table's copy
@@ -4496,7 +4572,7 @@ function TablesSheet({ tables, onCreate, onJoin, onLeave, onClose }) {
 }
 
 // ── shared place detail: group verdicts ───────────────────────────────────
-function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, onDelete, onToggleFav }) {
+function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, onAddToList, inJournal, linked, onDelete, onToggleFav }) {
   const [added, setAdded] = React.useState(false);
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
@@ -4511,7 +4587,8 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
     ? { label: 'We went — open it for verdicts', onClick: onVisited }
     : { label: p.myReview ? 'Edit my verdict' : 'Add my verdict', onClick: onVerdict };
   const menuItems = [
-    onAddToMine ? { label: added ? '✓ Added to your journal' : (p.myReview ? 'Add to my journal, with my verdict' : 'Add to my journal'), onClick: () => { if (!added) { onAddToMine(); setAdded(true); } } } : null,
+    onAddToMine ? { label: (added || inJournal) ? '✓ In your journal' : (p.myReview ? 'Add to my journal, with my verdict' : 'Add to my journal'), onClick: () => { if (!added && !inJournal) { onAddToMine(); setAdded(true); } } } : null,
+    onAddToList ? { label: 'Add to one of my lists…', onClick: onAddToList } : null,
     { label: 'Edit details', onClick: onEdit },
     { label: 'Delete from this list', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
   ];
@@ -4521,6 +4598,13 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
       <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 32 }}>
         <window.DetailHero photo={photo} />
         <window.DetailTitle kicker={[p.cuisine, p.hood].filter(Boolean).join(' · ')} name={p.name} line={line} />
+        {linked && (
+          <div className="sans" style={{ margin: '10px 22px 0', fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.45 }}>
+            {inJournal
+              ? 'In your journal — your verdict and visits stay in step with it.'
+              : 'Your verdict here, or “We went”, also adds it to your journal.'}
+          </div>
+        )}
         {n > 0 ? (
           <window.DetailScore value={p.overall} verdict={p.again}
             verdictText={p.again == null ? null : (p.again ? 'The table would go again' : 'The table says once was enough')}
@@ -5165,6 +5249,7 @@ function useIntake(user) {
       owner: user.id, day, slot, name: String(it.name || 'Something').slice(0, 160), qty: it.qty || 1,
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
       place_id: m.place_id || null, visit_id: m.visit_id || null,
+      ...(window.__linksReady ? { place_name: m.place_name || null, shared_place_id: m.shared_place_id || null } : {}),
     }));
     const { data, error } = await sb.from('intake_entries').insert(rows).select();
     if (error) { fail('Could not add to your day', error); throw error; }
@@ -5604,7 +5689,7 @@ function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
     </WSheet>
   );
 }
-function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedLog, onChrome }) {
+function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor, openLogSlot, onConsumedLog, onChrome }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
   React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
@@ -5650,7 +5735,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
     u.rows.forEach(r => { const key = String(r.day).slice(0, 10) + '|' + r.slot; (groups[key] = groups[key] || []).push(r); });
     for (const key of Object.keys(groups)) {
       const rs = groups[key];
-      try { await intake.addItems(String(rs[0].day).slice(0, 10), rs[0].slot, rs.map(r => ({ name: r.name, qty: r.qty, base: r.base, src: r.src })), { place_id: rs[0].place_id || null, visit_id: rs[0].visit_id || null }); } catch (e) {}
+      try { await intake.addItems(String(rs[0].day).slice(0, 10), rs[0].slot, rs.map(r => ({ name: r.name, qty: r.qty, base: r.base, src: r.src })), { place_id: rs[0].place_id || null, visit_id: rs[0].visit_id || null, place_name: rs[0].place_name || null, shared_place_id: rs[0].shared_place_id || null }); } catch (e) {}
     }
   };
 
@@ -5820,8 +5905,13 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
           const tot = sumN(rows)[mk];
           const known = rows.some(r => r.n && r.n[mk] != null);
           const open = openSlot === s.k && rows.length > 0;
-          const fromPlace = rows.find(r => r.place_id);
-          const placeName = fromPlace ? ((places || []).find(p => p.id === fromPlace.place_id) || {}).name : null;
+          const fromPlace = rows.find(r => r.place_id || r.shared_place_id || r.place_name);
+          const livePlace = fromPlace && fromPlace.place_id ? (places || []).find(p => p.id === fromPlace.place_id) : null;
+          const placeName = fromPlace ? ((livePlace && livePlace.name) || fromPlace.place_name || (fromPlace.place_id && window.placeNameOf(fromPlace.place_id)) || null) : null;
+          // the journal place if it's still there, else the shared-list place it was linked to
+          const sharedId = fromPlace ? (fromPlace.shared_place_id || (fromPlace.place_id && sharedFor ? sharedFor(fromPlace.place_id) : null)) : null;
+          const openFrom = fromPlace && (livePlace ? () => onOpenPlace && onOpenPlace(livePlace.id)
+            : (sharedId && onOpenShared ? () => onOpenShared(sharedId) : null));
           const sub = rows.length ? (placeName ? placeName : rows.slice(0, 2).map(r => r.name).join(' · ') + (rows.length > 2 ? ' +' + (rows.length - 2) : '')) : s.empty;
           const usuals = rows.length ? [] : intakeUsuals(intake, s.k, { max: 3 });
           return (
@@ -5877,7 +5967,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
                       );
                     })}
                   </div>
-                  {fromPlace && <button onClick={() => onOpenPlace && onOpenPlace(fromPlace.place_id)} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 36, paddingLeft: 54 }}>From your {placeName || 'visit'} →</button>}
+                  {fromPlace && (openFrom
+                    ? <button onClick={openFrom} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 36, paddingLeft: 54 }}>From your {placeName || 'visit'} →</button>
+                    : <div style={{ fontSize: 12.5, color: WM.ink3, minHeight: 36, paddingLeft: 54, display: 'flex', alignItems: 'center' }}>{'From ' + (placeName || 'a visit')}</div>)}
                   {saving === s.k ? (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, paddingTop: 10, borderTop: '1px solid ' + WM.line2 }}>
                       <WInput value={saveName} onChange={setSaveName} placeholder={'Name it, e.g. “Usual ' + s.label.toLowerCase() + '”'} autoFocus onEnter={() => saveSlot(s.k)} />
@@ -7435,11 +7527,13 @@ function useVisits(user) {
   const setVisits = (fn) => { const next = typeof fn === 'function' ? fn(ref.current) : fn; ref.current = next; setVisitsState(next); };
   const [missing, setMissing] = React.useState(false);
   const [error, setError] = React.useState(null);
+  const [loaded, setLoaded] = React.useState(false);
   const load = React.useCallback(async () => {
     const { data, error } = await sb.from('visits').select('*').eq('owner', user.id).order('day', { ascending: true });
-    if (error) { if (intakeMissingTable(error)) setMissing(true); else setError(error.message); return; }
+    if (error) { if (intakeMissingTable(error)) { setMissing(true); setLoaded(true); } else setError(error.message); return; }
     setMissing(false);
     setVisits(data || []);
+    setLoaded(true);
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
   const clean = (v) => ({
@@ -7447,6 +7541,8 @@ function useVisits(user) {
     spent: v.spent == null || v.spent === '' ? null : Number(v.spent), party: v.party || null,
     people: v.people || [], s: v.s || null, overall: v.overall == null ? null : v.overall, again: v.again == null ? null : v.again,
     note: v.note || null, dishes: v.dishes || [], meals: v.meals || {}, legacy: !!v.legacy,
+    // the shared-list place this visit came from (only once links.sql has run)
+    ...(window.__linksReady ? { shared_place_id: v.shared_place_id || null } : {}),
   });
   const saveVisit = async (v) => {
     if (v.id) {
@@ -7466,7 +7562,7 @@ function useVisits(user) {
     const { error } = await sb.from('visits').delete().eq('id', id);
     if (error) { setError('Could not delete the visit — ' + error.message); load(); }
   };
-  return { visits, latest: () => ref.current, missing, error, clearError: () => setError(null), saveVisit, deleteVisit, reload: load };
+  return { visits, loaded, latest: () => ref.current, missing, error, clearError: () => setError(null), saveVisit, deleteVisit, reload: load };
 }
 function visitsFor(vs, placeId) { return (vs && vs.visits ? vs.visits : []).filter(v => v.place_id === placeId); }
 // the place's headline numbers from its visits: scores averaged, latest verdict
@@ -7553,6 +7649,7 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
       people: base.people && base.people.length ? base.people : [{ name: me || 'Me', me: true }],
       s: base.s || (visit && visit.legacy ? visit.s : null), again: base.again != null ? base.again : (visit && visit.legacy ? visit.again : null),
       note: base.note || '', dishes: base.dishes || [], meals: base.meals || {},
+      shared_place_id: base.shared_place_id || null,
     };
   });
   const set = (patch) => setV(x => ({ ...x, ...patch }));
@@ -7594,7 +7691,7 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
     try {
       let saved = v.id ? v : null;
       if (!saved) { saved = await persist(); set({ id: saved.id }); }
-      const ids = await intake.addItems(v.day, v.slot, items, { place_id: place.id, visit_id: saved.id });
+      const ids = await intake.addItems(v.day, v.slot, items, { place_id: place.id, visit_id: saved.id, place_name: place.name });
       setLogged(ids);
       const meals = { ...v.meals, logged: ids };
       set({ meals, id: saved.id });
@@ -7796,6 +7893,504 @@ Object.assign(window, { IntakeSetInvite, intakeCleanSet, setForShare, goalSetLin
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
 // ── "Add to…" sheet: personal lists (toggle) + copy to shared list (7E) ───
+// A shared-list place as a private-journal payload: carries MY verdict when
+// I've given one, otherwise it lands as "want to try".
+function sharedToPrivate(sp) {
+  const mine = sp.myReview;
+  return {
+    name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
+    price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
+    meal: [], occasion: [], photos: sp.photos || [],
+    lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
+    website: sp.website || null,
+    status: mine ? 'reviewed' : 'want',
+    s: mine ? (mine.s || null) : null,
+    overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
+    again: mine ? (mine.again == null ? null : mine.again) : null,
+    note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
+    spent: mine && mine.spent != null ? Number(mine.spent) : null,
+    people: mine && mine.people != null ? Number(mine.people) : null,
+    date: mine ? window.todayISO() : null,
+  };
+}
+
+// "Is this shared place already in my journal?" — same name, and a matching
+// address when both have one ("7 Dempsey Rd" = "7 Dempsey Road, Singapore
+// 249684"). Lets a list reuse the journal copy instead of adding it twice;
+// two branches of one chain stay separate.
+function placeKeyPart(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+const ADDR_WORDS = { road: 'rd', street: 'st', avenue: 'ave', drive: 'dr', lane: 'ln', boulevard: 'blvd', place: 'pl', crescent: 'cres', terrace: 'ter', highway: 'hwy', north: 'n', south: 's', east: 'e', west: 'w', saint: 'st' };
+function addrKey(s) {
+  return String(s || '').toLowerCase().replace(/[a-z]+/g, w => ADDR_WORDS[w] || w).replace(/[^a-z0-9]+/g, '');
+}
+function sameAddr(a, b) {
+  const x = addrKey(a), y = addrKey(b);
+  if (!x || !y) return true;            // one side has no address: the name decides
+  return x === y || x.startsWith(y) || y.startsWith(x);
+}
+function journalMatch(journal, sp) {
+  const n = placeKeyPart(sp.name);
+  if (!n) return null;
+  return (journal || []).find(p => placeKeyPart(p.name) === n && sameAddr(p.address, sp.address)) || null;
+}
+
+// Journal ids for shared places: an existing journal match, else a fresh copy
+// (awaited — the list row has a foreign key on places). `made` remembers copies
+// made in this run, so one restaurant picked from two lists is copied once.
+async function sharedToJournalIds(col, sps, made, org) {
+  const ids = [];
+  const lk = org && org.link;
+  for (const sp of sps) {
+    const hit = (lk ? lk.journalFor(sp) : journalMatch(col.places, sp)) || journalMatch(made, sp);
+    if (hit) { ids.push(hit.id); if (lk) await lk.link(hit.id, sp.id); continue; }
+    const data = sharedToPrivate(sp);
+    const id = col.addPlaceAwait ? await col.addPlaceAwait(data) : col.addPlace(data);
+    made.push({ id, name: sp.name, address: sp.address });
+    if (lk) await lk.link(id, sp.id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+// ── linked places: journal ↔ shared lists (supabase/links.sql) ────────────
+// A journal place can be linked to places on several shared lists (one per
+// list). While linked:
+//   • a verdict / "We went" in a shared list lands in the journal as a visit
+//     (the journal place is added first if it isn't there yet);
+//   • a review or visit logged in the journal becomes my verdict on every
+//     linked shared place (my latest scored visit is what friends see);
+//   • missing details (address, area, hours, website, map pin, photos) are
+//     filled in from the other side — nothing set on one side is overwritten;
+//   • deleting either side keeps the other and just drops the link.
+// Without links.sql everything still works as one-time copies.
+const LINK_GAPS = ['address', 'hood', 'cuisine', 'website', 'hours'];
+function linkGapPatch(to, from) {
+  const patch = {};
+  LINK_GAPS.forEach(k => { if ((to[k] == null || to[k] === '') && from[k] != null && from[k] !== '') patch[k] = from[k]; });
+  if ((to.lat == null || to.lng == null) && from.lat != null && from.lng != null) { patch.lat = from.lat; patch.lng = from.lng; }
+  if (!(to.photos || []).length && (from.photos || []).length) patch.photos = from.photos.filter(x => typeof x === 'string' && !x.startsWith('data:'));
+  if (patch.photos && !patch.photos.length) delete patch.photos;
+  return patch;
+}
+const byDayDesc = (a, b) => String(b.day || '').localeCompare(String(a.day || '')) || String(b.created_at || '').localeCompare(String(a.created_at || ''));
+// my verdict as the journal sees it: the latest scored visit, else the place's own review
+function journalVerdict(place, visits) {
+  const v = (visits || []).filter(x => x.s).sort(byDayDesc)[0];
+  if (v) {
+    const o = visitOverall(v, place);
+    return { s: v.s, overall: o == null ? null : Math.round(o * 10) / 10, again: v.again == null ? null : v.again, note: v.note || null,
+      spent: v.spent == null ? null : Number(v.spent), people: v.party || null };
+  }
+  if (place && place.s && place.overall != null) {
+    return { s: place.s, overall: Number(place.overall), again: place.again == null ? null : place.again, note: place.note || null,
+      spent: place.spent == null ? null : Number(place.spent), people: place.people == null ? null : Number(place.people) };
+  }
+  return null;
+}
+const sameVerdict = (a, b) => a && b && Math.abs(Number(a.overall || 0) - Number(b.overall || 0)) < 0.15 && (a.again == null ? null : a.again) === (b.again == null ? null : b.again);
+// groups of journal places that look like the same restaurant (name + address)
+function journalDuplicates(places) {
+  const groups = [], seen = new Set();
+  (places || []).forEach(p => {
+    if (seen.has(p.id)) return;
+    const g = (places || []).filter(q => q.id !== p.id && !seen.has(q.id) && journalMatch([p], q));
+    if (g.length) { seen.add(p.id); g.forEach(q => seen.add(q.id)); groups.push([p].concat(g)); }
+  });
+  return groups;
+}
+
+function useLinks(user, col, vs, intake, tables) {
+  const [links, setLinks] = React.useState([]);   // [{ place_id, shared_place_id }]
+  const [ready, setReady] = React.useState(false); // links.sql has run
+  const linksRef = React.useRef([]);
+  const colRef = React.useRef(col); colRef.current = col;
+  const vsRef = React.useRef(vs); vsRef.current = vs;
+  const put = (next) => { linksRef.current = next; setLinks(next); };
+  const sb = window.sb;
+
+  const load = React.useCallback(async () => {
+    const { data, error } = await sb.from('place_links').select('place_id,shared_place_id').eq('owner', user.id);
+    if (error) { setReady(false); window.__linksReady = false; return; }
+    put(data || []); setReady(true); window.__linksReady = true;
+  }, [user.id]);
+  React.useEffect(() => { load(); }, [load]);
+
+  const places = () => (colRef.current && (colRef.current.latest ? colRef.current.latest() : colRef.current.places)) || [];
+  const visitsOf = (placeId) => { const v = vsRef.current; return v && !v.missing ? v.latest().filter(x => x.place_id === placeId) : []; };
+  const useVisitsTable = () => { const v = vsRef.current; return !!(v && !v.missing); };
+  const sharedIdsFor = (placeId) => linksRef.current.filter(l => l.place_id === placeId).map(l => l.shared_place_id);
+  // the journal place for a shared place: its link, else a name/address match
+  const journalFor = (sp) => {
+    const l = linksRef.current.find(x => x.shared_place_id === sp.id);
+    const byLink = l ? places().find(p => p.id === l.place_id) : null;
+    return byLink || journalMatch(places(), sp);
+  };
+  const link = async (placeId, spId) => {
+    if (!ready || !placeId || !spId) return;
+    if (linksRef.current.some(l => l.place_id === placeId && l.shared_place_id === spId)) return;
+    const { error } = await sb.from('place_links').upsert({ owner: user.id, place_id: placeId, shared_place_id: spId }, { onConflict: 'owner,shared_place_id' });
+    if (error) return;
+    put(linksRef.current.filter(l => l.shared_place_id !== spId).concat([{ place_id: placeId, shared_place_id: spId }]));
+  };
+  // fill gaps both ways; never overwrites anything already set
+  const fillGaps = async (place, sp) => {
+    const jp = linkGapPatch(place, sp);
+    if (Object.keys(jp).length) colRef.current.updatePlace(place.id, jp);
+    const spPatch = linkGapPatch(sp, place);
+    if (Object.keys(spPatch).length) { try { await sb.from('shared_places').update(spPatch).eq('id', sp.id); } catch (e) {} }
+  };
+  // my verdict → linked shared places (skipping the one it came from)
+  const pushVerdict = async (placeId, verdict, skipSpId) => {
+    if (!ready || !verdict) return;
+    const ids = sharedIdsFor(placeId).filter(id => id !== skipSpId);
+    for (const id of ids) {
+      try {
+        await sb.from('shared_reviews').upsert({ place_id: id, user_id: user.id, ...verdict }, { onConflict: 'place_id,user_id' });
+      } catch (e) {}
+    }
+  };
+  // keep the original (pre-visits) review as its own visit before adding more
+  const withLegacy = async (place, list) => {
+    if (list.length || !place.s) return list;
+    const legacy = await vsRef.current.saveVisit({ place_id: place.id, day: cloudIsISODate(place.date) ? place.date : isoOf(new Date(place.createdAt || Date.now())), s: place.s, overall: place.overall, again: place.again, note: place.note, spent: place.spent, party: place.people, legacy: true });
+    return [legacy];
+  };
+  // a new journal place for a shared one, with its first visit (or verdict) already in it
+  const addFromShared = async (sp, draft, verdict) => {
+    const base = sharedToPrivate({ ...sp, myReview: null });
+    let id;
+    if (useVisitsTable()) {
+      const patch = draft ? placePatchFromVisits(base, [draft]) : {};
+      id = await colRef.current.addPlaceAwait({ ...base, ...patch, note: (verdict && verdict.note) || base.note });
+      await link(id, sp.id);
+      if (draft) await vsRef.current.saveVisit({ ...draft, place_id: id });
+    } else {
+      id = await colRef.current.addPlaceAwait(verdict ? sharedToPrivate({ ...sp, myReview: verdict }) : { ...base, status: 'visited', date: window.todayISO() });
+      await link(id, sp.id);
+    }
+    return id;
+  };
+
+  // a verdict given in a shared list (hadVerdict: I'm editing an earlier one)
+  const onSharedVerdict = async (sp, verdict, hadVerdict) => {
+    if (!ready || !sp) return;
+    const day = window.todayISO();
+    const fields = { s: verdict.s, overall: verdict.overall, again: verdict.again == null ? null : verdict.again, note: verdict.note || null, spent: verdict.spent, party: verdict.people || null };
+    const place = journalFor(sp);
+    if (!place) { await addFromShared(sp, { day, slot: slotForNow(), shared_place_id: sp.id, ...fields }, verdict); return; }
+    await link(place.id, sp.id);
+    fillGaps(place, sp);
+    if (!useVisitsTable()) {
+      colRef.current.updatePlace(place.id, { status: 'reviewed', s: verdict.s, overall: verdict.overall, again: verdict.again, note: verdict.note || place.note, spent: verdict.spent, people: verdict.people, date: day });
+      await pushVerdict(place.id, verdict, sp.id);
+      return;
+    }
+    let list = await withLegacy(place, visitsOf(place.id));
+    const pending = list.filter(x => x.shared_place_id === sp.id && !x.s).sort(byDayDesc)[0];
+    const lastScored = list.filter(x => x.s).sort(byDayDesc)[0];
+    const sameDay = list.filter(x => String(x.day).slice(0, 10) === day && !x.legacy).sort(byDayDesc)[0];
+    // editing my verdict edits the visit friends were seeing; a first verdict
+    // fills the visit "We went" opened, or today's visit (the same outing,
+    // seen from another list), or starts a new one
+    const target = hadVerdict ? (lastScored || pending) : (pending || sameDay);
+    const saved = await vsRef.current.saveVisit(target
+      ? { ...target, ...fields, shared_place_id: target.shared_place_id || sp.id }
+      : { place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, ...fields });
+    list = list.filter(x => x.id !== saved.id).concat([saved]);
+    const patch = placePatchFromVisits(place, list);
+    colRef.current.updatePlace(place.id, patch);
+    await pushVerdict(place.id, journalVerdict({ ...place, ...patch }, list), sp.id);
+  };
+
+  // "We went" in a shared list → a dated visit waiting for a review
+  const onSharedVisited = async (sp) => {
+    if (!ready || !sp) return;
+    const day = window.todayISO();
+    const place = journalFor(sp);
+    if (!place) { await addFromShared(sp, { day, slot: slotForNow(), shared_place_id: sp.id, s: null }, null); return; }
+    await link(place.id, sp.id);
+    fillGaps(place, sp);
+    if (!useVisitsTable()) {
+      if (place.status === 'want') colRef.current.updatePlace(place.id, { status: 'visited', date: day });
+      return;
+    }
+    let list = await withLegacy(place, visitsOf(place.id));
+    if (list.some(x => x.shared_place_id === sp.id && !x.s)) return; // one is already waiting
+    if (list.some(x => String(x.day).slice(0, 10) === day && !x.legacy)) return; // today's outing is already there
+    const saved = await vsRef.current.saveVisit({ place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, s: null });
+    list = list.concat([saved]);
+    colRef.current.updatePlace(place.id, placePatchFromVisits(place, list));
+  };
+
+  // a review / visit saved or deleted in the journal → linked shared lists
+  const onJournalChange = (place, visits) => {
+    if (!ready || !place || !sharedIdsFor(place.id).length) return;
+    pushVerdict(place.id, journalVerdict(place, visits || visitsOf(place.id)), null);
+  };
+
+  // copies made in either direction stay linked
+  const onCopiedToShared = async (place, sp) => { if (sp && sp.id) await link(place.id, sp.id); };
+
+  // ── merge two journal places that are the same restaurant ──
+  // visits, meals, list memberships, links and the favourite star all move
+  // to `keep`; `drop` is then deleted.
+  const merge = async (keep, drop) => {
+    const ok = (r) => { if (r && r.error) throw r.error; return r; };
+    const v = vsRef.current;
+    if (v && !v.missing) {
+      const keepVisits = visitsOf(keep.id), dropVisits = visitsOf(drop.id);
+      if (!keepVisits.length && keep.s) await withLegacy(keep, []);
+      if (!dropVisits.length && drop.s) await withLegacy(drop, []);
+      ok(await sb.from('visits').update({ place_id: keep.id }).eq('place_id', drop.id));
+    }
+    try { ok(await sb.from('intake_entries').update({ place_id: keep.id, place_name: keep.name }).eq('place_id', drop.id)); }
+    catch (e) { await sb.from('intake_entries').update({ place_id: keep.id }).eq('place_id', drop.id); }
+    const lp = await sb.from('personal_list_places').select('list_id').eq('place_id', drop.id);
+    if (!lp.error && (lp.data || []).length) {
+      ok(await sb.from('personal_list_places').upsert(lp.data.map(r => ({ list_id: r.list_id, place_id: keep.id })), { onConflict: 'list_id,place_id', ignoreDuplicates: true }));
+    }
+    if (ready) ok(await sb.from('place_links').update({ place_id: keep.id }).eq('owner', user.id).eq('place_id', drop.id));
+    // the kept place: gaps filled, star kept, review from all visits
+    const patch = { ...linkGapPatch(keep, drop) };
+    if (drop.fav && !keep.fav) patch.fav = true;
+    if (!keep.dish && drop.dish) patch.dish = drop.dish;
+    if (!keep.note && drop.note) patch.note = drop.note;
+    patch.tags = [...new Set((keep.tags || []).concat(drop.tags || []))];
+    const rank = { want: 0, visited: 1, reviewed: 2 };
+    if (v && !v.missing) {
+      await v.reload();
+      const all = v.latest().filter(x => x.place_id === keep.id);
+      if (all.length) Object.assign(patch, placePatchFromVisits({ ...keep, ...patch }, all));
+    } else if (!keep.s && drop.s) {
+      Object.assign(patch, { status: 'reviewed', s: drop.s, overall: drop.overall, again: drop.again, spent: drop.spent, people: drop.people, date: drop.date });
+    }
+    if (!patch.status && (rank[drop.status] || 0) > (rank[keep.status] || 0)) patch.status = drop.status;
+    // drop the duplicate outright (its visits and meals have moved; its photo
+    // files are left alone — the kept place may be showing them now)
+    ok(await sb.from('places').delete().eq('id', drop.id));
+    await colRef.current.refetch();
+    colRef.current.updatePlace(keep.id, patch);
+    await load();
+    if (intake && intake.reload) intake.reload();
+  };
+
+  // ── one-time catch-up: link the matches already there and bring my past
+  // shared verdicts into the journal as visits (where they aren't yet). A
+  // place I gave a verdict on that isn't in my journal at all is added, with
+  // that verdict as a dated visit — the same as a verdict given from now on ──
+  const caught = React.useRef(false);
+  React.useEffect(() => {
+    if (!ready || caught.current || !col.places || !vs || !vs.loaded) return;
+    let key = 'st7-links-caughtup-v2-' + user.id;
+    try { if (localStorage.getItem(key)) { caught.current = true; return; } } catch (e) {}
+    caught.current = true;
+    (async () => {
+      try {
+        const ts = await window.socialApi.fetchSharedForPicker(user.id);
+        for (const t of ts) for (const sp of t.places) {
+          const place = journalFor(sp);
+          if (!place) {
+            const r0 = sp.myReview;
+            if (r0 && r0.s) {
+              const v0 = { s: r0.s, overall: Number(r0.overall), again: r0.again == null ? null : r0.again, note: r0.note || null, spent: r0.spent == null ? null : Number(r0.spent), people: r0.people == null ? null : Number(r0.people) };
+              await addFromShared(sp, { day: String(r0.created_at || window.todayISO()).slice(0, 10), shared_place_id: sp.id,
+                s: v0.s, overall: v0.overall, again: v0.again, note: v0.note, spent: v0.spent, party: v0.people }, v0);
+            }
+            continue;
+          }
+          await link(place.id, sp.id);
+          await fillGaps(place, sp);
+          const r = sp.myReview;
+          if (!r || !r.s) continue;
+          const verdict = { s: r.s, overall: Number(r.overall), again: r.again == null ? null : r.again, note: r.note || null, spent: r.spent == null ? null : Number(r.spent), people: r.people == null ? null : Number(r.people) };
+          const cur = places().find(p => p.id === place.id) || place;
+          if (!useVisitsTable()) {
+            if (!cur.s) colRef.current.updatePlace(cur.id, { status: 'reviewed', ...verdict, people: verdict.people, date: String(r.created_at || '').slice(0, 10) || cur.date });
+            continue;
+          }
+          let list = visitsOf(cur.id);
+          if (list.some(x => x.shared_place_id === sp.id && x.s)) continue;
+          if (list.some(x => x.s && sameVerdict(journalVerdict(cur, [x]), verdict))) continue;
+          if (!list.length && cur.s && sameVerdict(journalVerdict(cur, []), verdict)) continue;
+          list = await withLegacy(cur, list);
+          const saved = await vsRef.current.saveVisit({ place_id: cur.id, day: String(r.created_at || window.todayISO()).slice(0, 10), shared_place_id: sp.id,
+            s: verdict.s, overall: verdict.overall, again: verdict.again, note: verdict.note, spent: verdict.spent, party: verdict.people });
+          list = list.concat([saved]);
+          colRef.current.updatePlace(cur.id, placePatchFromVisits(cur, list));
+        }
+        try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+      } catch (e) { caught.current = false; }
+    })();
+  }, [ready, !!col.places, vs && vs.loaded]);
+
+  return { ready, links, journalFor, sharedIdsFor, link, onSharedVerdict, onSharedVisited, onJournalChange, onCopiedToShared, merge, reload: load };
+}
+
+// ── "Add places" inside a personal list ───────────────────────────────────
+// Pick from your journal or from any shared list you're on, tick as many as
+// you like (across sources), add them in one go. Shared places are copied into
+// your journal first (with your verdict), unless they're already there.
+function ListAddSheet({ list, user, col, org, onClose }) {
+  const [src, setSrc] = React.useState('journal');      // 'journal' | shared table id
+  const [shared, setShared] = React.useState(null);      // null = loading
+  const [sharedErr, setSharedErr] = React.useState(null);
+  const [q, setQ] = React.useState('');
+  const [sel, setSel] = React.useState({});              // key → { kind, p }
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState(null);
+
+  React.useEffect(() => {
+    let live = true;
+    window.socialApi.fetchSharedForPicker(user.id)
+      .then(ts => { if (live) setShared(ts); })
+      .catch(e => { if (live) { setShared([]); setSharedErr((e && e.message) || 'Could not load your shared lists.'); } });
+    return () => { live = false; };
+  }, [user.id]);
+
+  const inList = new Set(list.placeIds || []);
+  const journal = col.places || [];
+  const table = src === 'journal' ? null : (shared || []).find(t => t.id === src);
+  const rows = src === 'journal' ? journal : (table ? table.places : []);
+  const ql = q.trim().toLowerCase();
+  const shown = ql
+    ? rows.filter(p => [p.name, p.hood, p.cuisine, p.dish, p.address].concat(p.tags || []).filter(Boolean).join(' ').toLowerCase().includes(ql))
+    : rows;
+  // not-yet-added first, best verdicts first within each group
+  const order = (p) => (p.status === 'reviewed' ? 0 : p.status === 'visited' ? 1 : 2);
+  const rowState = (p) => {
+    if (src === 'journal') return inList.has(p.id) ? 'in' : null;
+    const m = org.link ? org.link.journalFor(p) : journalMatch(journal, p);
+    return m ? (inList.has(m.id) ? 'in' : 'journal') : null;
+  };
+  const sorted = shown.map((p, i) => [p, i]).sort((a, b) =>
+    ((rowState(a[0]) === 'in') - (rowState(b[0]) === 'in')) ||
+    (order(a[0]) - order(b[0])) ||
+    ((b[0].overall || 0) - (a[0].overall || 0)) || (a[1] - b[1])).map(x => x[0]);
+
+  const keyOf = (p) => (src === 'journal' ? 'j:' : 's:') + p.id;
+  const toggle = (p) => setSel(prev => {
+    const k = keyOf(p), n = { ...prev };
+    if (n[k]) delete n[k]; else n[k] = { kind: src === 'journal' ? 'j' : 's', p };
+    return n;
+  });
+  const free = sorted.filter(p => rowState(p) !== 'in');
+  const allOn = free.length > 0 && free.every(p => sel[keyOf(p)]);
+  const toggleAll = () => setSel(prev => {
+    const n = { ...prev };
+    if (allOn) free.forEach(p => { delete n[keyOf(p)]; });
+    else free.forEach(p => { n[keyOf(p)] = { kind: src === 'journal' ? 'j' : 's', p }; });
+    return n;
+  });
+  const picked = Object.values(sel);
+  const nPicked = picked.length;
+
+  const add = async () => {
+    if (!nPicked || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const ids = picked.filter(x => x.kind === 'j').map(x => x.p.id);
+      const copied = await sharedToJournalIds(col, picked.filter(x => x.kind === 's').map(x => x.p), [], org);
+      const all = [...new Set(ids.concat(copied))];
+      await org.addManyToList(list.id, all);
+      setSel({});
+      setMsg({ ok: true, text: 'Added ' + all.length + (all.length === 1 ? ' place' : ' places') + ' to ' + list.name + '.' });
+    } catch (e) {
+      setMsg({ ok: false, text: (e && e.message) || 'Something went wrong.' });
+    }
+    setBusy(false);
+  };
+
+  const chip = (key, label, count) => {
+    const on = src === key;
+    return (
+      <button key={key} onClick={() => setSrc(key)} aria-pressed={on} className="sans" style={{
+        flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+        background: on ? 'var(--ink)' : 'var(--card)', color: on ? 'var(--paper)' : 'var(--ink-2)',
+        border: '1px solid ' + (on ? 'var(--ink)' : 'var(--line)'), borderRadius: 999, padding: '7px 13px', fontSize: 13,
+      }}>
+        <span style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+        {count != null && <span className="num" style={{ fontSize: 11, opacity: 0.7 }}>{count}</span>}
+      </button>
+    );
+  };
+  const tickBox = (on, dim) => (
+    <span style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0, border: '1.2px solid ' + (on ? 'var(--spot)' : 'var(--ink-3)'), background: on ? 'var(--spot)' : 'transparent', opacity: dim ? 0.45 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {on ? <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" stroke="var(--paper)" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
+    </span>
+  );
+  const emptyText = src === 'journal'
+    ? (journal.length ? 'Nothing matches “' + q.trim() + '”.' : 'Your journal is empty — log a place first.')
+    : (shared == null ? 'Loading…' : (rows.length ? 'Nothing matches “' + q.trim() + '”.' : 'This shared list has no places yet.'));
+
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
+      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Done</button>
+        <window.KLabel>Add places</window.KLabel>
+        <span style={{ width: 44 }}></span>
+      </div>
+      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <div style={{ padding: '14px 20px 0', flexShrink: 0 }}>
+        <div className="serif" style={{ fontSize: 21, fontWeight: 560, color: 'var(--ink)', letterSpacing: '-0.01em' }}>To “{list.name}”</div>
+        <window.KLabel style={{ marginTop: 14, display: 'block' }}>From</window.KLabel>
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '8px -20px 0', padding: '0 20px 2px' }}>
+          {chip('journal', 'My journal', journal.length)}
+          {(shared || []).map(t => chip(t.id, t.name, t.places.length))}
+          {shared == null && <span className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', alignSelf: 'center', flexShrink: 0 }}>Loading shared lists…</span>}
+        </div>
+        {sharedErr && <div className="sans" style={{ marginTop: 8, fontSize: 12, color: 'var(--spot-2)' }}>{sharedErr}</div>}
+        {src !== 'journal' && <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '8px 0 0', textWrap: 'pretty' }}>{'Places from a shared list are copied into your journal too (with your verdict, if you gave one)' + (org.link && org.link.ready ? ' and stay linked to it.' : '.') + " Ones already in your journal aren't copied twice."}</p>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 14px', marginTop: 12 }}>
+          <window.SearchGlyph color="var(--ink-3)" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, dish, area…" aria-label="Search places" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)' }} />
+          {q && <button onClick={() => setQ('')} aria-label="Clear search" style={{ background: 'var(--paper-2)', border: 'none', cursor: 'pointer', width: 20, height: 20, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1 }}>×</span></button>}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0 2px' }}>
+          <span className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)' }}>{sorted.length} {sorted.length === 1 ? 'place' : 'places'}</span>
+          {free.length > 0 && <button onClick={toggleAll} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: '4px 0' }}>{allOn ? 'Clear these' : 'Select all'}</button>}
+        </div>
+      </div>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 20px 24px' }}>
+        {sorted.map(p => {
+          const st = rowState(p);
+          const on = st === 'in' || !!sel[keyOf(p)];
+          const meta = [p.cuisine, p.hood].filter(Boolean).join(' · ');
+          return (
+            <button key={p.id} onClick={() => st !== 'in' && toggle(p)} disabled={st === 'in'} aria-pressed={on} style={{
+              width: '100%', textAlign: 'left', background: (on && st !== 'in') ? 'var(--paper-2)' : 'transparent',
+              border: 'none', borderBottom: '1px solid var(--line-2)', padding: '12px 2px', cursor: st === 'in' ? 'default' : 'pointer',
+              display: 'flex', alignItems: 'center', gap: 12,
+            }}>
+              {tickBox(on, st === 'in')}
+              <window.PlaceThumb p={p} />
+              <div style={{ flex: 1, minWidth: 0, opacity: st === 'in' ? 0.6 : 1 }}>
+                <div className="serif" style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                {meta && <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>}
+                {st === 'in' && <div className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 1 }}>Already on this list</div>}
+                {st === 'journal' && <div className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 1 }}>In your journal</div>}
+              </div>
+              {p.status === 'reviewed' && p.overall != null
+                ? <span className="score" style={{ fontSize: 22, color: 'var(--spot)', lineHeight: 0.9, flexShrink: 0 }}>{Number(p.overall).toFixed(1)}</span>
+                : <span className="kl" style={{ color: 'var(--ink-3)', flexShrink: 0 }}>{p.status === 'visited' ? 'Visited' : 'Want'}</span>}
+            </button>
+          );
+        })}
+        {!sorted.length && <div className="serif it" style={{ textAlign: 'center', padding: '40px 12px', fontSize: 16, color: 'var(--ink-3)' }}>{emptyText}</div>}
+      </div>
+      <div style={{ flexShrink: 0, borderTop: '1px solid var(--line)', background: 'var(--paper)', padding: '10px 16px calc(10px + env(safe-area-inset-bottom))' }}>
+        {msg && <div className="sans" role="status" style={{ marginBottom: 8, padding: '8px 12px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg.text}</div>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span className="kl" style={{ color: 'var(--ink-2)', flex: 1 }}>{nPicked} selected</span>
+          {nPicked > 0 && <button onClick={() => setSel({})} disabled={busy} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '4px 0' }}>Clear</button>}
+          <button onClick={add} disabled={!nPicked || busy} className="kl" style={{ background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '10px 16px', cursor: nPicked && !busy ? 'pointer' : 'default', opacity: nPicked && !busy ? 1 : 0.45 }}>
+            {busy ? 'Adding…' : 'Add' + (nPicked ? ' ' + nPicked : '') + ' to list'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── batch "Add to…" for multiple selected places (multi-select) ───────────
 function BatchAddSheet({ ids, places, org, onClose }) {
   const selPlaces = (places || []).filter(p => ids.includes(p.id));
@@ -7864,29 +8459,11 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
   const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
   const wrap = async (fn, ok) => { setBusy(true); setMsg(null); try { await fn(); if (ok) setMsg(ok); } catch (e) { setMsg((e && e.message) || 'Something went wrong.'); } setBusy(false); };
-  // map a shared-list place into a private-journal payload (uses MY verdict if I have one)
-  const toPrivate = (sp) => {
-    const mine = sp.myReview;
-    return {
-      name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
-      price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
-      meal: [], occasion: [], photos: sp.photos || [],
-      lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
-      website: sp.website || null,
-      status: mine ? 'reviewed' : 'want',
-      s: mine ? (mine.s || null) : null,
-      overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
-      again: mine ? (mine.again == null ? null : mine.again) : null,
-      note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
-      spent: mine && mine.spent != null ? Number(mine.spent) : null,
-      people: mine && mine.people != null ? Number(mine.people) : null,
-      date: mine ? window.todayISO() : null,
-    };
-  };
-  const addOne = (sp) => (col.addPlaceAwait ? col.addPlaceAwait(toPrivate(sp)) : Promise.resolve(col.addPlace(toPrivate(sp))));
-  const addJournal = () => wrap(async () => { for (const sp of sel) await addOne(sp); }, 'Added ' + sel.length + ' to your journal.');
-  const addList = (l) => wrap(async () => { for (const sp of sel) { const id = await addOne(sp); await org.addToList(l.id, id); } }, 'Added ' + sel.length + ' to ' + l.name + '.');
-  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); for (const sp of sel) { const id = await addOne(sp); await org.addToList(l.id, id); } setNewName(''); }, 'List created with ' + sel.length + ' places.'); };
+  // copy into the journal (with MY verdict), reusing a journal place that's already there
+  const toJournal = () => sharedToJournalIds(col, sel, [], org);
+  const addJournal = () => wrap(async () => { await toJournal(); }, 'Added ' + sel.length + ' to your journal.');
+  const addList = (l) => wrap(async () => { await org.addManyToList(l.id, await toJournal()); }, 'Added ' + sel.length + ' to ' + l.name + '.');
+  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); await org.addManyToList(l.id, await toJournal()); setNewName(''); }, 'List created with ' + sel.length + (sel.length === 1 ? ' place.' : ' places.')); };
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
@@ -7898,7 +8475,9 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
       <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px 32px' }}>
         <div className="serif" style={{ fontSize: 18, fontWeight: 560, color: 'var(--ink)' }}>{sel.length} place{sel.length === 1 ? '' : 's'} selected</div>
-        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Copies them into your own journal — with your verdict if you've given one. A snapshot, not a live link.</p>
+        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{org.link && org.link.ready
+          ? 'Adds them to your own journal (with your verdict, if you gave one) and keeps them linked: verdicts and visits stay in step. Ones already in your journal are reused.'
+          : "Copies them into your own journal — with your verdict if you've given one. A snapshot, not a live link."}</p>
 
         <window.KLabel style={{ marginTop: 18, display: 'block' }}>My journal</window.KLabel>
         <div style={{ ...rowS, marginTop: 9 }}>
@@ -7976,7 +8555,9 @@ function AddToSheet({ place, org, onClose }) {
         </div>
 
         <window.KLabel style={{ marginTop: 24, display: 'block' }}>Copy to a Shared List</window.KLabel>
-        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Copies this place and your verdict into a shared list — a snapshot, not a live link.</p>
+        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{org.link && org.link.ready
+          ? 'Copies this place and your verdict into a shared list and keeps them linked: your later visits and verdicts carry across.'
+          : 'Copies this place and your verdict into a shared list — a snapshot, not a live link.'}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
           {tables.map(t => (
             <div key={t.id} style={{ ...rowS, cursor: 'default' }}>
@@ -8094,7 +8675,11 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         forceStatus={view.forceStatus}
         prefill={view.prefill}
         onSave={(data) => {
-          if (place) { col.updatePlace(place.id, data); go('detail', { placeId: place.id }); }
+          if (place) {
+            col.updatePlace(place.id, data);
+            if (org && org.link) org.link.onJournalChange({ ...place, ...data }, vs && !vs.missing ? visitsFor(vs, place.id) : []);
+            go('detail', { placeId: place.id });
+          }
           else { const id = col.addPlace(data); go('detail', { placeId: id }); }
         }}
         onCancel={() => place ? go('detail', { placeId: place.id }) : back()} />
@@ -8117,19 +8702,30 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
             list = list.concat([legacy]);
           }
           const saved = await vs.saveVisit({ ...v, legacy: fromLegacy || v.legacy });
-          col.updatePlace(place.id, placePatchFromVisits(place, list.concat([saved])));
+          const all = list.concat([saved]);
+          const patch = placePatchFromVisits(place, all);
+          col.updatePlace(place.id, patch);
+          if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, all);
           return saved;
         }}
         onDelete={(v) => {
           vs.deleteVisit(v.id);
           const rest = vs.latest().filter(x => x.place_id === place.id);
-          if (rest.length) col.updatePlace(place.id, placePatchFromVisits(place, rest));
+          if (rest.length) {
+            const patch = placePatchFromVisits(place, rest);
+            col.updatePlace(place.id, patch);
+            // friends now see my latest remaining verdict (if none is left, theirs stays as it was)
+            if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, rest);
+          }
           go('detail', { placeId: place.id });
         }} />
     );
   }
   if (view.screen === 'organize' && place && org) {
     return <AddToSheet place={place} org={org} onClose={() => go('detail', { placeId: place.id })} />;
+  }
+  if (view.screen === 'listadd' && listFilter && org) {
+    return <ListAddSheet list={listFilter} user={user} col={col} org={org} onClose={() => go('pipeline')} />;
   }
   if (view.screen === 'batch' && org) {
     return <BatchAddSheet ids={view.ids || []} places={col.places} org={org} onClose={() => go('pipeline')} />;
@@ -8174,16 +8770,20 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
       places={visible}
       switcher={head}
       title={title}
-      hideLog={!!listFilter}
+      hideLog={!!listFilter && !org}
+      logLabel={listFilter ? 'Add places' : null}
       lane={listFilter ? null : lane}
       onLane={setLane}
       startSearch={startSearch}
       onHome={listFilter ? onExit : () => { setStartSearch(false); go('home'); }}
       homeLabel={listFilter ? 'My Lists' : 'Home'}
       onOpenPlace={(id) => go('detail', { placeId: id })}
-      onLog={() => go(window.GMAPS_KEY ? 'search' : 'form')}
+      onLog={listFilter ? () => go('listadd') : () => go(window.GMAPS_KEY ? 'search' : 'form')}
       onBatchOrganize={org ? (ids) => go('batch', { ids }) : null}
-      onBatchDelete={(ids) => col.deletePlaces(ids || [])}
+      onBatchDelete={listFilter
+        ? (ids) => { (async () => { for (const id of ids || []) await org.removeFromList(listFilter.id, id); })().catch(() => {}); }
+        : (ids) => col.deletePlaces(ids || [])}
+      deleteLabel={listFilter ? 'Remove' : null}
       onToggleFav={(id) => { const pl = (col.places || []).find(x => x.id === id); col.updatePlace(id, { fav: !(pl && pl.fav) }); }}
       onTour={onTour}
       onSettings={onSettings} />
@@ -8218,24 +8818,10 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
 
   // Copy a shared-table place into my private journal. Uses MY verdict (not the
   // table average) when I've reviewed it; otherwise it lands as "want to try".
+  // (skips the copy when the place is already in the journal)
   const addToPrivate = (sp) => {
     if (!sp || !col) return;
-    const mine = sp.myReview;
-    col.addPlace({
-      name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
-      price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
-      meal: [], occasion: [], photos: sp.photos || [],
-      lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
-      website: sp.website || null,
-      status: mine ? 'reviewed' : 'want',
-      s: mine ? (mine.s || null) : null,
-      overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
-      again: mine ? (mine.again == null ? null : mine.again) : null,
-      note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
-      spent: mine && mine.spent != null ? Number(mine.spent) : null,
-      people: mine && mine.people != null ? Number(mine.people) : null,
-      date: mine ? window.todayISO() : null,
-    });
+    sharedToJournalIds(col, [sp], [], org).catch(() => {});
   };
   React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail'); }, [view.screen]);
 
@@ -8270,12 +8856,17 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
     body = (
       <window.VerdictForm
         place={place}
-        onSave={(v) => { tbl.saveVerdict(place.id, v); go('detail', { placeId: place.id }); }}
+        onSave={(v) => {
+          const had = !!place.myReview;
+          tbl.saveVerdict(place.id, v);
+          if (org && org.link) org.link.onSharedVerdict(place, v, had).catch(() => {});
+          go('detail', { placeId: place.id });
+        }}
         onCancel={() => go('detail', { placeId: place.id })} />
     );
   } else if (view.screen === 'batch' && org && col) {
     const picked = (tbl.data.places || []).filter(p => (view.ids || []).includes(p.id));
-    body = <BatchAddSharedSheet places={picked} org={org} col={col} onClose={() => go('pipeline')} />;
+    body = <BatchAddSharedSheet places={picked} org={org} col={col} onClose={() => view.back ? go('detail', { placeId: view.back }) : go('pipeline')} />;
   } else if (view.screen === 'detail' && place) {
     body = (
       <window.SharedDetail
@@ -8283,8 +8874,11 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
         onBack={() => go('pipeline')}
         onEdit={() => go('form', { placeId: place.id })}
         onVerdict={() => go('verdict', { placeId: place.id })}
-        onVisited={() => tbl.markVisited(place.id)}
+        onVisited={() => { tbl.markVisited(place.id); if (org && org.link) org.link.onSharedVisited(place).catch(() => {}); }}
         onAddToMine={col ? () => addToPrivate(place) : null}
+        onAddToList={(org && col) ? () => go('batch', { ids: [place.id], back: place.id }) : null}
+        inJournal={col ? !!(org && org.link ? org.link.journalFor(place) : journalMatch(col.places, place)) : false}
+        linked={!!(org && org.link && org.link.ready)}
         onToggleFav={() => tbl.toggleFav(place.id)}
         onDelete={() => { tbl.deletePlace(place.id); go('pipeline'); }} />
     );
@@ -8419,12 +9013,82 @@ function ListSectionHead({ title, blurb, action, onAction }) {
   );
 }
 
-function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, onOpenList, onNewList, onDeleteList, onSetListPublic, onDeleteTable, onLeaveTable }) {
+// ── the same restaurant twice in the journal: pick the one to keep, merge ──
+function MergeSheet({ groups, org, vs, onClose }) {
+  const nVisits = (id) => (vs && vs.visits ? vs.visits.filter(v => v.place_id === id).length : 0);
+  const rank = { want: 0, visited: 1, reviewed: 2 };
+  const best = (g) => g.slice().sort((a, b) => (nVisits(b.id) - nVisits(a.id)) || ((rank[b.status] || 0) - (rank[a.status] || 0)) || ((b.fav ? 1 : 0) - (a.fav ? 1 : 0)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')))[0];
+  const [keep, setKeep] = React.useState({});   // group key → place id to keep
+  const [busy, setBusy] = React.useState(null);  // group key being merged
+  const [msg, setMsg] = React.useState(null);
+  const gKey = (g) => g.map(p => p.id).sort().join('|');
+  const keepOf = (g) => g.find(p => p.id === keep[gKey(g)]) || best(g);
+  const mergeGroup = async (g) => {
+    const k = keepOf(g);
+    for (const p of g) if (p.id !== k.id) await org.link.merge(k, p);
+  };
+  const doOne = async (g) => {
+    setBusy(gKey(g)); setMsg(null);
+    try { await mergeGroup(g); setMsg('Merged into “' + keepOf(g).name + '”.'); }
+    catch (e) { setMsg((e && e.message) || 'Could not merge.'); }
+    setBusy(null);
+  };
+  const doAll = async () => {
+    setBusy('all'); setMsg(null);
+    try { for (const g of groups) await mergeGroup(g); setMsg('All merged.'); }
+    catch (e) { setMsg((e && e.message) || 'Could not merge.'); }
+    setBusy(null);
+  };
+  const statusText = (p) => {
+    const n = nVisits(p.id);
+    return [p.status === 'reviewed' && p.overall != null ? Number(p.overall).toFixed(1) : (p.status === 'visited' ? 'Visited' : 'Want to try'), n ? n + (n === 1 ? ' visit' : ' visits') : null, p.fav ? '★' : null].filter(Boolean).join(' · ');
+  };
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
+      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Done</button>
+        <window.KLabel>Same place twice</window.KLabel>
+        <span style={{ width: 44 }}></span>
+      </div>
+      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px 32px' }}>
+        <p className="sans" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, margin: 0, textWrap: 'pretty' }}>Tap the one to keep. Merging moves the other's visits, logged meals, list spots, shared-list links and star onto it, fills in any missing details, then deletes the extra copy.</p>
+        {!groups.length && <div className="serif it" style={{ textAlign: 'center', padding: '40px 12px', fontSize: 17, color: 'var(--ink-3)' }}>No duplicates left.</div>}
+        {groups.map(g => {
+          const k = keepOf(g), key = gKey(g);
+          return (
+            <div key={key} style={{ marginTop: 18, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, padding: '6px 12px 12px' }}>
+              {g.map(p => {
+                const on = p.id === k.id;
+                return (
+                  <button key={p.id} onClick={() => setKeep(prev => ({ ...prev, [key]: p.id }))} aria-pressed={on} style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid var(--line-2)', padding: '10px 0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ width: 18, height: 18, borderRadius: '50%', flexShrink: 0, border: '1.2px solid ' + (on ? 'var(--spot)' : 'var(--ink-3)'), background: on ? 'var(--spot)' : 'transparent' }} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span className="serif" style={{ display: 'block', fontSize: 17, fontWeight: 600, color: 'var(--ink)' }}>{p.name}</span>
+                      <span className="sans" style={{ display: 'block', fontSize: 12, color: 'var(--ink-3)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.address || p.hood || 'No address'}</span>
+                    </span>
+                    <span className="sans" style={{ fontSize: 12, color: 'var(--ink-2)', flexShrink: 0 }}>{on ? 'Keep · ' : ''}{statusText(p)}</span>
+                  </button>
+                );
+              })}
+              <button onClick={() => doOne(g)} disabled={!!busy} className="kl" style={{ marginTop: 10, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '8px 14px', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.5 : 1 }}>{busy === key ? 'Merging…' : 'Merge into the one ticked'}</button>
+            </div>
+          );
+        })}
+        {groups.length > 1 && <button onClick={doAll} disabled={!!busy} className="kl" style={{ marginTop: 18, width: '100%', background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '11px 0', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.5 : 1 }}>{busy === 'all' ? 'Merging…' : 'Merge all ' + groups.length}</button>}
+        {msg && <div className="sans" role="status" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>}
+      </div>
+    </div>
+  );
+}
+
+function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, onOpenList, onNewList, onDeleteList, onSetListPublic, onDeleteTable, onLeaveTable, dupeCount, onReviewDupes }) {
   const [newName, setNewName] = React.useState('');
   const [adding, setAdding] = React.useState(false);
   const [menu, setMenu] = React.useState(null); // { kind: 'list'|'table', item }
   const [busy, setBusy] = React.useState(false);
-  const create = async () => { if (!newName.trim()) return; setBusy(true); try { await onNewList(newName.trim()); setNewName(''); setAdding(false); } catch (e) {} setBusy(false); };
+  // a new list opens straight away, ready for "Add places"
+  const create = async () => { if (!newName.trim()) return; setBusy(true); try { const l = await onNewList(newName.trim()); setNewName(''); setAdding(false); if (l && l.id && onOpenList) onOpenList(l.id); } catch (e) {} setBusy(false); };
   const byId = {};
   (places || []).forEach(p => { byId[p.id] = p; });
   const listThumb = (l) => {
@@ -8456,6 +9120,15 @@ function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, on
         <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.05 }}>Lists</div>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 22px 40px' }}>
+        {dupeCount > 0 && onReviewDupes && (
+          <button onClick={onReviewDupes} className="sans" style={{ width: '100%', marginTop: 16, textAlign: 'left', display: 'flex', alignItems: 'center', gap: 12, background: 'var(--spot-soft)', border: 'none', borderRadius: 14, padding: '12px 14px', cursor: 'pointer' }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--spot-2)' }}>{dupeCount === 1 ? '1 place is' : dupeCount + ' places are'} in your journal twice</span>
+              <span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-2)', marginTop: 2 }}>Review and merge — visits, meals and lists move to one.</span>
+            </span>
+            <span className="kl" style={{ color: 'var(--spot-2)', flexShrink: 0 }}>Review →</span>
+          </button>
+        )}
 
         <ListSectionHead title="My lists" action={adding ? null : '+ New list'} onAction={() => setAdding(true)}
           blurb="Private groupings of your places. Make one public and it appears on your guide." />
@@ -8506,11 +9179,13 @@ function TablesHome({ uid, lists, tables, places, freshIds, onOpen, onManage, on
   );
 }
 
-function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onOpenAccount, openTableId, onConsumedTable, openTablePlaceId, onConsumedTablePlace, openListId, onConsumedList, onNavigate, freshIds, onSeen }) {
+function TablesTab({ user, col, vs, intake, greetName, tables, lists, org, refreshTables, onChrome, onOpenAccount, openTableId, onConsumedTable, openTablePlaceId, onConsumedTablePlace, openListId, onConsumedList, onNavigate, freshIds, onSeen }) {
   const [space, setSpace] = React.useState(null);
   const [spacePlace, setSpacePlace] = React.useState(null); // deep-link to a place inside the table
   const [listId, setListId] = React.useState(null);
   const [sheet, setSheet] = React.useState(false);
+  const [dupesOpen, setDupesOpen] = React.useState(false);
+  const dupes = React.useMemo(() => journalDuplicates(col.places || []), [col.places]);
   React.useEffect(() => {
     if (openTableId) {
       setSpace(openTableId);
@@ -8540,11 +9215,14 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
     else if (prevSpace.current) { onSeen && onSeen(prevSpace.current); prevSpace.current = null; }
   }, [space]);
   React.useEffect(() => {
-    if (sheet) { onChrome && onChrome(false); }
+    if (sheet || dupesOpen) { onChrome && onChrome(false); }
     else if (!space && !listId) { onChrome && onChrome(true); }
     // when a table or list is open, the inner screen manages the chrome
-  }, [sheet, space, listId]);
+  }, [sheet, dupesOpen, space, listId]);
 
+  if (dupesOpen) {
+    return <MergeSheet groups={dupes} org={org} vs={vs} onClose={() => { setDupesOpen(false); onChrome && onChrome(true); }} />;
+  }
   if (sheet) {
     return (
       <window.TablesSheet
@@ -8559,7 +9237,7 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
     const list = (lists || []).find(l => l.id === listId);
     if (!list) { return <TablesHome uid={user.id} lists={lists} tables={tables} places={col.places} freshIds={freshIds} onOpen={(id) => setSpace(id)} onManage={() => setSheet(true)} onOpenList={(id) => setListId(id)} onNewList={(n) => org.newList(n)} onDeleteList={(id) => org.deleteList(id)} onSetListPublic={(id, pub) => org.setListPublic(id, pub)} onDeleteTable={(id) => org.deleteTable(id)} onLeaveTable={(id) => org.leaveTable(id)} />; }
     return (
-      <JournalSpace key={listId} user={user} col={col} org={org}
+      <JournalSpace key={listId} user={user} col={col} org={org} vs={vs} intake={intake} greetName={greetName}
         listFilter={list} title={list.name}
         onChrome={onChrome} onExit={() => { setListId(null); onChrome && onChrome(true); }} />
     );
@@ -8581,7 +9259,9 @@ function TablesTab({ user, col, tables, lists, org, refreshTables, onChrome, onO
       onDeleteList={(id) => org.deleteList(id)}
       onSetListPublic={(id, pub) => org.setListPublic(id, pub)}
       onDeleteTable={(id) => org.deleteTable(id)}
-      onLeaveTable={(id) => org.leaveTable(id)} />
+      onLeaveTable={(id) => org.leaveTable(id)}
+      dupeCount={dupes.reduce((a, g) => a + g.length - 1, 0)}
+      onReviewDupes={org && org.link ? () => setDupesOpen(true) : null} />
   );
 }
 
@@ -9665,14 +10345,16 @@ function SignedApp({ user }) {
       });
   }, [user.id]);
 
+  const links = useLinks(user, col, vs, intake, tables);
   const org = {
-    lists, tables,
+    lists, tables, link: links,
     newList: async (name) => { const l = await window.socialApi.createList(name); await refreshLists(); return l; },
     deleteList: async (id) => { await window.socialApi.deleteList(id); await refreshLists(); },
     setListPublic: async (id, isPublic) => { await window.socialApi.setListPublic(id, isPublic); await refreshLists(); },
     addToList: async (listId, placeId) => { await window.socialApi.addToList(listId, placeId); await refreshLists(); },
     removeFromList: async (listId, placeId) => { await window.socialApi.removeFromList(listId, placeId); await refreshLists(); },
-    copyToTable: async (tableId, place) => { await window.socialApi.copyPlaceToTable(tableId, place, user.id); },
+    addManyToList: async (listId, placeIds) => { await window.socialApi.addManyToList(listId, placeIds); await refreshLists(); },
+    copyToTable: async (tableId, place) => { const sp = await window.socialApi.copyPlaceToTable(tableId, place, user.id); await links.onCopiedToShared(place, sp); },
     deleteTable: async (id) => { await window.socialApi.deleteTable(id); await refreshTables(); },
     leaveTable: async (id) => { await window.socialApi.leaveTable(id, user.id); await refreshTables(); },
   };
@@ -9707,6 +10389,11 @@ function SignedApp({ user }) {
   };
   const openPlace = (id) => { setChrome(true); setPendingPlace(id); setTab('overview'); };
   const openTable = (id, placeId) => { setChrome(true); setPendingTable(id); setPendingTablePlace(placeId || null); setTab('tables'); };
+  // a shared-list place by id alone (e.g. a meal whose journal place was deleted)
+  const openShared = async (spId) => {
+    const { data } = await window.sb.from('shared_places').select('table_id').eq('id', spId).maybeSingle();
+    if (data && data.table_id) openTable(data.table_id, spId);
+  };
   const openList = (id) => { setChrome(true); setPendingList(id); setTab('tables'); };
   const startTour = () => { setChrome(true); setTab('overview'); setTour(0); };
   const endTour = () => { setTour(null); setPill(false); try { localStorage.setItem('st7-tour-seen', '1'); } catch (e) {} };
@@ -9755,9 +10442,9 @@ function SignedApp({ user }) {
   if (tab === 'overview') {
     body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
   } else if (tab === 'intake') {
-    body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
+    body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
   } else if (tab === 'tables') {
-    body = <TablesTab user={user} col={col} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
+    body = <TablesTab user={user} col={col} vs={vs} intake={intake} greetName={greetName} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {
     body = <MapTab user={user} places={col.places} lists={lists} tables={tables} onOpenPlace={openPlace} onOpenTable={openTable} />;
   } else {

@@ -1,0 +1,74 @@
+// in-memory stand-in for the parts of supabase-js the app uses
+(function () {
+  const db = window.__db = {};
+  const tbl = (n) => (db[n] = db[n] || []);
+  let n = 0; const uuid = () => 'id' + (++n);
+  window.crypto.randomUUID = uuid;
+  const PK = { place_links: ['owner', 'shared_place_id'], shared_reviews: ['place_id', 'user_id'], personal_list_places: ['list_id', 'place_id'], shared_favourites: ['place_id', 'user_id'] };
+  function Q(name) {
+    this.name = name; this.filters = []; this.op = 'select'; this.payload = null; this.opts = {}; this.one = false; this.maybe = false; this.wantRows = false;
+  }
+  Q.prototype.select = function (cols) { if (this.op !== 'select') this.wantRows = true; else this.cols = cols || ''; return this; };
+  Q.prototype.eq = function (k, v) { this.filters.push(r => r[k] === v); return this; };
+  Q.prototype.neq = function (k, v) { this.filters.push(r => r[k] !== v); return this; };
+  Q.prototype.in = function (k, v) { this.filters.push(r => v.includes(r[k])); return this; };
+  Q.prototype.gte = function (k, v) { this.filters.push(r => r[k] >= v); return this; };
+  Q.prototype.lt = function (k, v) { this.filters.push(r => r[k] < v); return this; };
+  Q.prototype.order = function () { return this; };
+  Q.prototype.limit = function () { return this; };
+  Q.prototype.maybeSingle = function () { this.one = true; this.maybe = true; return this; };
+  Q.prototype.single = function () { this.one = true; return this; };
+  Q.prototype.insert = function (rows) { this.op = 'insert'; this.payload = rows; return this; };
+  Q.prototype.upsert = function (rows, o) { this.op = 'upsert'; this.payload = rows; this.opts = o || {}; return this; };
+  Q.prototype.update = function (p) { this.op = 'update'; this.payload = p; return this; };
+  Q.prototype.delete = function () { this.op = 'delete'; return this; };
+  Q.prototype.run = function () {
+    const t = tbl(this.name); const match = r => this.filters.every(f => f(r));
+    let out = [];
+    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...r });
+    if (this.op === 'select') {
+      out = t.filter(match);
+      if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
+    }
+    if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
+    (window.__calls = window.__calls || []).push(this.op + ' ' + this.name);
+    if (this.op === 'insert') { out = [].concat(this.payload).map(fill); out.forEach(r => t.push(r)); }
+    if (this.op === 'upsert') {
+      const keys = (this.opts.onConflict || 'id').split(',');
+      out = [].concat(this.payload).map(r => {
+        const ex = t.find(x => keys.every(k => x[k] === r[k]));
+        if (ex) { if (!this.opts.ignoreDuplicates) Object.assign(ex, r); return ex; }
+        const nr = fill(r); t.push(nr); return nr;
+      });
+    }
+    if (this.op === 'update') { out = t.filter(match); out.forEach(r => Object.assign(r, this.payload)); }
+    if (this.op === 'delete') {
+      out = t.filter(match);
+      db[this.name] = t.filter(r => !match(r));
+      // cascades the schema declares
+      if (this.name === 'places') out.forEach(p => {
+        tbl('intake_entries').filter(e => e.place_id === p.id).forEach(e => {
+          e.place_name = e.place_name || p.name;
+          const l = tbl('place_links').find(l => l.place_id === p.id); e.shared_place_id = e.shared_place_id || (l ? l.shared_place_id : null);
+          e.place_id = null;
+        });
+        db.place_links = tbl('place_links').filter(l => l.place_id !== p.id);
+        db.visits = tbl('visits').filter(v => v.place_id !== p.id);
+        db.personal_list_places = tbl('personal_list_places').filter(v => v.place_id !== p.id);
+      });
+      if (this.name === 'visits') out.forEach(v => tbl('intake_entries').forEach(e => { if (e.visit_id === v.id) e.visit_id = null; }));
+    }
+    const data = JSON.parse(JSON.stringify(out));
+    if (this.one) return { data: data[0] || null, error: (!data[0] && !this.maybe) ? { message: 'no rows' } : null };
+    return { data: (this.op === 'select' || this.wantRows) ? data : null, error: null };
+  };
+  Q.prototype.then = function (res, rej) { return Promise.resolve().then(() => this.run()).then(res, rej); };
+  const client = {
+    from: (name) => new Q(name),
+    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
+    rpc: async () => ({ data: null, error: null }),
+    channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
+  };
+  window.supabase = { createClient: () => client };
+})();

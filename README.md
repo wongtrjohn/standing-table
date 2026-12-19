@@ -22,3 +22,20 @@ and serves `dist/`.
 ## Database
 
 The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
+
+`links.sql` (run after `intake.sql`) turns on linked places: a place in your journal and the same
+place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
+their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
+
+## Testing
+
+```bash
+npm run build
+npm run test:e2e
+```
+
+`tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
+stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
+journal ↔ shared-list sync, merging duplicates, meals, and the app before `links.sql` has run.
+Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
+Chromium where you run the tests.
