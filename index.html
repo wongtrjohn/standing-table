@@ -4372,6 +4372,7 @@ const WM = {
   olive: '#6E8040', olive2: '#4F5E25', oliveT: '#EEF0DE', oliveTrack: '#D6DCB8',
   honey: '#B98023', honey2: '#8A5A12', honeyT: '#F8EBD3', honeyTrack: '#EBD6AE',
   rose: '#8C4A4A', roseT: '#F3E0E0',
+  sky: '#DDEAF3', skyTrack: '#BCD3E4', sky2: '#2F5D7C', // fluid as the main goal
 };
 const WM_AV = ['#C9572E', '#6E8040', '#B98023', '#8C4A4A', '#A0663A', '#7A6A3A'];
 const WM_SANS = '"Hanken Grotesk","Jost",system-ui,sans-serif';
@@ -5268,9 +5269,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, openLogSlot, onConsumedL
       </div>
       {calOpen && <IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} />}
 
-      <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+      <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
         <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + '. Tap for ' + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
-          <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={WM.track}>
+          <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
             <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}>{fmtAmt(Math.abs(left), mk)}</span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
             <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}>{fmtAmt(eaten, mk)} of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
@@ -6718,14 +6719,17 @@ function IntakeHomeCard({ intake, onOpen, nudge }) {
   const t = intakeDayTotals(intake.entries)[today] || {};
   const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
   const target = mg.goal, eaten = t[mk] || 0, left = target - eaten;
+  // blue box when fluid is the main goal; the ring is red until the goal is met, then green
+  const fluidMain = mk === 'fluid';
+  const ringColor = left < 0 && mg.type !== 'min' ? WM.clay2 : left <= 0 ? WM.olive : WM.clay;
   const keys = G.keys;
   const met = keys.filter(k => metGoal(t[k], G.goal(k))).length;
   const wc = weightChange(intake.weights, 14);
   return (
     <div style={{ padding: '22px 22px 0' }}>
-      <div style={{ background: WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
+      <div style={{ background: fluidMain ? WM.sky : WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
         <button onClick={onOpen} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: 14, textAlign: 'left', color: WM.ink }}>
-          <WRing size={60} r={25} stroke={5} frac={eaten / target} color={WM.clay} track={WM.track}><Ic d={IP.bowl} size={22} c={WM.clay} sw={1.6} /></WRing>
+          <WRing size={60} r={25} stroke={5} frac={eaten / target} color={ringColor} track={fluidMain ? WM.skyTrack : WM.track}><Ic d={fluidMain ? IP.drop : IP.bowl} size={22} c={ringColor} sw={1.6} /></WRing>
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {intakeKicker('Today’s intake', WM.clay2)}
             <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.05 }}>{left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : mg.type === 'min' ? NUT[mk].label + ' goal met' : fmtAmt(-left, mk) + ' ' + mu + ' over'}</span>
