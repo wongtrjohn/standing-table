@@ -304,6 +304,54 @@ function useFlFlash() {
   return [k, flash];
 }
 
+// ── preferences that follow your account ────────────────────────────────────
+// Home layout, the tour, one-tap suggestions you hid or use most, lists you've
+// seen. Kept in intake_settings.settings.prefs (so every device signed in to the
+// account gets them) with a copy on this device, so the app opens with them
+// before the network answers. useIntake connects the account side.
+const PREF_LOCAL = 'st7-prefs';
+const PREF_STATE = { owner: null, prefs: {}, save: null, timer: 0, subs: new Set() };
+(function () {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREF_LOCAL) || 'null');
+    if (raw && raw.prefs) { PREF_STATE.owner = raw.owner || null; PREF_STATE.prefs = raw.prefs; }
+    else {
+      // first run with synced preferences: bring along what this device had
+      const p = {};
+      const hm = localStorage.getItem('st7-home-mode'); if (hm) p.homeMode = hm;
+      if (localStorage.getItem('st7-tour-seen')) p.tourSeen = 1;
+      const u = JSON.parse(localStorage.getItem('st7-intake-usage') || 'null'); if (u) p.usage = u;
+      const ts = JSON.parse(localStorage.getItem('st7-table-seen') || 'null'); if (ts) p.tableSeen = ts;
+      PREF_STATE.prefs = p;
+    }
+  } catch (e) {}
+})();
+function prefKeepLocal() { try { localStorage.setItem(PREF_LOCAL, JSON.stringify({ owner: PREF_STATE.owner, prefs: PREF_STATE.prefs })); } catch (e) {} }
+function prefGet(k, d) { const v = PREF_STATE.prefs[k]; return v === undefined ? d : v; }
+function prefSet(k, v) {
+  PREF_STATE.prefs = { ...PREF_STATE.prefs, [k]: v };
+  prefKeepLocal();
+  PREF_STATE.subs.forEach(f => f());
+  clearTimeout(PREF_STATE.timer);
+  PREF_STATE.timer = setTimeout(() => { if (PREF_STATE.save) PREF_STATE.save(PREF_STATE.prefs); }, 700);
+}
+// called once the account's settings arrive: the account's copy wins; an
+// account with none yet takes this device's (if they were this account's)
+function prefAdopt(owner, server, save) {
+  const mine = !PREF_STATE.owner || PREF_STATE.owner === owner;
+  PREF_STATE.save = save;
+  if (server && typeof server === 'object') PREF_STATE.prefs = server;
+  else { if (!mine) PREF_STATE.prefs = {}; if (Object.keys(PREF_STATE.prefs).length) save(PREF_STATE.prefs); }
+  PREF_STATE.owner = owner;
+  prefKeepLocal();
+  PREF_STATE.subs.forEach(f => f());
+}
+function usePref(k, d) {
+  const [, bump] = React.useReducer(x => x + 1, 0);
+  React.useEffect(() => { PREF_STATE.subs.add(bump); return () => { PREF_STATE.subs.delete(bump); }; }, []);
+  return [prefGet(k, d), React.useCallback((v) => prefSet(k, v), [k])];
+}
+
 const TOKENS = {
   paper:'#FAF7F0', paper2:'#F1ECE1', card:'#FFFDF8',
   ink:'#1C1815', ink2:'#5B544B', ink3:'#938B7E',
@@ -1620,9 +1668,10 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       cta: 'Open', photo: p.photos && p.photos[0], onClick: () => onOpenPlace(p.id) };
   }
   const statusWord = { want: 'Wishlist', visited: 'Visited', reviewed: 'Reviewed' };
-  const [mode, setMode] = React.useState(() => { try { return localStorage.getItem('st7-home-mode') === 'nutrition' ? 'nutrition' : 'food'; } catch (e) { return 'food'; } });
+  const [modePref, setModePref] = usePref('homeMode', 'food');
+  const mode = modePref === 'nutrition' ? 'nutrition' : 'food';
   const [layoutOpen, setLayoutOpen] = React.useState(false);
-  const pickMode = (m) => { setMode(m); setLayoutOpen(false); try { localStorage.setItem('st7-home-mode', m); } catch (e) {} };
+  const pickMode = (m) => { setModePref(m); setLayoutOpen(false); };
 
   const hasIntake = !!(intakeCard && intakeCard.props && intakeCard.props.intake && !intakeCard.props.intake.missing && intakeCard.props.intake.entries !== null);
   // two layouts: food reviews first, or your nutrition first
@@ -5213,6 +5262,8 @@ function useIntake(user) {
   const [saved, setSaved] = React.useState([]);
   const [weights, setWeights] = React.useState([]);
   const [settings, setSettingsState] = React.useState(INTAKE_DEFAULTS);
+  const settingsRef = React.useRef(INTAKE_DEFAULTS); // the latest, so quick saves in a row don't undo each other
+  const saveRef = React.useRef(null);
   const [missing, setMissing] = React.useState(false);
   const [error, setError] = React.useState(null);
   // products: their own table when supabase/products.sql has run, else kept in settings
@@ -5233,9 +5284,10 @@ function useIntake(user) {
       const r = await sb.from('products').insert(ins).select();
       if (!r.error) {
         rows = (r.data || []).concat(rows);
-        const rest = { ...stNow }; delete rest.products;
+        const rest = { ...settingsRef.current }; delete rest.products; // the latest, so nothing saved meanwhile is lost
+        settingsRef.current = rest;
+        setSettingsState(rest);
         await sb.from('intake_settings').upsert({ owner: user.id, settings: rest, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
-        setSettingsState(prev => { const n = { ...prev }; delete n.products; return n; });
       }
     }
     setProdRows(rows);
@@ -5261,7 +5313,8 @@ function useIntake(user) {
       setEntries(e.data || []);
       setSaved(s.data || []);
       setWeights((w.data || []).map(r => ({ day: String(r.day).slice(0, 10), kg: Number(r.kg) })));
-      if (st.data && st.data.settings) setSettingsState({ ...INTAKE_DEFAULTS, ...st.data.settings });
+      if (st.data && st.data.settings) { settingsRef.current = { ...INTAKE_DEFAULTS, ...st.data.settings }; setSettingsState(settingsRef.current); }
+      prefAdopt(user.id, st.data && st.data.settings ? st.data.settings.prefs : null, (prefs) => saveRef.current && saveRef.current({ prefs }));
       loadProducts((st.data && st.data.settings) || {});
     } catch (e) { fail('Could not load your intake', e); setEntries([]); }
   }, [user.id]);
@@ -5343,11 +5396,13 @@ function useIntake(user) {
     if (error) fail('Could not remove that weigh-in', error);
   };
   const saveSettings = async (next) => {
-    const merged = { ...settings, ...next };
+    const merged = { ...settingsRef.current, ...next };
+    settingsRef.current = merged;
     setSettingsState(merged);
     const { error } = await sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
     if (error) fail('Could not save your trackers', error);
   };
+  saveRef.current = saveSettings;
   const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null });
   const tableMode = prodRows !== null;
   const products = tableMode ? prodRows.filter(r => r.owner === user.id).map(prodShape) : (settings.products || []);
@@ -5751,8 +5806,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
   const [calOpen, setCalOpen] = React.useState(false);
   React.useEffect(() => { if (calOpen && intake.loadHistory) intake.loadHistory(); }, [calOpen]);
-  const [macros, setMacros] = React.useState(false);
+  const [macros, setMacros] = React.useState(true); // the set's display metrics show under the ring
   const [pin, setPin] = React.useState(null);
+  const [hideUsual, hiddenNote] = useHideUsual();
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
   const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
   const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
@@ -5830,7 +5886,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
 
   const pins = [
     { id: 'protein', name: 'Protein', icon: IP.egg, frac: (t.protein || 0) / prot.goal, sub: fmtInt(t.protein || 0) + '/' + fmtInt(prot.goal) + ' g', color: WM.clay, track: '#F3CDB8', tint: WM.peach3 },
-    { id: 'set', name: G.name, icon: G.icon === 'bone' ? IP.bone : IP.leaf, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length, color: WM.olive, track: WM.oliveTrack, tint: WM.oliveT },
+    { id: 'set', name: 'My Nutrition Goal', nameOn: G.name, dusk: true, icon: G.icon === 'bone' ? IP.bone : IP.target, frac: setKeys.length ? setMet / setKeys.length : 0, sub: setMet + ' of ' + setKeys.length + ' met', color: WM.cream, track: 'rgba(255,248,239,0.26)', tint: WM.dusk },
     { id: 'weight', name: 'Weight', icon: IP.scale, frac: lastW ? 0.8 : 0, sub: lastW ? lastW.kg.toFixed(1) + ' kg' : 'Log it', sub2: { m: 'Male', f: 'Female' }[profOf(intake.settings).sex] || 'Sex not set', color: WM.honey, track: WM.honeyTrack, tint: WM.honeyT },
   ];
   const SUB_COLORS = [WM.clay, '#D98A4E', WM.honey, WM.clay2];
@@ -5868,7 +5924,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + '. Tap for ' + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
+        <button onClick={() => setMacros(m => !m)} aria-expanded={macros} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + (macros ? '. Tap to hide ' : '. Tap to show ') + macroRows.map(m => NUT[m.k].label.toLowerCase()).join(', ')} style={{ ...wBtn }}>
           <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
             <span style={{ fontFamily: WM_MONO, fontSize: 40, fontWeight: 500, letterSpacing: '-0.02em', color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
@@ -5891,7 +5947,6 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
             })}
           </div>
         </FlCollapse>}
-        {!macros && macroRows.length > 0 && <span className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: WM.ink3, textAlign: 'center' }}><Ic d={IP.tap} size={14} c={WM.ink3} sw={1.5} />{'Tap the ring for ' + macroRows.map(m => NUT[m.k].short === 'kcal' ? 'calories' : NUT[m.k].label.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' & $1')}</span>}
       </section>
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -5899,10 +5954,10 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           {pins.map(p => {
             const on = pin === p.id;
             return (
-              <button key={p.id} onClick={() => setPin(on ? null : p.id)} aria-expanded={on} aria-label={p.name + ', ' + p.sub + '. ' + (on ? 'Hide' : 'Show') + ' the detail'} style={{ ...wBtn, position: 'relative', minHeight: 116, padding: '12px 6px 10px', borderRadius: 22, boxShadow: 'inset 0 0 0 2px ' + (on ? p.color : 'transparent'), background: p.tint, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: WM.ink }}>
-                <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track}><Ic d={p.icon} size={24} c={p.color} /></WRing>
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{p.name}</span>
-                <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: WM.ink2 }}>{p.sub}</span>
+              <button key={p.id} onClick={() => setPin(on ? null : p.id)} aria-expanded={on} aria-label={(on && p.nameOn ? p.nameOn : p.name) + ', ' + p.sub + '. ' + (on ? 'Hide' : 'Show') + ' the detail'} style={{ ...wBtn, position: 'relative', minHeight: 116, padding: '12px 6px 10px', borderRadius: 22, boxShadow: p.dusk ? (on ? 'inset 0 0 0 2px rgba(255,248,239,0.6), ' : '') + '0 8px 20px -14px rgba(60,55,100,0.7)' : 'inset 0 0 0 2px ' + (on ? p.color : 'transparent'), background: p.dusk ? 'linear-gradient(140deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)' : p.tint, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: p.dusk ? WM.cream : WM.ink }}>
+                <WRing size={54} r={22} stroke={5} frac={p.frac} color={p.color} track={p.track} fill={p.dusk ? 'rgba(255,248,239,0.12)' : undefined}><Ic d={p.icon} size={24} c={p.color} /></WRing>
+                <span key={on && p.nameOn ? 'on' : 'off'} className={p.nameOn ? 'fl-pop' : undefined} style={{ fontSize: 13.5, fontWeight: 600, textAlign: 'center', lineHeight: 1.2, padding: '0 4px', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{on && p.nameOn ? p.nameOn : p.name}</span>
+                <span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: p.dusk ? 'rgba(255,248,239,0.82)' : WM.ink2 }}>{p.sub}</span>
                 {p.sub2 && <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: -3 }}>{p.sub2}</span>}
                 <span style={{ position: 'absolute', top: 9, right: 10 }}><FlChev open={on} size={12} c={p.color} sw={2} /></span>
               </button>
@@ -5916,10 +5971,13 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           </div>
         </FlCollapse>
         <FlCollapse open={pin === 'set'} style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ padding: '16px 18px', background: WM.oliveT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <IntakePanelHead icon={G.icon === 'bone' ? IP.bone : IP.leaf} ink={WM.olive2} text={G.name} />
-              <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.olive2, fontWeight: 600 }}>Edit set</button>
+          <div style={{ padding: '16px 18px', background: WM.duskT, borderRadius: 22, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: WM.dusk2 }}>Set in use</span>
+                <IntakePanelHead icon={G.icon === 'bone' ? IP.bone : IP.target} ink={WM.dusk} text={G.name} />
+              </span>
+              <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, minHeight: 36, padding: '0 6px', fontSize: 13, color: WM.dusk, fontWeight: 600, flexShrink: 0 }}>Edit set</button>
             </div>
             {setKeys.map(k => {
               const g = G.goal(k), v = t[k];
@@ -5939,7 +5997,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
                 </div>
               );
             })}
-            {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(79,94,37,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
+            {lowest && <span style={{ fontSize: 13, color: '#4A4236', lineHeight: 1.5, paddingTop: 8, borderTop: '1px dashed rgba(92,90,130,0.3)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
           </div>
         </FlCollapse>
         <FlCollapse open={pin === 'weight'} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -5999,13 +6057,17 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
                   {usuals.map(u => {
                     const busyHere = adding === u.key + s.k;
                     return (
-                      <button key={u.key} onClick={() => logUsual(s.k, u)} disabled={!!adding} aria-label={'Log ' + u.name + ' to ' + s.label} style={{ ...wBtn, minHeight: 40, padding: '0 12px 0 6px', borderRadius: 20, background: WM.peach4, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.14)', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', opacity: adding && !busyHere ? 0.6 : 1 }}>
+                      <div key={u.key} style={{ display: 'flex', alignItems: 'center', borderRadius: 20, background: WM.peach4, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.14)', opacity: adding && !busyHere ? 0.6 : 1 }}>
+                      <button onClick={() => logUsual(s.k, u)} disabled={!!adding} aria-label={'Log ' + u.name + ' to ' + s.label} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 40, padding: '0 4px 0 6px', borderRadius: 20, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}>
                         <span style={{ width: 28, height: 28, borderRadius: 14, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={busyHere ? IP.check : IP.plus} size={13} c={WM.clay2} sw={2.4} /></span>
                         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
                         <IntakeAmt base={intakeMealBase(u.items)} k={mk} size={11.5} />
                       </button>
+                      <HideUsualBtn u={u} onHide={hideUsual} />
+                      </div>
                     );
                   })}
+                  {hiddenNote}
                 </div>
                 </FlCollapse>
               )}
@@ -6114,6 +6176,8 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
   const [mealName, setMealName] = React.useState('');
   const [msg, setMsg] = React.useState(null);
   const [editing, setEditing] = React.useState(null);
+  const [usualOpen, setUsualOpen] = React.useState(false);
+  const [hideUsual, hiddenNote] = useHideUsual();
   const total = sumN(basket.map(b => ({ n: scaleN(b.base, b.qty) })));
   const addItem = (it) => { flHaptic(); setBasket(b => b.concat([{ ...it, key: Math.random().toString(36).slice(2), qty: it.qty || 1 }])); };
   const useSaved = (m) => {
@@ -6176,10 +6240,18 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
           const lk = intakeGoals(intake).main;
           return (
             <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {intakeKicker('Your usual ' + SLOT[slot].label.toLowerCase(), WM.ink3)}
+              <button onClick={() => setUsualOpen(o => !o)} aria-expanded={usualOpen} style={{ ...wBtn, minHeight: 48, padding: '0 14px 0 8px', borderRadius: 16, background: usualOpen ? WM.peach4 : WM.card, boxShadow: 'inset 0 0 0 1px ' + (usualOpen ? 'rgba(168,64,28,0.18)' : WM.line), display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', transition: 'background-color .2s ease' }}>
+                <span style={{ width: 30, height: 30, borderRadius: 15, background: usualOpen ? WM.card : WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bolt} size={14} c={WM.clay2} sw={1.9} /></span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, color: WM.ink }}>{'Your usual ' + SLOT[slot].label.toLowerCase() + '?'}</span>
+                <span style={{ fontSize: 12, color: WM.ink3 }}>{us.length}</span>
+                <FlChev open={usualOpen} size={12} c={WM.clay2} sw={2.2} />
+              </button>
+              <FlCollapse open={usualOpen}>
+              <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 2 }}>
               {us.map(u => {
                 return (
-                  <button key={u.key} onClick={() => { setBasket(u.items.map(it => ({ ...it, key: Math.random().toString(36).slice(2), origin: u.kind === 'meal' ? u.key : null }))); setFromSaved(null); setMsg('Your usual is in. Check it, then add it to ' + SLOT[slot].label.toLowerCase() + '.'); }} style={{ ...wBtn, minHeight: 48, padding: '0 14px 0 8px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+                  <div key={u.key} style={{ display: 'flex', alignItems: 'center', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
+                  <button onClick={() => { setBasket(u.items.map(it => ({ ...it, key: Math.random().toString(36).slice(2), origin: u.kind === 'meal' ? u.key : null }))); setFromSaved(null); setUsualOpen(false); setMsg('Your usual is in. Check it, then add it to ' + SLOT[slot].label.toLowerCase() + '.'); }} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 48, padding: '0 4px 0 8px', borderRadius: 16, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
                     <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.plus} size={13} c={WM.clay2} sw={2.4} /></span>
                     <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
                       <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
@@ -6187,8 +6259,13 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
                     </span>
                     <IntakeAmt base={intakeMealBase(u.items)} k={lk} size={12} />
                   </button>
+                  <HideUsualBtn u={u} onHide={hideUsual} />
+                  </div>
                 );
               })}
+              {hiddenNote}
+              </div>
+              </FlCollapse>
             </div>
           );
         })()}
@@ -6287,17 +6364,37 @@ function intakeProducts(intake) {
   return withMl.concat(friends, samples);
 }
 // what you log most, kept on this device only (no database writes)
-function intakeUsage() { try { return JSON.parse(localStorage.getItem('st7-intake-usage') || '{}'); } catch (e) { return {}; } }
+function intakeUsage() { const u = prefGet('usage', {}); return u && typeof u === 'object' ? { ...u } : {}; }
 function intakeBumpUsage(keys) {
-  try { const u = intakeUsage(); keys.filter(k => k && !String(k).startsWith('h:')).forEach(k => { u[k] = (u[k] || 0) + 1; }); localStorage.setItem('st7-intake-usage', JSON.stringify(u)); } catch (e) {}
+  const u = intakeUsage(); keys.filter(k => k && !String(k).startsWith('h:')).forEach(k => { u[k] = (u[k] || 0) + 1; }); prefSet('usage', u);
+}
+// one-tap suggestions you asked not to see again (follow the account)
+function intakeHidden() { const h = prefGet('hideUsual', []); const m = {}; (Array.isArray(h) ? h : []).forEach(k => { m[k] = 1; }); return m; }
+function intakeHideUsual(key, on) { const h = prefGet('hideUsual', []); const list = (Array.isArray(h) ? h : []).filter(k => k !== key); prefSet('hideUsual', on === false ? list : list.concat([key]).slice(-300)); }
+// hide a suggestion, with a moment to undo it
+function useHideUsual() {
+  usePref('hideUsual', []); // redraw when it changes, here or on another device
+  const [last, setLast] = React.useState(null);
+  const hide = (u) => { intakeHideUsual(u.key); setLast(u); flHaptic(); };
+  const undo = last ? (
+    <div role="status" key={last.key} className="fl-toast" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: WM.ink2, background: WM.cream, borderRadius: 12, padding: '4px 6px 4px 10px' }}>
+      <span style={{ flex: 1, minWidth: 0 }}>{'“' + last.name + '” won’t be suggested.'}</span>
+      <button onClick={() => { intakeHideUsual(last.key, false); setLast(null); }} style={{ ...wBtn, minHeight: 32, padding: '0 10px', fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Undo</button>
+    </div>
+  ) : null;
+  return [hide, undo];
+}
+function HideUsualBtn({ u, onHide }) {
+  return <button onClick={(e) => { e.stopPropagation(); onHide(u); }} aria-label={'Stop suggesting ' + u.name} title="Stop suggesting this" style={{ ...wBtn, width: 34, minHeight: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.x} size={11} c={WM.faint} sw={2.2} /></button>;
 }
 function intakeFavourites(intake, max) {
   const u = intakeUsage();
   const out = [];
   (intake.saved || []).forEach(m => out.push({ key: 'm:' + m.id, kind: 'meal', name: m.name, uses: u['m:' + m.id] || 0, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
   intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Product' }] }));
-  const used = out.filter(x => x.uses > 0).sort((a, b) => b.uses - a.uses);
-  const fill = out.filter(x => x.kind === 'meal' && !x.uses);
+  const hid = intakeHidden();
+  const used = out.filter(x => x.uses > 0 && !hid[x.key]).sort((a, b) => b.uses - a.uses);
+  const fill = out.filter(x => x.kind === 'meal' && !x.uses && !hid[x.key]);
   return used.concat(fill).slice(0, max || 3).map(x => ({ ...x, kcal: x.items.reduce((t, it) => t + ((it.base && it.base.kcal) || 0) * it.qty, 0) }));
 }
 // ── one-tap meals from your history: what you usually have at each meal ──
@@ -6318,6 +6415,7 @@ function intakeComboName(items) {
 }
 function intakeUsuals(intake, slot, opts) {
   const o = opts || {};
+  const hidden = intakeHidden();
   const rows = intake.entries || [];
   const today = isoOf(new Date());
   const groups = {};
@@ -6344,13 +6442,14 @@ function intakeUsuals(intake, slot, opts) {
   return Object.values(cand)
     .filter(c => c.count >= 2 || c.last >= recentCut)
     .sort((a, b) => b.score - a.score || b.last.localeCompare(a.last))
-    .slice(0, o.max || 3)
     .map(c => {
       const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null }));
       const m = savedBySig[c.sig];
       const top = Object.keys(c.slots).sort((a, b) => c.slots[b] - c.slots[a])[0];
       return { key: m ? 'm:' + m.id : 'h:' + c.sig, kind: m ? 'meal' : 'usual', name: m ? m.name : intakeComboName(items), items, count: c.count, here: c.here, top, last: c.last };
-    });
+    })
+    .filter((x, i, all) => !hidden[x.key])
+    .slice(0, o.max || 3);
 }
 // the main metric in force on screen (set by Intake and Log food), for lists that don't get intake
 let INTAKE_MK = 'kcal';
@@ -7310,6 +7409,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
   const [srcOpen, setSrcOpen] = React.useState(false);
   const [why, setWhy] = React.useState(null);
   const [copied, setCopied] = React.useState(null);
+  const [hiddenList, setHiddenList] = usePref('hideUsual', []);
   React.useEffect(() => { intake.loadFriendSets && intake.loadFriendSets(); }, []);
   if (editing) return <IntakeSetEditor intake={intake} set={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />;
   const full = sets.length >= INTAKE_MAX_SETS;
@@ -7403,6 +7503,12 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
             ))}
           </div>
         </FlCollapse>
+        {hiddenList.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 8px 8px 14px' }}>
+            <span style={{ flex: 1, fontSize: 13, color: WM.ink2 }}>{hiddenList.length + ' one-tap suggestion' + (hiddenList.length === 1 ? '' : 's') + ' hidden'}</span>
+            <button onClick={() => setHiddenList([])} style={{ ...wBtn, minHeight: 36, padding: '0 10px', fontSize: 13, fontWeight: 600, color: WM.clay2 }}>Show again</button>
+          </div>
+        )}
         <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5, margin: '4px 4px 0' }}>These are general reference values for healthy adults: a starting point, not medical advice. Ask your doctor or dietitian if you have a condition such as kidney disease, diabetes or a fluid limit, or are pregnant.</span>
         <BackToTop warm />
       </div>
@@ -7559,7 +7665,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
         )}
 
         {sectionHead('Other metrics', <span style={{ fontSize: 12, color: WM.ink3 }}>{d.show.length + ' of 4 under the ring'}</span>)}
-        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show when you tap the ring. All of them count toward the set’s bubble.</span>
+        <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px', lineHeight: 1.45 }}>Pick up to 4 to show under the ring. All of them count toward the My Nutrition Goal bubble.</span>
         {others.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, margin: '0 4px' }}>None yet. Add a preset above, or a metric below.</span>}
         {others.map(it => row(it, false))}
         <button onClick={() => setAdding(o => !o)} aria-expanded={adding} style={{ ...wBtn, minHeight: 46, borderRadius: 23, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.ink }}><Ic d={adding ? IP.up : IP.plus} size={15} c={WM.ink2} sw={2} />New metric</button>
@@ -7642,6 +7748,7 @@ function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
   const [tapOpen, setTapOpen] = React.useState(false);
   const [busyKey, setBusyKey] = React.useState(null);
   const [flashK, flash] = useFlFlash();
+  const [hideUsual, hiddenNote] = useHideUsual();
   if (!intake || intake.missing || intake.entries === null) return null;
   // your usual for this time of day first (from history), then most-used products and saved meals
   const favs = (() => {
@@ -7696,13 +7803,17 @@ function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
             <div style={{ display: 'flex' }}><IntakeTapToggle open={tapOpen} onClick={() => setTapOpen(o => !o)} style={{ background: tapOpen ? WM.clay : WM.card }} /></div>
             <FlCollapse open={tapOpen}><div className="fl-stagger" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '2px 0' }} aria-label="Log in one tap">
               {favs.map(f => (
-                <button key={f.key} onClick={() => quick(f)} disabled={!!busyKey} aria-label={'Log ' + f.name + ' now'} style={{ ...wBtn, flex: '0 1 auto', minWidth: 0, maxWidth: '100%', minHeight: 40, padding: '0 12px 0 8px', borderRadius: 20, background: WM.card, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.18)', display: 'flex', alignItems: 'center', gap: 6, opacity: busyKey && busyKey !== f.key ? 0.6 : 1 }}>
+                <span key={f.key} style={{ display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '100%', borderRadius: 20, background: WM.card, boxShadow: 'inset 0 0 0 1px rgba(168,64,28,0.18)' }}>
+                <button onClick={() => quick(f)} disabled={!!busyKey} aria-label={'Log ' + f.name + ' now'} style={{ ...wBtn, flex: '0 1 auto', minWidth: 0, minHeight: 40, padding: '0 4px 0 8px', borderRadius: 20, background: 'transparent', display: 'flex', alignItems: 'center', gap: 6, opacity: busyKey && busyKey !== f.key ? 0.6 : 1 }}>
                   <span style={{ width: 24, height: 24, borderRadius: 12, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={f.kind === 'meal' ? IP.bookmark : f.kind === 'usual' ? IP.plus : IP.box} size={12} c={WM.clay2} sw={f.kind === 'usual' ? 2.4 : 1.7} /></span>
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
                   <IntakeAmt base={intakeMealBase(f.items)} k={mk} size={11} />
                 </button>
+                <HideUsualBtn u={f} onHide={hideUsual} />
+                </span>
               ))}
             </div></FlCollapse>
+            {hiddenNote}
             {done && (
               <div role="status" className="fl-toast" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '6px 6px 6px 10px' }}>
                 <span className="fl-pop"><Ic d={IP.check} size={13} c={WM.olive2} sw={2.2} /></span><span style={{ flex: 1, minWidth: 0 }}>{done.text}</span>
@@ -8779,15 +8890,11 @@ function AddToSheet({ place, org, onClose }) {
 }
 
 // ── per-table "last seen" map (for the new-activity dot) ──────────────────
-function tableSeenMap() {
-  try { return JSON.parse(localStorage.getItem('st7-table-seen') || '{}'); } catch (e) { return {}; }
-}
+function tableSeenMap() { const m = prefGet('tableSeen', {}); return m && typeof m === 'object' ? { ...m } : {}; }
 function markTableSeen(id) {
-  try {
-    const m = tableSeenMap();
-    m[id] = new Date().toISOString();
-    localStorage.setItem('st7-table-seen', JSON.stringify(m));
-  } catch (e) {}
+  const m = tableSeenMap();
+  m[id] = new Date().toISOString();
+  prefSet('tableSeen', m);
 }
 
 // ── undo snackbar for soft deletes ────────────────────────────────────────
@@ -10484,7 +10591,11 @@ function SignedApp({ user }) {
   const [homeNonce, setHomeNonce] = React.useState(0);        // bump → Overview returns to its Home page
   const locRef = React.useRef(null);                          // the current non-overview location
   const [tour, setTour] = React.useState(null);
-  const [pill, setPill] = React.useState(false);
+  const [tourSeen] = usePref('tourSeen', 0);
+  const [seenSync] = usePref('tableSeen', null); // lists seen on another device count here too
+  const [pillOff, setPillOff] = React.useState(false);
+  const pill = !tourSeen && !pillOff;
+  const setPill = (v) => setPillOff(!v);
   const [seeding, setSeeding] = React.useState(false);
   const [seeded, setSeeded] = React.useState(false); // samples were added for this tour
   const [fresh, setFresh] = React.useState([]);      // table ids with activity since last seen
@@ -10497,10 +10608,9 @@ function SignedApp({ user }) {
       const seen = tableSeenMap();
       setFresh(ids.filter(id => act[id] && (!seen[id] || act[id] > seen[id])));
     }).catch(() => {});
-  }, [tables]);
+  }, [tables, seenSync]);
 
   const seenTable = (id) => { markTableSeen(id); setFresh(f => f.filter(x => x !== id)); };
-  React.useEffect(() => { try { setPill(!localStorage.getItem('st7-tour-seen')); } catch (e) {} }, []);
 
   const refreshTables = React.useCallback(() => window.socialApi.fetchTables().then(ts => { setTables(ts); return ts; }), []);
   const refreshLists = React.useCallback(() => window.socialApi.fetchLists(user.id).then(ls => { setLists(ls); return ls; }), [user.id]);
@@ -10600,7 +10710,7 @@ function SignedApp({ user }) {
   };
   const openList = (id) => { setChrome(true); setPendingList(id); setTab('tables'); };
   const startTour = () => { setChrome(true); setTab('overview'); setTour(0); };
-  const endTour = () => { setTour(null); setPill(false); try { localStorage.setItem('st7-tour-seen', '1'); } catch (e) {} };
+  const endTour = () => { setTour(null); setPill(false); prefSet('tourSeen', 1); };
   // seed sample places first so the tour has something to point at
   const startTourWithSamples = async () => {
     setSeeding(true);
