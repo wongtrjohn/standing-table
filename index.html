@@ -5919,13 +5919,13 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <div role="img" aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk)}>
+        <button onClick={() => setMetric(metric === mk ? null : mk)} aria-expanded={metric === mk} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk) + '. ' + (metric === mk ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, borderRadius: "50%", padding: 0, fontVariantNumeric: "lining-nums tabular-nums" }}>
           <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
             <span style={{ fontFamily: WM_SERIF, fontSize: 54, fontWeight: 500, lineHeight: 0.95, color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
             <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
           </WRing>
-        </div>
+        </button>
         <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 18, color: WM.ink2, textAlign: 'center' }}>{line}</span>
         {macroRows.length > 0 && (
           <div role="group" aria-label="Your set’s key metrics" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + macroRows.length + ', minmax(0, 1fr))', gap: 8 }}>
@@ -5943,12 +5943,12 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
             })}
           </div>
         )}
-        {macroRows.map(m => (
+        <div style={{ width: '100%' }}>{[...(macroRows.some(m => m.k === mk) ? [] : [{ k: mk, g: { ...mg, goal: target } }]), ...macroRows].map(m => (
           <FlCollapse key={m.k} open={metric === m.k} style={{ width: '100%' }}>
             <IntakeMetricPanel intake={intake} k={m.k} g={m.g} v={t[m.k]} rows={dayRows} isToday={isToday} adding={metricAdding} hideUsual={hideUsual} hiddenNote={hiddenNote}
               onLog={async (u) => { if (metricAdding) return; setMetricAdding(u.key); const sl = isToday ? slotForNow() : 'snack'; try { const ids = await intake.addItems(viewDay, sl, u.items); intakeBumpUsage([u.key]); setUndo({ ids, label: u.name + ' added to ' + SLOT[sl].label.toLowerCase() }); flash(sl); flHaptic('success'); } catch (e) {} setMetricAdding(null); }} />
           </FlCollapse>
-        ))}
+        ))}</div>
       </section>
 
       <section style={{ padding: '14px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
