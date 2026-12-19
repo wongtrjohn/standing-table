@@ -28,9 +28,13 @@ place on your shared lists stay in step (verdicts, "We went", visits, missing de
 their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
 
 `food_shares.sql` (run after `intake.sql`) turns on share links for the food log: Intake → Daily
-summary → Share a link to more days. Each link covers the days you pick (or keeps adding new days),
+summary → Sharing → Links. Each link covers the days you pick (all days, a range, or keeps adding new days),
 can be turned off and on, and opens at `/f/<code>` without signing in. Viewers get only the foods on
 those days and your goals, never weight, places or reviews.
+
+`meal_shares.sql` (run after `intake.sql`) turns on sharing with people: Intake → Sharing → People.
+You pick someone on a shared list with you, from all days or a day you choose, and they see your meals
+in their Intake under Shared with you while it's on. It goes one way, and stops if you no longer share a list.
 
 ## Testing
 
@@ -41,7 +45,7 @@ npm run test:e2e
 
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
-journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links,
+journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
 and the app before `links.sql` has run.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

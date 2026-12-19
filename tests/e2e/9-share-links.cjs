@@ -16,6 +16,7 @@ const { open } = require('./lib.cjs');
     const goals = { name: 'Basics', main: 'kcal', keys: ['protein'], goals: { kcal: { goal: 1000, type: 'max' }, protein: { goal: 50, type: 'min' } } };
     db.intake_shares = [
       { id: 'sh1', owner: 'me', token: 'on'.repeat(20), label: 'Dietitian', from_day: iso(6), to_day: null, active: true, goals, created_at: '2026-01-01' },
+      { id: 'sh3', owner: 'me', token: 'al'.repeat(20), label: null, from_day: null, to_day: null, active: true, goals, created_at: '2026-01-03' },
       { id: 'sh2', owner: 'me', token: 'of'.repeat(20), label: 'Old', from_day: iso(30), to_day: iso(1), active: false, goals, created_at: '2026-01-02' },
     ];
   })();`;
@@ -28,8 +29,8 @@ const { open } = require('./lib.cjs');
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   const sum = pg.getByRole('button', { name: /^Daily summary for/ });
   await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
-  await pg.getByRole('button', { name: 'Share a link to more days' }).click(); await W();
-  check('S links screen opens', await pg.getByText('No links yet.').count() === 1);
+  await pg.getByRole('button', { name: 'Share more days, or all of them' }).click(); await W();
+  check('S sharing screen opens', await pg.getByRole('heading', { name: 'Links' }).count() === 1 && await pg.getByRole('heading', { name: 'People' }).count() === 1);
   await pg.getByRole('button', { name: 'New link' }).click(); await W();
   await pg.getByPlaceholder('e.g. Dietitian, Mum').fill('Coach');
   await pg.getByRole('button', { name: 'Last 30 days' }).click();
@@ -40,7 +41,7 @@ const { open } = require('./lib.cjs');
   check('S link sent on making it', !!sent && sent.includes('/f/' + made.token) && /for Coach/.test(sent), sent);
   await t.shot('90-share-links');
 
-  const sw = pg.getByRole('switch', { name: /the link Coach/ });
+  const sw = pg.getByRole('switch', { name: /sharing with Coach/ });
   await sw.click(); await W();
   check('S turn off', (await pg.evaluate(() => window.__db.intake_shares[0].active)) === false && await pg.getByText('Off · the link shows nothing').count() === 1);
   check('S send disabled while off', await pg.getByRole('button', { name: 'Send link' }).isDisabled());
@@ -49,14 +50,20 @@ const { open } = require('./lib.cjs');
 
   await pg.getByRole('button', { name: 'Change dates' }).click(); await W();
   await pg.getByRole('switch', { name: 'Keep adding new days' }).click(); await W(300);
-  await pg.getByLabel('From').fill(await pg.evaluate(() => window.__iso(3)));
+  await pg.getByLabel('From', { exact: true }).fill(await pg.evaluate(() => window.__iso(3)));
   await pg.getByRole('button', { name: 'Save dates' }).click(); await W();
   const ed = await pg.evaluate(() => window.__db.intake_shares[0]);
   check('S dates changed, ongoing', ed.from_day === await pg.evaluate(() => window.__iso(3)) && ed.to_day === null, ed);
 
   await pg.getByRole('button', { name: 'Delete' }).click(); await W(200);
   await pg.getByRole('button', { name: 'Tap again to delete' }).click(); await W();
-  check('S deleted', (await pg.evaluate(() => window.__db.intake_shares.length)) === 0 && await pg.getByText('No links yet.').count() === 1);
+  check('S deleted', (await pg.evaluate(() => window.__db.intake_shares.length)) === 0 && await pg.getByText('Coach').count() === 0);
+  // an all-days link: from the first day logged, and new days as they come
+  await pg.getByRole('button', { name: 'New link' }).click(); await W();
+  await pg.getByRole('button', { name: 'All days' }).click(); await W(200);
+  await pg.getByRole('button', { name: 'Make the link' }).click(); await W();
+  const allLink = await pg.evaluate(() => window.__db.intake_shares[0]);
+  check('S all-days link', !!allLink && allLink.from_day === null && allLink.to_day === null && /All days, and new ones/.test(await pg.locator('body').innerText()), allLink);
   check('no app errors (owner)', !t.errs.length, t.errs);
   const ownerResults = t.results;
   await t.b.close();
@@ -82,6 +89,11 @@ const { open } = require('./lib.cjs');
   check('V goals shown', /Basics · 1 of 1 met/i.test(open1), open1.slice(0, 900));
   check('V no sign-in or app tabs', await pg.locator('[data-tour=tab-intake]').count() === 0);
   await t.shot('91-share-view');
+
+  await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'al'.repeat(20)); });
+  await pg.reload(); await pg.waitForTimeout(1200);
+  const allBody = await pg.locator('body').innerText();
+  check('V all-days link shows every day', /All days, and new ones/.test(allBody) && /3\s*days logged/.test(allBody), allBody.slice(0, 400));
 
   await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'of'.repeat(20)); });
   await pg.reload(); await pg.waitForTimeout(1200);

@@ -17,15 +17,20 @@ create table if not exists public.intake_shares (
   token       text not null unique default replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
                 check (char_length(token) between 32 and 80),
   label       text check (label is null or char_length(label) <= 60),
-  from_day    date not null,
+  from_day    date,                          -- null: from the first day logged
   to_day      date,                          -- null: up to today, and it keeps going
   active      boolean not null default true,
   goals       jsonb check (goals is null or octet_length(goals::text) <= 20000),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
-  check (to_day is null or to_day >= from_day)
+  check (to_day is null or from_day is null or to_day >= from_day)
 );
 create index if not exists intake_shares_owner on public.intake_shares (owner);
+-- for anyone who ran an earlier version of this file: "All days" links have no first day
+alter table public.intake_shares alter column from_day drop not null;
+alter table public.intake_shares drop constraint if exists intake_shares_check;
+alter table public.intake_shares drop constraint if exists intake_shares_range;
+alter table public.intake_shares add constraint intake_shares_range check (to_day is null or from_day is null or to_day >= from_day);
 
 alter table public.intake_shares enable row level security;
 
@@ -51,19 +56,16 @@ create trigger intake_shares_cap before insert on public.intake_shares
   for each row execute function public.intake_shares_cap();
 
 -- What a link shows. Returns null when the code is wrong or the link is off.
--- Days are capped at 400 so one link never returns more than about a year.
+-- At most the 5,000 most recent foods, so an all-days link stays quick to open.
 create or replace function public.shared_food_log(p_token text)
 returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare
   s public.intake_shares;
-  last_day date;
 begin
   if p_token is null or char_length(p_token) < 32 then return null; end if;
   select * into s from public.intake_shares where token = p_token and active;
   if not found then return null; end if;
-  last_day := coalesce(s.to_day, s.from_day + 400);
-  if last_day > s.from_day + 400 then last_day := s.from_day + 400; end if;
   return jsonb_build_object(
     'name',  (select p.name from public.profiles p where p.id = s.owner),
     'label', s.label,
@@ -71,10 +73,17 @@ begin
     'to',    s.to_day,
     'goals', s.goals,
     'entries', coalesce((
-      select jsonb_agg(jsonb_build_object('day', e.day, 'slot', e.slot, 'name', e.name, 'qty', e.qty, 'n', e.n)
-                       order by e.day, e.created_at)
-      from public.intake_entries e
-      where e.owner = s.owner and e.day between s.from_day and last_day
+      select jsonb_agg(jsonb_build_object('day', x.day, 'slot', x.slot, 'name', x.name, 'qty', x.qty, 'n', x.n)
+                       order by x.day, x.created_at)
+      from (
+        select e.day, e.slot, e.name, e.qty, e.n, e.created_at
+        from public.intake_entries e
+        where e.owner = s.owner
+          and (s.from_day is null or e.day >= s.from_day)
+          and (s.to_day is null or e.day <= s.to_day)
+        order by e.day desc, e.created_at desc
+        limit 5000
+      ) x
     ), '[]'::jsonb)
   );
 end;
