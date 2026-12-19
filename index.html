@@ -7122,132 +7122,176 @@ function FoodRow({ f, onAdd, sub }) {
   );
 }
 // ── Hawker & kopitiam dishes: built in, so they log without typing ─────────
-// Values are for one plate, bowl or cup as sold. Blank stays blank ("—").
-//   s: 'shf'   Singapore Heart Foundation tables (figures from the Health Promotion Board)
-//      'study' Lab-analysed plates from a Singapore food court (Foods 2021, 10(7):1659);
-//              Yang Zhou fried rice uses the paper's per-100 g figures (its per-plate kcal is a typo)
+// Most come from the Health Promotion Board's SG FoodID (Singapore Food Insights
+// Database), in /sg-foods.json, built by tools/sg-foodid.py: about 1,700 dishes,
+// snacks, desserts and drinks, each for HPB's default serving (shown on the row).
+// It loads the first time it's needed. The few dishes SG FoodID doesn't have stay
+// below with their older sources:
+//   s: 'study' Lab-analysed plates from a Singapore food court (Foods 2021, 10(7):1659)
 //      'hpb'   HealthHub (Health Promotion Board) articles
-//      'est'   worked out from HPB figures: siu dai takes off about 1 tsp (5 g) of sugar,
-//              20 kcal; teh has 1 tsp more than kopi. Black coffee or tea is about 2 kcal.
 // a: other names people search by. n: kcal, protein, fat, satfat, carbs, sugar, fiber (g), sodium (mg).
 const SG_DISH_SRC = {
-  shf: { short: 'HPB figures', label: 'Singapore Heart Foundation: common food and drinks (HPB figures)', url: 'https://www.myheart.org.sg/techniques/common-food-drinks-sauces-content/' },
-  shf2: { short: 'HPB figures', label: 'Singapore Heart Foundation: 10 saltiest hawker dishes', url: 'https://www.myheart.org.sg/heart-news/10-saltiest-hawker-dishes-in-singapore/' },
+  foodid: { short: 'SG FoodID', label: 'Health Promotion Board: SG FoodID, Singapore Food Insights Database', url: 'https://pphtpc.hpb.gov.sg/web/sgfoodid/tools/food-search' },
   study: { short: 'SG lab study', label: 'Energy and nutrients of frequently eaten meals in Singapore (Foods, 2021)', url: 'https://www.mdpi.com/2304-8158/10/7/1659' },
   hpb: { short: 'HealthHub', label: 'HealthHub: cut 100 calories from hawker meals', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/cut-100-calories-from-each-meal-every-day--without-going-hungry' },
-  hpbDrink: { short: 'HealthHub', label: 'HealthHub: how to order healthier drinks', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/how-to-order-healthier-drinks' },
-  est: { short: 'Est. from HPB', label: 'Worked out from the HPB kopi figure and HealthHub’s teaspoons of sugar', url: 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/say-siu-dai-instead' },
 };
-const SG_DISH_CATS = [['chinese', 'Chinese'], ['malay', 'Malay'], ['indian', 'Indian'], ['drinks', 'Drinks']];
-const SG_DISHES = [
-  // Chinese
-  { id: 'chickenrice-roast', c: 'chinese', name: 'Roasted chicken rice', a: 'chicken rice char siew', s: 'shf', n: { kcal: 525, fat: 19.8, satfat: 7.6, sugar: 0, sodium: 1112 } },
-  { id: 'chickenrice-steam', c: 'chinese', name: 'Steamed chicken rice', a: 'hainanese chicken rice white chicken', g: 412, s: 'study', n: { kcal: 778, protein: 38, fat: 30, carbs: 88, sodium: 638 } },
-  { id: 'duckrice', c: 'chinese', name: 'Roasted duck rice', a: 'duck rice', s: 'hpb', n: { kcal: 714 } },
-  { id: 'duckyam', c: 'chinese', name: 'Braised duck with yam rice', a: 'duck rice yam rice', s: 'hpb', n: { kcal: 540 } },
-  { id: 'ckt', c: 'chinese', name: 'Char kway teow', a: 'char kuay teow fried kway teow ckt', g: 362, s: 'study', n: { kcal: 659, protein: 15, fat: 23, carbs: 99, sodium: 929 } },
-  { id: 'hokkienmee', c: 'chinese', name: 'Fried Hokkien mee', a: 'hokkien prawn mee', s: 'shf2', n: { kcal: 522, protein: 18, fat: 19, satfat: 7.3, carbs: 69, sugar: 17.2, fiber: 4.4, sodium: 1423 } },
-  { id: 'wanton-dry', c: 'chinese', name: 'Wanton noodles, dry', a: 'wonton mee wanton mee char siew', s: 'shf', n: { kcal: 441, fat: 13.8, satfat: 4.5, sugar: 10.6, sodium: 1454 } },
-  { id: 'wanton-soup', c: 'chinese', name: 'Wanton noodles, soup', a: 'wonton mee soup', s: 'shf2', n: { kcal: 318, protein: 25, fat: 7, satfat: 1.9, carbs: 36.6, fiber: 1.7, sodium: 1970 } },
-  { id: 'fishball', c: 'chinese', name: 'Fishball noodles, soup', a: 'fish ball noodle mee pok kway teow', s: 'shf2', n: { kcal: 551, protein: 30, fat: 10, satfat: 2.4, carbs: 88, fiber: 8.8, sodium: 2913 } },
-  { id: 'bcm', c: 'chinese', name: 'Minced meat mee pok, dry', a: 'bak chor mee bcm minced pork noodles', g: 383, s: 'study', n: { kcal: 620, protein: 32, fat: 26, carbs: 64, sodium: 1041 } },
-  { id: 'fishsoup', c: 'chinese', name: 'Sliced fish bee hoon soup', a: 'fish soup beehoon no milk', s: 'shf2', n: { kcal: 349, protein: 22, fat: 8, satfat: 3.5, carbs: 48, fiber: 3.4, sodium: 1413 } },
-  { id: 'fishsoup-milk', c: 'chinese', name: 'Fried fish bee hoon soup with milk', a: 'fish soup beehoon', s: 'shf', n: { kcal: 642, fat: 19.9, satfat: 7.4, sugar: 8.7, sodium: 2708 } },
-  { id: 'lormee', c: 'chinese', name: 'Lor mee', a: 'lor mee', s: 'shf2', n: { kcal: 383, protein: 15, fat: 11, carbs: 55, fiber: 6.5, sodium: 2538 } },
-  { id: 'banmian-soup', c: 'chinese', name: 'Ban mian, soup', a: 'mee hoon kueh handmade noodles', s: 'shf2', n: { kcal: 475, protein: 22, fat: 22, satfat: 8.4, carbs: 48, fiber: 3.2, sodium: 2196 } },
-  { id: 'banmian-dry', c: 'chinese', name: 'Ban mian, dry', a: 'mee hoon kueh handmade noodles', g: 311, s: 'study', n: { kcal: 462, protein: 21, fat: 13, carbs: 66, sodium: 755 } },
-  { id: 'laksa', c: 'chinese', name: 'Laksa', a: 'curry laksa katong', g: 577, s: 'study', n: { kcal: 881, protein: 46, fat: 30, carbs: 106, sodium: 1380 } },
-  { id: 'porridge', c: 'chinese', name: 'Minced pork porridge', a: 'congee porridge', s: 'shf', n: { kcal: 320, fat: 10, satfat: 5.3, sugar: 0, sodium: 739 } },
-  { id: 'carrotcake', c: 'chinese', name: 'Fried carrot cake', a: 'chai tow kway chye tow kueh radish cake', g: 271, s: 'study', n: { kcal: 475, protein: 25, fat: 31, carbs: 24, sodium: 427 } },
-  { id: 'friedrice', c: 'chinese', name: 'Yang Zhou fried rice', a: 'yangzhou fried rice', g: 388, s: 'study', n: { kcal: 692, protein: 23, fat: 19, carbs: 107, sodium: 1046 } },
-  { id: 'sinchew', c: 'chinese', name: 'Sin Chew bee hoon', a: 'fried beehoon singapore noodles', g: 386, s: 'study', n: { kcal: 635, protein: 26, fat: 20, carbs: 88, sodium: 932 } },
-  { id: 'econmee', c: 'chinese', name: 'Economic fried noodles', a: 'economical mee goreng economy bee hoon', g: 350, s: 'study', n: { kcal: 566, protein: 12, fat: 8, carbs: 112, sodium: 1575 } },
-  { id: 'lormaikai', c: 'chinese', name: 'Lor mai kai', a: 'glutinous rice chicken dim sum', g: 354, s: 'study', n: { kcal: 547, protein: 15, fat: 6, carbs: 108, sodium: 1154 } },
-  { id: 'chickennoodle', c: 'chinese', name: 'Steamed chicken noodles', a: 'chicken noodle', g: 367, s: 'study', n: { kcal: 527, protein: 40, fat: 12, carbs: 64, sodium: 625 } },
-  { id: 'youmian', c: 'chinese', name: 'Dumpling you mian, soup', a: 'dumpling noodle soup', g: 761, s: 'study', n: { kcal: 903, protein: 42, fat: 20, carbs: 139, sodium: 1086 } },
-  { id: 'hargow', c: 'chinese', name: 'Steamed prawn dumpling (1)', a: 'har gow dim sum', s: 'hpb', n: { kcal: 48 } },
-  { id: 'hargow-fried', c: 'chinese', name: 'Fried prawn dumpling (1)', a: 'dim sum', s: 'hpb', n: { kcal: 62 } },
-  // Malay
-  { id: 'nasilemak', c: 'malay', name: 'Nasi lemak with chicken wing', a: 'nasi lemak', s: 'shf', n: { kcal: 657, fat: 24.9, satfat: 10.7, sugar: 1, sodium: 877 } },
-  { id: 'nasigoreng', c: 'malay', name: 'Nasi goreng', a: 'fried rice', s: 'shf', n: { kcal: 742, fat: 27.1, satfat: 11.3, sugar: 0, sodium: 1467 } },
-  { id: 'nasikampung', c: 'malay', name: 'Nasi goreng kampung', a: 'kampung fried rice', g: 405, s: 'study', n: { kcal: 772, protein: 29, fat: 29, carbs: 100, sodium: 746 } },
-  { id: 'ayampenyet', c: 'malay', name: 'Ayam penyet', a: 'nasi ayam penyet smashed chicken', g: 425, s: 'study', n: { kcal: 862, protein: 38, fat: 38, carbs: 92, sodium: 415 } },
-  { id: 'ikanpenyet', c: 'malay', name: 'Ikan penyet', a: 'fish penyet', g: 274, s: 'study', n: { kcal: 501, protein: 21, fat: 19, carbs: 61, sodium: 390 } },
-  { id: 'meesiam', c: 'malay', name: 'Mee siam', a: 'mee siam', s: 'shf', n: { kcal: 562, fat: 18.5, satfat: 6.7, sugar: 39.3, sodium: 2808 } },
-  { id: 'meerebus', c: 'malay', name: 'Mee rebus', a: 'mee rebus', s: 'shf', n: { kcal: 559, fat: 18.2, satfat: 3.6, sugar: 14.2, sodium: 2269 } },
-  { id: 'meesoto', c: 'malay', name: 'Mee soto', a: 'soto', s: 'shf2', n: { kcal: 359, protein: 20, fat: 17, satfat: 6.8, carbs: 31, fiber: 3.5, sodium: 1537 } },
-  { id: 'sotoayam', c: 'malay', name: 'Soto ayam', a: 'chicken soup soto', g: 693, s: 'study', n: { kcal: 797, protein: 43, fat: 10, carbs: 132, sodium: 811 } },
-  { id: 'lontong', c: 'malay', name: 'Lontong with sayur lodeh', a: 'lontong', s: 'shf2', n: { kcal: 798, protein: 46, fat: 40, satfat: 21.9, carbs: 64, fiber: 13.2, sodium: 1930 } },
-  { id: 'meebandung', c: 'malay', name: 'Mee bandung', a: 'mee bandung muar', g: 466, s: 'study', n: { kcal: 693, protein: 35, fat: 24, carbs: 84, sodium: 625 } },
-  { id: 'meebakso', c: 'malay', name: 'Mee bakso', a: 'meatball noodles bakso', g: 435, s: 'study', n: { kcal: 635, protein: 25, fat: 10, carbs: 113, sodium: 734 } },
-  { id: 'tahugoreng', c: 'malay', name: 'Tahu goreng', a: 'fried tofu tauhu', g: 402, s: 'study', n: { kcal: 663, protein: 41, fat: 40, carbs: 35, sodium: 573 } },
-  { id: 'muttonsoup', c: 'malay', name: 'Mutton soup', a: 'sup kambing', s: 'shf2', n: { kcal: 211, protein: 20, fat: 9, satfat: 3.2, carbs: 13, fiber: 6.3, sodium: 1658 } },
-  // Indian
-  { id: 'briyani', c: 'indian', name: 'Chicken nasi briyani', a: 'biryani briyani', s: 'shf2', n: { kcal: 877, protein: 39, fat: 35, satfat: 14.8, carbs: 102, fiber: 8.4, sodium: 1656 } },
-  { id: 'muttonbriyani', c: 'indian', name: 'Mutton biryani', a: 'briyani', g: 459, s: 'study', n: { kcal: 799, protein: 40, fat: 41, carbs: 67, sodium: 868 } },
-  { id: 'vegbriyani', c: 'indian', name: 'Vegetable biryani', a: 'briyani', g: 640, s: 'study', n: { kcal: 911, protein: 27, fat: 36, carbs: 120, sodium: 1100 } },
-  { id: 'prata', c: 'indian', name: 'Roti prata, plain (2 pieces)', a: 'roti prata kosong paratha', s: 'shf', n: { kcal: 326, fat: 14.2, satfat: 6.8, sugar: 4.6, sodium: 520 } },
-  { id: 'prata-egg', c: 'indian', name: 'Egg prata with chicken curry', a: 'roti prata telur', g: 477, s: 'study', n: { kcal: 891, protein: 37, fat: 34, carbs: 110, sodium: 1057 } },
-  { id: 'murtabak', c: 'indian', name: 'Vegetable murtabak', a: 'murtabak', s: 'shf', n: { kcal: 621, fat: 33, satfat: 14, sugar: 8.6, sodium: 1205 } },
-  { id: 'thosai-masala', c: 'indian', name: 'Thosai masala', a: 'dosa masala thosai', s: 'shf', n: { kcal: 362, fat: 13.3, satfat: 5.8, sugar: 3.2, sodium: 779 } },
-  { id: 'thosai-egg', c: 'indian', name: 'Egg thosai', a: 'dosa', g: 325, s: 'study', n: { kcal: 484, protein: 24, fat: 19, carbs: 55, sodium: 888 } },
-  { id: 'idli', c: 'indian', name: 'Idli set', a: 'idly', g: 389, s: 'study', n: { kcal: 594, protein: 24, fat: 25, carbs: 68, sodium: 408 } },
-  { id: 'appam', c: 'indian', name: 'Appam set', a: 'appom', g: 344, s: 'study', n: { kcal: 941, protein: 27, fat: 20, carbs: 164, sodium: 340 } },
-  { id: 'appam-egg', c: 'indian', name: 'Egg appam set', a: 'appom', g: 304, s: 'study', n: { kcal: 642, protein: 12, fat: 19, carbs: 106, sodium: 254 } },
-  { id: 'poori', c: 'indian', name: 'Poori set', a: 'puri', g: 474, s: 'study', n: { kcal: 811, protein: 31, fat: 32, carbs: 100, sodium: 877 } },
-  { id: 'chapati', c: 'indian', name: 'Chapati set with potato', a: 'chapatti', g: 336, s: 'study', n: { kcal: 558, protein: 20, fat: 21, carbs: 73, sodium: 862 } },
-  { id: 'vegset', c: 'indian', name: 'Vegetarian set meal', a: 'banana leaf rice vegetarian', g: 513, s: 'study', n: { kcal: 646, protein: 19, fat: 17, carbs: 104, sodium: 1021 } },
-  { id: 'putumayam', c: 'indian', name: 'Putu mayam', a: 'string hoppers', s: 'shf', n: { kcal: 195, fat: 3.5, satfat: 3, sugar: 6.8, sodium: 302 } },
-  // Drinks: one cup or can as sold; sugar 1 tsp = 5 g, as HPB counts it
-  { id: 'kopi', c: 'drinks', name: 'Kopi', a: 'coffee condensed milk', s: 'shf', n: { kcal: 135, sugar: 17.5 } },
-  { id: 'kopi-siudai', c: 'drinks', name: 'Kopi siu dai', a: 'coffee less sweet', s: 'est', n: { kcal: 115, sugar: 12.5 } },
-  { id: 'kopi-o-kosong', c: 'drinks', name: 'Kopi O kosong', a: 'black coffee no sugar', s: 'est', n: { kcal: 2, sugar: 0 } },
-  { id: 'teh', c: 'drinks', name: 'Teh', a: 'tea condensed milk', s: 'est', n: { kcal: 155, sugar: 25 } },
-  { id: 'teh-siudai', c: 'drinks', name: 'Teh siu dai', a: 'tea less sweet', s: 'est', n: { kcal: 135, sugar: 20 } },
-  { id: 'teh-o-kosong', c: 'drinks', name: 'Teh O kosong', a: 'tea no sugar plain', s: 'est', n: { kcal: 2, sugar: 0 } },
-  { id: 'tehtarik', c: 'drinks', name: 'Teh tarik', a: 'pulled tea', s: 'shf', n: { kcal: 229, sugar: 41 } },
-  { id: 'milodino', c: 'drinks', name: 'Milo dinosaur', a: 'milo', s: 'shf', n: { kcal: 357, sugar: 46.4 } },
-  { id: 'bandung', c: 'drinks', name: 'Bandung', a: 'rose syrup milk', s: 'shf', n: { kcal: 158, sugar: 33 } },
-  { id: 'sugarcane', c: 'drinks', name: 'Sugar cane juice', a: 'sugarcane', s: 'shf', n: { kcal: 115, sugar: 28.1 } },
-  { id: 'applejuice', c: 'drinks', name: 'Apple juice (1 cup)', a: 'juice', s: 'shf', n: { kcal: 100, sugar: 24.75 } },
-  { id: 'softdrink', c: 'drinks', name: 'Soft drink (1 can)', a: 'soda coke cola fizzy carbonated', s: 'shf', n: { kcal: 134, sugar: 32 } },
-  { id: 'isotonic', c: 'drinks', name: 'Isotonic drink (1 can)', a: '100plus 100 plus sports drink', s: 'shf', n: { kcal: 88, sugar: 22.1 } },
-  { id: 'bubbletea', c: 'drinks', name: 'Bubble tea, no toppings, 50% sugar', a: 'boba milk tea', s: 'hpbDrink', n: { sugar: 25 } },
+const SG_DISH_CATS = [['rice', 'Rice'], ['noodles', 'Noodles'], ['bread', 'Prata & breads'], ['sides', 'Dishes'], ['mixed', 'Sets & mixed'], ['snacks', 'Snacks & kueh'], ['desserts', 'Desserts'], ['drinks', 'Drinks']];
+// dishes SG FoodID doesn't list
+const SG_DISHES_OTHER = [
+  { id: 'sinchew', c: 'noodles', name: 'Sin Chew bee hoon', a: 'fried beehoon singapore noodles', g: 386, s: 'study', n: { kcal: 635, protein: 26, fat: 20, carbs: 88, sodium: 932 } },
+  { id: 'chickennoodle', c: 'noodles', name: 'Steamed chicken noodles', a: 'chicken noodle', g: 367, s: 'study', n: { kcal: 527, protein: 40, fat: 12, carbs: 64, sodium: 625 } },
+  { id: 'youmian', c: 'noodles', name: 'Dumpling you mian, soup', a: 'dumpling noodle soup ban mian', g: 761, s: 'study', n: { kcal: 903, protein: 42, fat: 20, carbs: 139, sodium: 1086 } },
+  { id: 'meebakso', c: 'noodles', name: 'Mee bakso', a: 'meatball noodles bakso', g: 435, s: 'study', n: { kcal: 635, protein: 25, fat: 10, carbs: 113, sodium: 734 } },
+  { id: 'nasikampung', c: 'rice', name: 'Nasi goreng kampung', a: 'kampung fried rice', g: 405, s: 'study', n: { kcal: 772, protein: 29, fat: 29, carbs: 100, sodium: 746 } },
+  { id: 'ikanpenyet', c: 'rice', name: 'Ikan penyet with rice', a: 'fish penyet', g: 274, s: 'study', n: { kcal: 501, protein: 21, fat: 19, carbs: 61, sodium: 390 } },
+  { id: 'prata-egg', c: 'bread', name: 'Egg prata with chicken curry', a: 'roti prata telur', g: 477, s: 'study', n: { kcal: 891, protein: 37, fat: 34, carbs: 110, sodium: 1057 } },
+  { id: 'idli', c: 'bread', name: 'Idli set', a: 'idly', g: 389, s: 'study', n: { kcal: 594, protein: 24, fat: 25, carbs: 68, sodium: 408 } },
+  { id: 'appam', c: 'bread', name: 'Appam set', a: 'appom', g: 344, s: 'study', n: { kcal: 941, protein: 27, fat: 20, carbs: 164, sodium: 340 } },
+  { id: 'appam-egg', c: 'bread', name: 'Egg appam set', a: 'appom', g: 304, s: 'study', n: { kcal: 642, protein: 12, fat: 19, carbs: 106, sodium: 254 } },
+  { id: 'poori', c: 'bread', name: 'Poori set', a: 'puri', g: 474, s: 'study', n: { kcal: 811, protein: 31, fat: 32, carbs: 100, sodium: 877 } },
+  { id: 'chapati', c: 'bread', name: 'Chapati set with potato', a: 'chapatti', g: 336, s: 'study', n: { kcal: 558, protein: 20, fat: 21, carbs: 73, sodium: 862 } },
+  { id: 'vegset', c: 'mixed', name: 'Vegetarian set meal', a: 'banana leaf rice vegetarian indian', g: 513, s: 'study', n: { kcal: 646, protein: 19, fat: 17, carbs: 104, sodium: 1021 } },
+  { id: 'hargow-fried', c: 'snacks', name: 'Fried prawn dumpling (1)', a: 'dim sum har gow', s: 'hpb', n: { kcal: 62 } },
 ];
-const SG_DISH_HAY = {};
-SG_DISHES.forEach(d => { SG_DISH_HAY[d.id] = (d.name + ' ' + (d.a || '')).toLowerCase().replace(/[^a-z0-9 ]/g, ' '); });
-// every word typed must appear; "chicken rice" finds both chicken rices
-function sgDishSearch(q, max) {
-  const words = String(q || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  return SG_DISHES.filter(d => words.every(w => SG_DISH_HAY[d.id].includes(w))).slice(0, max || 8);
+// other names people search by, for SG FoodID dishes (matched on the start of the name)
+const SG_ALIASES = [
+  ['char kway teow', 'ckt fried'], ['bak chor mee', 'bcm minced meat pork noodles mee pok'], ['fried carrot cake', 'chai tow kway chye tow kueh radish cake'],
+  ['nasi briyani', 'biryani'], ['plain prata', 'roti prata kosong paratha'], ['prata', 'roti prata'], ['paper prata', 'roti prata'], ['murtabak', 'martabak'],
+  ['thosai', 'dosa'], ['masala thosai', 'dosa'], ['paper thosai', 'dosa'], ['rawa thosai', 'dosa'], ['wanton noodles', 'wonton mee'], ['fishball noodles', 'fish ball mee pok'],
+  ['hokkien mee', 'fried prawn noodles'], ['yang chow fried rice', 'yangzhou'], ['ban mian', 'banmian mee hoon kueh'], ['mee hoon kway', 'mee hoon kueh banmian'],
+  ['kway chap', 'kway chup'], ['yong tau foo', 'ytf yong tau fu'], ['chee cheong fun', 'ccf rice roll'], ['lor mai kai', 'glutinous rice chicken dim sum'],
+  ['economic rice', 'cai fan mixed rice economical rice chap chye png'], ['economic beehoon', 'economical mee goreng breakfast'], ['steamed chicken rice', 'hainanese white chicken'],
+  ['roasted chicken rice', 'char siew roast'], ['kopi', 'coffee'], ['iced kopi', 'coffee'], ['teh', 'tea'], ['iced teh', 'tea'], ['yuan yang', 'coffee tea'],
+  ['iced yuan yang', 'coffee tea'], ['milo', 'chocolate malt'], ['iced milo', 'chocolate malt'], ['horlicks', 'malt'], ['fresh sugarcane juice', 'sugar cane'], ['bandung', 'rose syrup milk'],
+  ['100 plus', 'isotonic sports'], ['cola drink', 'coke soft drink soda'], ['ice kacang', 'ice kachang abc air batu campur'], ['chendol', 'cendol'],
+  ['tau huey', 'beancurd tofu pudding douhua'], ['tau suan', 'green bean'], ['orh nee', 'yam paste'], ['goreng pisang', 'banana fritter'], ['you tiao', 'youtiao dough fritter'],
+  ['ondeh ondeh', 'onde onde'], ['popiah', 'spring roll'], ['satay', 'sate'], ['nasi padang', 'malay rice'], ['nasi lemak', 'coconut rice'], ['lontong', 'sayur lodeh'],
+  ['mala xiang guo', 'mala hotpot'], ['har gao', 'har gow prawn dumpling dim sum'], ['siew mai', 'siu mai dim sum'], ['xiao long bao', 'xlb dim sum'], ['oyster omelette', 'orh luak orh jian'], ['bak kut teh', 'bkt pork rib soup'], ['ngoh hiang', 'lor bak five spice roll'], ['chicken satay', 'sate'], ['beef satay', 'sate'], ['mutton satay', 'sate'], ['pork satay', 'sate'], ['sambal stingray', 'bbq stingray ikan bakar'], ['fish head curry', 'curry fish head'], ['economic', 'economy'], ['chwee kueh', 'chwee kway'], ['png kueh', 'peng kueh'], ['curry puff', 'karipap epok epok'], ['steamboat', 'hotpot'], ['kaya', 'toast'], ['soya sauce chicken', 'soy sauce'], ['claypot', 'clay pot'],
+];
+// shown first in each section (everyday hawker orders); the rest follow A to Z
+const SG_POPULAR = {
+  rice: ["Steamed chicken rice", "Roasted chicken rice", "Nasi lemak (chicken wing set)", "Economic rice (2 vegetables, 1 meat)", "Economic rice (1 vegetable, 2 meats)", "Economic rice (2 vegetables, 1 fried meat)", "Roasted duck rice", "Char siew rice", "Nasi briyani (chicken)", "Nasi briyani (mutton)", "Yang chow fried rice", "Egg fried rice", "Nasi goreng", "Fried carrot cake (white)", "Fried carrot cake (black)", "Minced pork porridge", "Sliced fish porridge", "Century egg and pork porridge", "Claypot chicken rice", "Soya sauce chicken rice", "Braised duck rice set (with egg and tau kwa)", "Nasi padang (chicken set)", "Ayam penyet with rice", "Thai basil pork rice (with egg)", "Chee cheong fun (plain)", "Lor mai kai (chicken)", "Teochew porridge (plain)", "Lontong", "Thunder tea rice", "Yam rice"],
+  noodles: ["Char kway teow", "Laksa", "Bak chor mee (dry)", "Bak chor mee (soup)", "Wanton noodles (dry)", "Wanton noodles (soup)", "Fishball noodles (dry)", "Fishball noodles (soup)", "Hokkien mee", "Prawn noodles (soup)", "Prawn noodles (dry)", "Lor mee", "Mee rebus", "Mee siam", "Mee soto", "Mee goreng", "Ban mian (soup)", "Ban mian (dry)", "Sliced fish beehoon soup (no milk)", "Sliced fish beehoon soup (with milk)", "Fried fish beehoon soup (with milk)", "Economic beehoon with chicken wing and egg", "Kway chap", "Beef noodles (soup)", "Duck noodles (dry)", "Soto ayam", "Mee bandung", "Satay beehoon", "Seafood hor fun", "Beef hor fun", "Mee hoon kway (soup)", "Curry chicken noodles", "Penang laksa", "Char siew noodles", "Fried mee siam", "Plain fried beehoon"],
+  bread: ["Plain prata (2 pc, with curry)", "Plain prata", "Prata (egg)", "Prata (egg, onion)", "Murtabak (chicken)", "Murtabak (mutton)", "Thosai", "Masala thosai", "Thosai (egg)", "Paper thosai", "Chapati", "Plain naan", "Naan (butter)", "Kaya and butter toast", "White bread with kaya and butter", "French toast with kaya and butter", "Kaya butter steamed bread", "Roti john", "Char siew pau", "Big pau (chicken)", "Big pau (pork)", "Popiah", "Idli", "Appam", "Puri", "Roti jala", "Samosa"],
+  sides: ["Chicken satay with sauce", "Beef satay with sauce", "Mutton satay with sauce", "Oyster omelette", "Bak kut teh (soup)", "Chilli crab", "Black pepper crab", "Fried chicken wing", "Barbecued chicken wing", "Sambal stingray", "Fish head curry", "Chicken curry", "Beef rendang", "Ayam masak merah", "Sayur lodeh", "Sambal kangkong", "Stir fried kailan", "Stir fried chye sim", "Braised egg", "Fried egg", "Steamed egg", "Ngoh hiang", "Tahu telur", "Tahu goreng", "Har gao", "Siew mai", "Xiao long bao", "Char siew", "Roast duck", "Roasted pork belly", "Braised duck", "Sliced fish soup (no milk)", "Herbal chicken soup", "Sup tulang", "Tandoori chicken", "Butter chicken", "Dhal curry", "Mapo tofu", "Sweet and sour pork", "Cereal prawn", "Salted egg squid", "Wanton soup", "Fish and chips", "Prawn fritter"],
+  mixed: ["Yong tau foo (clear soup, 7 pieces, mixed)", "Yong tau foo (clear soup, with rice/noodles)", "Yong tau foo (laksa, 7 pieces, mixed)", "Mala xiang guo (dry)", "Mala xiang guo (soup)", "Chinese rojak (mixed)", "Indian rojak", "Steamboat set (chicken soup, 1 pax)", "Chicken chop with fries and coleslaw", "Vegetarian set meal"],
+  snacks: ["Curry puff (chicken)", "Curry puff (potato)", "Curry puff (sardine)", "Goreng pisang", "You tiao", "Chwee kueh", "Png kueh", "Soon kueh", "Ku chai kueh", "Yam cake", "Ang ku kueh (peanut)", "Kueh lopes pulut", "Ondeh ondeh", "Kueh salat", "Kueh dadar", "Rainbow lapis kueh", "Kueh talam", "Min jiang kueh (peanut)", "Muah chee", "Putu piring", "Tutu kueh (peanut)", "Egg tart", "Portuguese egg tart", "Tau sar piah (sweet bean)", "Ham chim peng", "Vadai", "Rempah udang", "Pulut inti", "Fried prawn dumpling (1)", "Pineapple tart", "Traditional ba zhang (rice dumpling)", "Nonya zhang (rice dumpling)"],
+  desserts: ["Chendol", "Ice kacang", "Tau huey", "Cheng tng", "Bo bo cha cha", "Pulut hitam", "Orh nee", "Red bean soup", "Green bean soup", "Tau suan", "Black sesame paste", "Peanut paste", "Almond paste", "Mango pomelo sago dessert", "Grass jelly with toppings", "Almond jelly with longan", "Ice jelly", "Potong ice cream", "Tangyuan (with filling) (in soup)", "Bubur kacang", "Thai mango sticky rice", "Durian pudding"],
+  drinks: ["Kopi", "Kopi siu dai", "Kopi C", "Kopi C siu dai", "Kopi C kosong", "Kopi O", "Kopi O siu dai", "Kopi O kosong", "Iced Kopi", "Iced Kopi C", "Iced Kopi O kosong", "Teh", "Teh siu dai", "Teh C", "Teh C siu dai", "Teh C kosong", "Teh O", "Teh O kosong", "Teh Tarik", "Teh halia", "Iced Teh", "Iced Teh O limau", "Iced lemon tea", "Yuan yang", "Milo", "Iced Milo", "Milo dinosaur", "Milo godzilla", "Horlicks", "Bandung", "Barley drink", "Chrysanthemum tea (less sugar)", "Fresh sugarcane juice", "Iced limau", "Lime juice/calamansi drink", "Soy milk (no topping)", "Soy milk (less sugar)", "Grass jelly drink", "Bubble tea with milk", "Bubble tea with milk (less sugar)", "Pearl milk tea", "Coconut water", "Fresh fruit juice (any flavour)", "Cola drink", "100 Plus (any flavour)"],
+};
+// spellings that differ from stall to stall, made the same for searching
+function sgNorm(s) {
+  return ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/\b(bee hoon|bihun|mee hoon)\b/g, 'beehoon').replace(/\b(kuey|kuay|kwey) teow\b/g, 'kway teow').replace(/\bwonton\b/g, 'wanton')
+    .replace(/\bbiryani\b/g, 'briyani').replace(/\b(dosa|dosai)\b/g, 'thosai').replace(/\bsugar cane\b/g, 'sugarcane').replace(/\bpeng\b/g, 'iced')
+    .replace(/\byong tau fu\b/g, 'yong tau foo').replace(/\bsiew dai\b/g, 'siu dai').replace(/\bchar siu\b/g, 'char siew').replace(/\s+/g, ' ').trim() + ' ';
+}
+function sgFoodIdDish(r, keys) {
+  const [id, name, c, g, p, k, y, fluid, vals] = r;
+  const n = {};
+  (vals || []).forEach((v, i) => { if (v != null) n[keys[i]] = v; });
+  if (fluid) n.fluid = fluid;
+  const al = SG_ALIASES.filter(([st]) => name.toLowerCase().startsWith(st)).map(([, a]) => a).join(' ');
+  return { id, c, name, g, p, k, y, a: al, s: 'foodid', n };
+}
+let SG_FOODID = null, sgFoodsPromise = null, SG_ALL = [], SG_DISH_HAY = {};
+const sgFoodsSubs = new Set();
+function sgRebuild() {
+  SG_ALL = (SG_FOODID || []).concat(SG_DISHES_OTHER).sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1);
+  SG_DISH_HAY = {};
+  SG_ALL.forEach(d => { SG_DISH_HAY[d.id] = [sgNorm(d.name), sgNorm(d.name + ' ' + (d.a || ''))]; });
+}
+sgRebuild();
+// fetched from the site root so it also works on /g/… and /f/… pages
+function sgFoodsLoad() {
+  if (!sgFoodsPromise) {
+    sgFoodsPromise = fetch('/sg-foods.json')
+      .then(r => { if (!r.ok) throw new Error('The hawker list didn’t load (' + r.status + ').'); return r.json(); })
+      .then(j => { SG_FOODID = (j.items || []).map(r => sgFoodIdDish(r, j.keys || [])); sgRebuild(); sgFoodsSubs.forEach(f => f()); })
+      .catch(e => { sgFoodsPromise = null; throw e; });
+  }
+  return sgFoodsPromise;
+}
+function useSgFoods() {
+  const [, setV] = React.useState(0);
+  const [err, setErr] = React.useState(null);
+  const load = () => { setErr(null); sgFoodsLoad().catch(e => setErr((e && e.message) || 'The hawker list didn’t load.')); };
+  React.useEffect(() => {
+    const f = () => setV(v => v + 1);
+    sgFoodsSubs.add(f);
+    if (!SG_FOODID) load();
+    return () => { sgFoodsSubs.delete(f); };
+  }, []);
+  return { ready: !!SG_FOODID, err, retry: load };
+}
+const SG_POP_RANK = {};
+Object.keys(SG_POPULAR).forEach(c => SG_POPULAR[c].forEach((n, i) => { SG_POP_RANK[n] = i; }));
+function sgPopularFirst(pool) {
+  const top = pool.filter(d => SG_POP_RANK[d.name] != null).sort((a, b) => SG_POP_RANK[a.name] - SG_POP_RANK[b.name]);
+  return top.concat(pool.filter(d => SG_POP_RANK[d.name] == null));
+}
+// every word typed must appear; names that match beat other names, everyday dishes
+// beat the rest, then shorter names
+function sgDishSearch(q, max, cat) {
+  const words = sgNorm(q).trim().split(' ').filter(Boolean);
+  const pool = cat ? SG_ALL.filter(d => d.c === cat) : SG_ALL;
+  if (!words.length) return (cat ? sgPopularFirst(pool, cat) : pool).slice(0, max || pool.length);
+  const qn = words.join(' ');
+  const hit = [];
+  pool.forEach(d => {
+    const [nm, all] = SG_DISH_HAY[d.id];
+    const has = (h) => words.every(w => h.includes(' ' + w));
+    let sc = -1;
+    if (nm.startsWith(' ' + qn)) sc = 0;
+    else if (has(nm)) sc = 1;
+    else if (has(all)) sc = 2;
+    if (sc >= 0) hit.push([sc, SG_POP_RANK[d.name] != null ? SG_POP_RANK[d.name] : 999, d.name.length, d]);
+  });
+  hit.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  return hit.slice(0, max || hit.length).map(h => h[3]);
 }
 function sgDishItem(d) { return { name: d.name, base: d.n, src: SG_DISH_SRC[d.s].short, origin: 'sg:' + d.id }; }
-function sgDishSub(d) { return SG_DISH_SRC[d.s].short + (d.g ? ' · ' + d.g + ' g' : '') + (d.n.sodium != null ? ' · ' + fmtInt(d.n.sodium) + ' mg sodium' : d.n.sugar != null && d.c === 'drinks' ? ' · ' + fmtAmt(d.n.sugar, 'sugar') + ' g sugar' : ''); }
+function sgDishSub(d) {
+  const amt = d.n.fluid ? fmtInt(d.n.fluid) + ' ml' : d.g ? fmtInt(d.g) + ' g' : '';
+  const size = d.p ? d.p + (amt ? ' (' + amt + ')' : '') : amt;
+  const extra = d.c === 'drinks' ? (d.n.sugar != null ? fmtAmt(d.n.sugar, 'sugar') + ' g sugar' : '') : (d.n.sodium != null ? fmtInt(d.n.sodium) + ' mg sodium' : '');
+  return [SG_DISH_SRC[d.s].short, size, extra].filter(Boolean).join(' · ');
+}
 function SgDishSources({ keys }) {
   const ks = keys || Object.keys(SG_DISH_SRC);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 2px 2px' }}>
-      <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>One plate, bowl or cup as sold; yours may differ. Blank values weren’t measured and show as “—”.</span>
+      <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>For the serving shown on each row, as sold; yours may differ. Blank values weren’t measured and show as “—”.</span>
       {ks.map(k => <a key={k} href={SG_DISH_SRC[k].url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 11.5, color: WM.clay2, lineHeight: 1.4 }}>{SG_DISH_SRC[k].label} ↗</a>)}
     </div>
   );
 }
+const SG_LIST_PAGE = 40;
 function HawkerList({ onAdd }) {
-  const [cat, setCat] = React.useState('chinese');
-  const list = SG_DISHES.filter(d => d.c === cat);
+  const sg = useSgFoods();
+  const [cat, setCat] = React.useState('rice');
+  const [q, setQ] = React.useState('');
+  const [more, setMore] = React.useState(0);
+  React.useEffect(() => { setMore(0); }, [cat, q]);
+  const all = sgDishSearch(q, 0, cat);
+  const list = all.slice(0, SG_LIST_PAGE * (more + 1));
   const used = Array.from(new Set(list.map(d => d.s)));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <div role="radiogroup" aria-label="Hawker dishes by cuisine" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+      <div role="radiogroup" aria-label="Hawker dishes by kind" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
         {SG_DISH_CATS.map(([k, l]) => (
           <button key={k} role="radio" aria-checked={cat === k} onClick={() => setCat(k)} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: cat === k ? WM.clay : WM.card, color: cat === k ? WM.cream : WM.ink2, boxShadow: cat === k ? 'none' : 'inset 0 0 0 1px ' + WM.line, fontSize: 13, fontWeight: 600 }}>{l}</button>
         ))}
       </div>
+      <WInput value={q} onChange={v => setQ(v.slice(0, 60))} placeholder={cat === 'drinks' ? 'e.g. kopi c siu dai, teh peng' : 'e.g. laksa, chicken rice'} label={'Filter ' + (SG_DISH_CATS.find(c => c[0] === cat) || [, ''])[1].toLowerCase()} />
+      {!sg.ready && !sg.err && <span style={{ fontSize: 13, color: WM.ink3, padding: 4 }}>Loading the Health Promotion Board list…</span>}
+      {sg.err && <span style={{ fontSize: 13, color: WM.rose, padding: 4 }}>{sg.err} <button onClick={sg.retry} style={{ ...wBtn, color: WM.clay2, fontWeight: 600, fontSize: 13, textDecoration: 'underline' }}>Try again</button></span>}
       <div key={cat} className="fl-stagger" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {list.map(d => <FoodRow key={d.id} f={{ name: d.name, base: d.n }} sub={sgDishSub(d)} onAdd={() => onAdd(sgDishItem(d))} />)}
       </div>
-      <SgDishSources keys={used} />
+      {sg.ready && !all.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 4 }}>Nothing here matches “{q}”. Try another section, or fewer words.</span>}
+      {all.length > list.length && <WPill kind="soft" onClick={() => setMore(m => m + 1)} style={{ minHeight: 44, fontSize: 14 }}>Show more ({all.length - list.length} left)</WPill>}
+      {used.length > 0 && <SgDishSources keys={used} />}
     </div>
   );
 }
@@ -7317,6 +7361,7 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
   const prods = intakeProducts(intake).filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(ql)).slice(0, 6);
   const prodNames = {}; prods.forEach(p => { prodNames[p.name.toLowerCase()] = 1; });
   const foods = intakeMyFoods(intake).filter(f => f.name.toLowerCase().includes(ql) && !prodNames[f.name.toLowerCase()]).slice(0, 6);
+  useSgFoods();
   const hawk = sgDishSearch(q, 8);
   const runDb = async () => {
     if (db && db.busy) return;

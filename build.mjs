@@ -21,7 +21,7 @@ const Babel = require('@babel/standalone');
 
 const SRC = 'index.html';
 const OUT = 'dist';
-const STATIC = ['sw.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const STATIC = ['sw.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'sg-foods.json'];
 
 // React 18.3.1 production builds (same files as on npm; hashes checked against node_modules below)
 const REACT = {
