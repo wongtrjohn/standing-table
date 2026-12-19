@@ -1086,7 +1086,7 @@ function PlusGlyph({ color = 'var(--paper)' }) {
 }
 Object.assign(window, { HeadIconBtn, SearchGlyph, PlusGlyph, PlaceThumb, niceDay, IconAgain, IconPass, IconPeople, IconStar });
 
-function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav, lane: laneProp, onLane, onHome, homeLabel, startSearch }) {
+function AppPipeline({ places, onOpenPlace, onLog, logLabel, onSettings, switcher, title, hideLog, onBatchOrganize, onBatchDelete, onTour, onToggleFav, lane: laneProp, onLane, onHome, homeLabel, startSearch }) {
   const canBatch = !!(onBatchOrganize || onBatchDelete);
   const [selecting, setSelecting] = React.useState(false);
   const [sel, setSel] = React.useState(() => new Set());
@@ -1169,7 +1169,7 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
             : <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <HeadIconBtn label="Search" active={searchOpen} onClick={() => { if (searchOpen) setQ(''); setSearchOpen(o => !o); }}><SearchGlyph /></HeadIconBtn>
-            {!hideLog && <HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><PlusGlyph /></HeadIconBtn>}
+            {!hideLog && <HeadIconBtn label={logLabel || 'Add a place'} filled tour="log" onClick={onLog}><PlusGlyph /></HeadIconBtn>}
           </div>
         </div>
         <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: 'var(--ink)', letterSpacing: '-0.01em', marginTop: 4, lineHeight: 1.05 }}>{title || 'The Collection'}</div>
@@ -1251,7 +1251,7 @@ function AppPipeline({ places, onOpenPlace, onLog, onSettings, switcher, title, 
             <button onClick={onLog} className="sans" style={{
               marginTop: 16, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
               padding: '9px 18px', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 13,
-            }}>Add a place</button>
+            }}>{logLabel || 'Add a place'}</button>
             )}
           </div>
         )}
@@ -3603,6 +3603,52 @@ const social = {
       .delete().eq('list_id', listId).eq('place_id', placeId);
     if (error) throw error;
   },
+  // one write for many places (the "Add places" picker inside a list)
+  async addManyToList(listId, placeIds) {
+    const ids = [...new Set((placeIds || []).filter(Boolean))];
+    if (!ids.length) return;
+    const { error } = await window.sb.from('personal_list_places')
+      .upsert(ids.map(place_id => ({ list_id: listId, place_id })), { onConflict: 'list_id,place_id', ignoreDuplicates: true });
+    if (error) throw error;
+  },
+  // Every place on every shared list I'm on, grouped by list, with MY verdict
+  // (not the group's) — what a copy into my journal would carry.
+  async fetchSharedForPicker(uid) {
+    const sb = window.sb;
+    const memQ = await sb.from('shared_table_members').select('table_id').eq('user_id', uid);
+    if (memQ.error) throw memQ.error;
+    const tableIds = (memQ.data || []).map(m => m.table_id);
+    if (!tableIds.length) return [];
+    const [tQ, pQ] = await Promise.all([
+      sb.from('shared_tables').select('id,name,created_at').in('id', tableIds).order('created_at'),
+      sb.from('shared_places').select('*').in('table_id', tableIds).order('created_at', { ascending: false }),
+    ]);
+    if (tQ.error) throw tQ.error;
+    if (pQ.error) throw pQ.error;
+    const ids = (pQ.data || []).map(p => p.id);
+    const mine = {};
+    if (ids.length) {
+      const rQ = await sb.from('shared_reviews').select('*').eq('user_id', uid).in('place_id', ids);
+      if (!rQ.error) (rQ.data || []).forEach(r => { mine[r.place_id] = r; });
+    }
+    return (tQ.data || []).map(t => ({
+      id: t.id, name: t.name,
+      places: (pQ.data || []).filter(sp => sp.table_id === t.id).map(sp => {
+        const r = mine[sp.id] || null;
+        return {
+          id: sp.id, name: sp.name, cuisine: sp.cuisine || '', hood: sp.hood || '',
+          address: sp.address || '', price: sp.price || 2, date: sp.date,
+          dish: sp.dish || '', note: sp.note || '', tags: sp.tags || [], photos: sp.photos || [],
+          lat: sp.lat == null ? null : Number(sp.lat), lng: sp.lng == null ? null : Number(sp.lng),
+          hours: sp.hours || null, website: sp.website || null,
+          status: r ? 'reviewed' : (sp.status || 'want'),
+          overall: r && r.overall != null ? Number(r.overall) : null,
+          again: r ? r.again : null,
+          myReview: r,
+        };
+      }),
+    }));
+  },
   async copyPlaceToTable(tableId, p, uid) {
     // duplicate the photo FILES, not just their URLs — otherwise deleting the
     // journal original deletes the storage file and breaks the table's copy
@@ -4170,7 +4216,7 @@ function TablesSheet({ tables, onCreate, onJoin, onLeave, onClose }) {
 }
 
 // ── shared place detail: group verdicts ───────────────────────────────────
-function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, onDelete, onToggleFav }) {
+function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, onAddToList, inJournal, onDelete, onToggleFav }) {
   const [added, setAdded] = React.useState(false);
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
@@ -4185,7 +4231,8 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
     ? { label: 'We went — open it for verdicts', onClick: onVisited }
     : { label: p.myReview ? 'Edit my verdict' : 'Add my verdict', onClick: onVerdict };
   const menuItems = [
-    onAddToMine ? { label: added ? '✓ Added to your journal' : (p.myReview ? 'Add to my journal, with my verdict' : 'Add to my journal'), onClick: () => { if (!added) { onAddToMine(); setAdded(true); } } } : null,
+    onAddToMine ? { label: (added || inJournal) ? '✓ In your journal' : (p.myReview ? 'Add to my journal, with my verdict' : 'Add to my journal'), onClick: () => { if (!added && !inJournal) { onAddToMine(); setAdded(true); } } } : null,
+    onAddToList ? { label: 'Add to one of my lists…', onClick: onAddToList } : null,
     { label: 'Edit details', onClick: onEdit },
     { label: 'Delete from this list', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
   ];
@@ -7419,6 +7466,228 @@ Object.assign(window, { IntakeSetInvite, intakeCleanSet, setForShare, goalSetLin
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
 // ── "Add to…" sheet: personal lists (toggle) + copy to shared list (7E) ───
+// A shared-list place as a private-journal payload: carries MY verdict when
+// I've given one, otherwise it lands as "want to try".
+function sharedToPrivate(sp) {
+  const mine = sp.myReview;
+  return {
+    name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
+    price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
+    meal: [], occasion: [], photos: sp.photos || [],
+    lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
+    website: sp.website || null,
+    status: mine ? 'reviewed' : 'want',
+    s: mine ? (mine.s || null) : null,
+    overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
+    again: mine ? (mine.again == null ? null : mine.again) : null,
+    note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
+    spent: mine && mine.spent != null ? Number(mine.spent) : null,
+    people: mine && mine.people != null ? Number(mine.people) : null,
+    date: mine ? window.todayISO() : null,
+  };
+}
+
+// "Is this shared place already in my journal?" — same name, and a matching
+// address when both have one ("7 Dempsey Rd" = "7 Dempsey Road, Singapore
+// 249684"). Lets a list reuse the journal copy instead of adding it twice;
+// two branches of one chain stay separate.
+function placeKeyPart(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+const ADDR_WORDS = { road: 'rd', street: 'st', avenue: 'ave', drive: 'dr', lane: 'ln', boulevard: 'blvd', place: 'pl', crescent: 'cres', terrace: 'ter', highway: 'hwy', north: 'n', south: 's', east: 'e', west: 'w', saint: 'st' };
+function addrKey(s) {
+  return String(s || '').toLowerCase().replace(/[a-z]+/g, w => ADDR_WORDS[w] || w).replace(/[^a-z0-9]+/g, '');
+}
+function sameAddr(a, b) {
+  const x = addrKey(a), y = addrKey(b);
+  if (!x || !y) return true;            // one side has no address: the name decides
+  return x === y || x.startsWith(y) || y.startsWith(x);
+}
+function journalMatch(journal, sp) {
+  const n = placeKeyPart(sp.name);
+  if (!n) return null;
+  return (journal || []).find(p => placeKeyPart(p.name) === n && sameAddr(p.address, sp.address)) || null;
+}
+
+// Journal ids for shared places: an existing journal match, else a fresh copy
+// (awaited — the list row has a foreign key on places). `made` remembers copies
+// made in this run, so one restaurant picked from two lists is copied once.
+async function sharedToJournalIds(col, sps, made) {
+  const ids = [];
+  for (const sp of sps) {
+    const hit = journalMatch(col.places, sp) || journalMatch(made, sp);
+    if (hit) { ids.push(hit.id); continue; }
+    const data = sharedToPrivate(sp);
+    const id = col.addPlaceAwait ? await col.addPlaceAwait(data) : col.addPlace(data);
+    made.push({ id, name: sp.name, address: sp.address });
+    ids.push(id);
+  }
+  return ids;
+}
+
+// ── "Add places" inside a personal list ───────────────────────────────────
+// Pick from your journal or from any shared list you're on, tick as many as
+// you like (across sources), add them in one go. Shared places are copied into
+// your journal first (with your verdict), unless they're already there.
+function ListAddSheet({ list, user, col, org, onClose }) {
+  const [src, setSrc] = React.useState('journal');      // 'journal' | shared table id
+  const [shared, setShared] = React.useState(null);      // null = loading
+  const [sharedErr, setSharedErr] = React.useState(null);
+  const [q, setQ] = React.useState('');
+  const [sel, setSel] = React.useState({});              // key → { kind, p }
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState(null);
+
+  React.useEffect(() => {
+    let live = true;
+    window.socialApi.fetchSharedForPicker(user.id)
+      .then(ts => { if (live) setShared(ts); })
+      .catch(e => { if (live) { setShared([]); setSharedErr((e && e.message) || 'Could not load your shared lists.'); } });
+    return () => { live = false; };
+  }, [user.id]);
+
+  const inList = new Set(list.placeIds || []);
+  const journal = col.places || [];
+  const table = src === 'journal' ? null : (shared || []).find(t => t.id === src);
+  const rows = src === 'journal' ? journal : (table ? table.places : []);
+  const ql = q.trim().toLowerCase();
+  const shown = ql
+    ? rows.filter(p => [p.name, p.hood, p.cuisine, p.dish, p.address].concat(p.tags || []).filter(Boolean).join(' ').toLowerCase().includes(ql))
+    : rows;
+  // not-yet-added first, best verdicts first within each group
+  const order = (p) => (p.status === 'reviewed' ? 0 : p.status === 'visited' ? 1 : 2);
+  const rowState = (p) => {
+    if (src === 'journal') return inList.has(p.id) ? 'in' : null;
+    const m = journalMatch(journal, p);
+    return m ? (inList.has(m.id) ? 'in' : 'journal') : null;
+  };
+  const sorted = shown.map((p, i) => [p, i]).sort((a, b) =>
+    ((rowState(a[0]) === 'in') - (rowState(b[0]) === 'in')) ||
+    (order(a[0]) - order(b[0])) ||
+    ((b[0].overall || 0) - (a[0].overall || 0)) || (a[1] - b[1])).map(x => x[0]);
+
+  const keyOf = (p) => (src === 'journal' ? 'j:' : 's:') + p.id;
+  const toggle = (p) => setSel(prev => {
+    const k = keyOf(p), n = { ...prev };
+    if (n[k]) delete n[k]; else n[k] = { kind: src === 'journal' ? 'j' : 's', p };
+    return n;
+  });
+  const free = sorted.filter(p => rowState(p) !== 'in');
+  const allOn = free.length > 0 && free.every(p => sel[keyOf(p)]);
+  const toggleAll = () => setSel(prev => {
+    const n = { ...prev };
+    if (allOn) free.forEach(p => { delete n[keyOf(p)]; });
+    else free.forEach(p => { n[keyOf(p)] = { kind: src === 'journal' ? 'j' : 's', p }; });
+    return n;
+  });
+  const picked = Object.values(sel);
+  const nPicked = picked.length;
+
+  const add = async () => {
+    if (!nPicked || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const ids = picked.filter(x => x.kind === 'j').map(x => x.p.id);
+      const copied = await sharedToJournalIds(col, picked.filter(x => x.kind === 's').map(x => x.p), []);
+      const all = [...new Set(ids.concat(copied))];
+      await org.addManyToList(list.id, all);
+      setSel({});
+      setMsg({ ok: true, text: 'Added ' + all.length + (all.length === 1 ? ' place' : ' places') + ' to ' + list.name + '.' });
+    } catch (e) {
+      setMsg({ ok: false, text: (e && e.message) || 'Something went wrong.' });
+    }
+    setBusy(false);
+  };
+
+  const chip = (key, label, count) => {
+    const on = src === key;
+    return (
+      <button key={key} onClick={() => setSrc(key)} aria-pressed={on} className="sans" style={{
+        flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer',
+        background: on ? 'var(--ink)' : 'var(--card)', color: on ? 'var(--paper)' : 'var(--ink-2)',
+        border: '1px solid ' + (on ? 'var(--ink)' : 'var(--line)'), borderRadius: 999, padding: '7px 13px', fontSize: 13,
+      }}>
+        <span style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+        {count != null && <span className="num" style={{ fontSize: 11, opacity: 0.7 }}>{count}</span>}
+      </button>
+    );
+  };
+  const tickBox = (on, dim) => (
+    <span style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0, border: '1.2px solid ' + (on ? 'var(--spot)' : 'var(--ink-3)'), background: on ? 'var(--spot)' : 'transparent', opacity: dim ? 0.45 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {on ? <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4" stroke="var(--paper)" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
+    </span>
+  );
+  const emptyText = src === 'journal'
+    ? (journal.length ? 'Nothing matches “' + q.trim() + '”.' : 'Your journal is empty — log a place first.')
+    : (shared == null ? 'Loading…' : (rows.length ? 'Nothing matches “' + q.trim() + '”.' : 'This shared list has no places yet.'));
+
+  return (
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
+      <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Done</button>
+        <window.KLabel>Add places</window.KLabel>
+        <span style={{ width: 44 }}></span>
+      </div>
+      <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
+      <div style={{ padding: '14px 20px 0', flexShrink: 0 }}>
+        <div className="serif" style={{ fontSize: 21, fontWeight: 560, color: 'var(--ink)', letterSpacing: '-0.01em' }}>To “{list.name}”</div>
+        <window.KLabel style={{ marginTop: 14, display: 'block' }}>From</window.KLabel>
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '8px -20px 0', padding: '0 20px 2px' }}>
+          {chip('journal', 'My journal', journal.length)}
+          {(shared || []).map(t => chip(t.id, t.name, t.places.length))}
+          {shared == null && <span className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', alignSelf: 'center', flexShrink: 0 }}>Loading shared lists…</span>}
+        </div>
+        {sharedErr && <div className="sans" style={{ marginTop: 8, fontSize: 12, color: 'var(--spot-2)' }}>{sharedErr}</div>}
+        {src !== 'journal' && <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '8px 0 0', textWrap: 'pretty' }}>Places from a shared list are copied into your journal too (with your verdict, if you gave one). Ones already in your journal aren't copied twice.</p>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 14px', marginTop: 12 }}>
+          <window.SearchGlyph color="var(--ink-3)" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, dish, area…" aria-label="Search places" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)' }} />
+          {q && <button onClick={() => setQ('')} aria-label="Clear search" style={{ background: 'var(--paper-2)', border: 'none', cursor: 'pointer', width: 20, height: 20, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1 }}>×</span></button>}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0 2px' }}>
+          <span className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)' }}>{sorted.length} {sorted.length === 1 ? 'place' : 'places'}</span>
+          {free.length > 0 && <button onClick={toggleAll} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: '4px 0' }}>{allOn ? 'Clear these' : 'Select all'}</button>}
+        </div>
+      </div>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 20px 24px' }}>
+        {sorted.map(p => {
+          const st = rowState(p);
+          const on = st === 'in' || !!sel[keyOf(p)];
+          const meta = [p.cuisine, p.hood].filter(Boolean).join(' · ');
+          return (
+            <button key={p.id} onClick={() => st !== 'in' && toggle(p)} disabled={st === 'in'} aria-pressed={on} style={{
+              width: '100%', textAlign: 'left', background: (on && st !== 'in') ? 'var(--paper-2)' : 'transparent',
+              border: 'none', borderBottom: '1px solid var(--line-2)', padding: '12px 2px', cursor: st === 'in' ? 'default' : 'pointer',
+              display: 'flex', alignItems: 'center', gap: 12,
+            }}>
+              {tickBox(on, st === 'in')}
+              <window.PlaceThumb p={p} />
+              <div style={{ flex: 1, minWidth: 0, opacity: st === 'in' ? 0.6 : 1 }}>
+                <div className="serif" style={{ fontSize: 17, fontWeight: 600, color: 'var(--ink)', lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                {meta && <div className="sans" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>}
+                {st === 'in' && <div className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 1 }}>Already on this list</div>}
+                {st === 'journal' && <div className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 1 }}>In your journal</div>}
+              </div>
+              {p.status === 'reviewed' && p.overall != null
+                ? <span className="score" style={{ fontSize: 22, color: 'var(--spot)', lineHeight: 0.9, flexShrink: 0 }}>{Number(p.overall).toFixed(1)}</span>
+                : <span className="kl" style={{ color: 'var(--ink-3)', flexShrink: 0 }}>{p.status === 'visited' ? 'Visited' : 'Want'}</span>}
+            </button>
+          );
+        })}
+        {!sorted.length && <div className="serif it" style={{ textAlign: 'center', padding: '40px 12px', fontSize: 16, color: 'var(--ink-3)' }}>{emptyText}</div>}
+      </div>
+      <div style={{ flexShrink: 0, borderTop: '1px solid var(--line)', background: 'var(--paper)', padding: '10px 16px calc(10px + env(safe-area-inset-bottom))' }}>
+        {msg && <div className="sans" role="status" style={{ marginBottom: 8, padding: '8px 12px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg.text}</div>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <span className="kl" style={{ color: 'var(--ink-2)', flex: 1 }}>{nPicked} selected</span>
+          {nPicked > 0 && <button onClick={() => setSel({})} disabled={busy} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-3)', padding: '4px 0' }}>Clear</button>}
+          <button onClick={add} disabled={!nPicked || busy} className="kl" style={{ background: 'var(--spot)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '10px 16px', cursor: nPicked && !busy ? 'pointer' : 'default', opacity: nPicked && !busy ? 1 : 0.45 }}>
+            {busy ? 'Adding…' : 'Add' + (nPicked ? ' ' + nPicked : '') + ' to list'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── batch "Add to…" for multiple selected places (multi-select) ───────────
 function BatchAddSheet({ ids, places, org, onClose }) {
   const selPlaces = (places || []).filter(p => ids.includes(p.id));
@@ -7487,29 +7756,11 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
   const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
   const wrap = async (fn, ok) => { setBusy(true); setMsg(null); try { await fn(); if (ok) setMsg(ok); } catch (e) { setMsg((e && e.message) || 'Something went wrong.'); } setBusy(false); };
-  // map a shared-list place into a private-journal payload (uses MY verdict if I have one)
-  const toPrivate = (sp) => {
-    const mine = sp.myReview;
-    return {
-      name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
-      price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
-      meal: [], occasion: [], photos: sp.photos || [],
-      lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
-      website: sp.website || null,
-      status: mine ? 'reviewed' : 'want',
-      s: mine ? (mine.s || null) : null,
-      overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
-      again: mine ? (mine.again == null ? null : mine.again) : null,
-      note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
-      spent: mine && mine.spent != null ? Number(mine.spent) : null,
-      people: mine && mine.people != null ? Number(mine.people) : null,
-      date: mine ? window.todayISO() : null,
-    };
-  };
-  const addOne = (sp) => (col.addPlaceAwait ? col.addPlaceAwait(toPrivate(sp)) : Promise.resolve(col.addPlace(toPrivate(sp))));
-  const addJournal = () => wrap(async () => { for (const sp of sel) await addOne(sp); }, 'Added ' + sel.length + ' to your journal.');
-  const addList = (l) => wrap(async () => { for (const sp of sel) { const id = await addOne(sp); await org.addToList(l.id, id); } }, 'Added ' + sel.length + ' to ' + l.name + '.');
-  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); for (const sp of sel) { const id = await addOne(sp); await org.addToList(l.id, id); } setNewName(''); }, 'List created with ' + sel.length + ' places.'); };
+  // copy into the journal (with MY verdict), reusing a journal place that's already there
+  const toJournal = () => sharedToJournalIds(col, sel, []);
+  const addJournal = () => wrap(async () => { await toJournal(); }, 'Added ' + sel.length + ' to your journal.');
+  const addList = (l) => wrap(async () => { await org.addManyToList(l.id, await toJournal()); }, 'Added ' + sel.length + ' to ' + l.name + '.');
+  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); await org.addManyToList(l.id, await toJournal()); setNewName(''); }, 'List created with ' + sel.length + (sel.length === 1 ? ' place.' : ' places.')); };
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
@@ -7754,6 +8005,9 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
   if (view.screen === 'organize' && place && org) {
     return <AddToSheet place={place} org={org} onClose={() => go('detail', { placeId: place.id })} />;
   }
+  if (view.screen === 'listadd' && listFilter && org) {
+    return <ListAddSheet list={listFilter} user={user} col={col} org={org} onClose={() => go('pipeline')} />;
+  }
   if (view.screen === 'batch' && org) {
     return <BatchAddSheet ids={view.ids || []} places={col.places} org={org} onClose={() => go('pipeline')} />;
   }
@@ -7796,14 +8050,15 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
       places={visible}
       switcher={head}
       title={title}
-      hideLog={!!listFilter}
+      hideLog={!!listFilter && !org}
+      logLabel={listFilter ? 'Add places' : null}
       lane={listFilter ? null : lane}
       onLane={setLane}
       startSearch={startSearch}
       onHome={listFilter ? onExit : () => { setStartSearch(false); go('home'); }}
       homeLabel={listFilter ? 'My Lists' : 'Home'}
       onOpenPlace={(id) => go('detail', { placeId: id })}
-      onLog={() => go(window.GMAPS_KEY ? 'search' : 'form')}
+      onLog={listFilter ? () => go('listadd') : () => go(window.GMAPS_KEY ? 'search' : 'form')}
       onBatchOrganize={org ? (ids) => go('batch', { ids }) : null}
       onBatchDelete={(ids) => col.deletePlaces(ids || [])}
       onToggleFav={(id) => { const pl = (col.places || []).find(x => x.id === id); col.updatePlace(id, { fav: !(pl && pl.fav) }); }}
@@ -7840,24 +8095,11 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
 
   // Copy a shared-table place into my private journal. Uses MY verdict (not the
   // table average) when I've reviewed it; otherwise it lands as "want to try".
+  // (skips the copy when the place is already in the journal)
   const addToPrivate = (sp) => {
     if (!sp || !col) return;
-    const mine = sp.myReview;
-    col.addPlace({
-      name: sp.name, cuisine: sp.cuisine, hood: sp.hood || '', address: sp.address || '',
-      price: sp.price || 2, dish: sp.dish || '', tags: sp.tags || [],
-      meal: [], occasion: [], photos: sp.photos || [],
-      lat: sp.lat == null ? null : sp.lat, lng: sp.lng == null ? null : sp.lng,
-      website: sp.website || null,
-      status: mine ? 'reviewed' : 'want',
-      s: mine ? (mine.s || null) : null,
-      overall: (mine && mine.overall != null) ? Number(mine.overall) : null,
-      again: mine ? (mine.again == null ? null : mine.again) : null,
-      note: mine ? (mine.note || sp.note || '') : (sp.note || ''),
-      spent: mine && mine.spent != null ? Number(mine.spent) : null,
-      people: mine && mine.people != null ? Number(mine.people) : null,
-      date: mine ? window.todayISO() : null,
-    });
+    if (journalMatch(col.places, sp)) return;
+    col.addPlace(sharedToPrivate(sp));
   };
   React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail'); }, [view.screen]);
 
@@ -7897,7 +8139,7 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
     );
   } else if (view.screen === 'batch' && org && col) {
     const picked = (tbl.data.places || []).filter(p => (view.ids || []).includes(p.id));
-    body = <BatchAddSharedSheet places={picked} org={org} col={col} onClose={() => go('pipeline')} />;
+    body = <BatchAddSharedSheet places={picked} org={org} col={col} onClose={() => view.back ? go('detail', { placeId: view.back }) : go('pipeline')} />;
   } else if (view.screen === 'detail' && place) {
     body = (
       <window.SharedDetail
@@ -7907,6 +8149,8 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
         onVerdict={() => go('verdict', { placeId: place.id })}
         onVisited={() => tbl.markVisited(place.id)}
         onAddToMine={col ? () => addToPrivate(place) : null}
+        onAddToList={(org && col) ? () => go('batch', { ids: [place.id], back: place.id }) : null}
+        inJournal={col ? !!journalMatch(col.places, place) : false}
         onToggleFav={() => tbl.toggleFav(place.id)}
         onDelete={() => { tbl.deletePlace(place.id); go('pipeline'); }} />
     );
@@ -9292,6 +9536,7 @@ function SignedApp({ user }) {
     setListPublic: async (id, isPublic) => { await window.socialApi.setListPublic(id, isPublic); await refreshLists(); },
     addToList: async (listId, placeId) => { await window.socialApi.addToList(listId, placeId); await refreshLists(); },
     removeFromList: async (listId, placeId) => { await window.socialApi.removeFromList(listId, placeId); await refreshLists(); },
+    addManyToList: async (listId, placeIds) => { await window.socialApi.addManyToList(listId, placeIds); await refreshLists(); },
     copyToTable: async (tableId, place) => { await window.socialApi.copyPlaceToTable(tableId, place, user.id); },
     deleteTable: async (id) => { await window.socialApi.deleteTable(id); await refreshTables(); },
     leaveTable: async (id) => { await window.socialApi.leaveTable(id, user.id); await refreshTables(); },
