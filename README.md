@@ -27,6 +27,11 @@ The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
 place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
 their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
 
+`food_shares.sql` (run after `intake.sql`) turns on share links for the food log: Intake → Daily
+summary → Share a link to more days. Each link covers the days you pick (or keeps adding new days),
+can be turned off and on, and opens at `/f/<code>` without signing in. Viewers get only the foods on
+those days and your goals, never weight, places or reviews.
+
 ## Testing
 
 ```bash
@@ -36,6 +41,7 @@ npm run test:e2e
 
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
-journal ↔ shared-list sync, merging duplicates, meals, and the app before `links.sql` has run.
+journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links,
+and the app before `links.sql` has run.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

@@ -25,7 +25,7 @@
   Q.prototype.run = function () {
     const t = tbl(this.name); const match = r => this.filters.every(f => f(r));
     let out = [];
-    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...r });
+    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...(this.name === 'intake_shares' ? { token: 'tok' + uuid() + 'x'.repeat(40) } : {}), ...r });
     if (this.op === 'select') {
       out = t.filter(match);
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
@@ -67,7 +67,18 @@
     from: (name) => new Q(name),
     storage: { from: () => ({ upload: async () => ({ error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
-    rpc: async () => ({ data: null, error: null }),
+    rpc: async (fn, args) => {
+      // the share-link lookup in supabase/food_shares.sql
+      if (fn === 'shared_food_log') {
+        const sh = tbl('intake_shares').find(x => x.token === (args || {}).p_token && x.active);
+        if (!sh) return { data: null, error: null };
+        const me = tbl('profiles').find(p => p.id === sh.owner);
+        const entries = tbl('intake_entries').filter(e => e.owner === sh.owner && e.day >= sh.from_day && (!sh.to_day || e.day <= sh.to_day))
+          .map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n }));
+        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, label: sh.label, from: sh.from_day, to: sh.to_day, goals: sh.goals, entries })), error: null };
+      }
+      return { data: null, error: null };
+    },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
   };
   window.supabase = { createClient: () => client };

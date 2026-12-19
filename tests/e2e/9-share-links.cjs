@@ -1,0 +1,97 @@
+const { open } = require('./lib.cjs');
+// Intake share links: make one for chosen dates, turn it off and on, change its dates, delete it;
+// and what someone sees when they open a link (on, off, only the link's days).
+(async () => {
+  const seed = `(() => {
+    const db = window.__db;
+    const iso = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    window.__iso = iso;
+    const e = (id, day, slot, name, n) => ({ id, owner: 'me', day, slot, name, qty: 1, base: n, n, created_at: day + 'T10:00:00Z' });
+    db.intake_entries = [
+      e('a1', iso(0), 'lunch', 'Chicken rice', { kcal: 600, protein: 30 }),
+      e('a2', iso(0), 'dinner', 'Fish soup', { kcal: 350, protein: 28 }),
+      e('b1', iso(2), 'lunch', 'Laksa', { kcal: 650, protein: 20 }),
+      e('c1', iso(20), 'lunch', 'Nasi lemak', { kcal: 800, protein: 18 }),
+    ];
+    const goals = { name: 'Basics', main: 'kcal', keys: ['protein'], goals: { kcal: { goal: 1000, type: 'max' }, protein: { goal: 50, type: 'min' } } };
+    db.intake_shares = [
+      { id: 'sh1', owner: 'me', token: 'on'.repeat(20), label: 'Dietitian', from_day: iso(6), to_day: null, active: true, goals, created_at: '2026-01-01' },
+      { id: 'sh2', owner: 'me', token: 'of'.repeat(20), label: 'Old', from_day: iso(30), to_day: iso(1), active: false, goals, created_at: '2026-01-02' },
+    ];
+  })();`;
+
+  // ── the owner manages links ───────────────────────────────────────────────
+  let t = await open({ seed: seed.replace(/db\.intake_shares = \[[\s\S]*?\];/, 'db.intake_shares = [];') });
+  let { pg, check } = t;
+  const W = (ms) => pg.waitForTimeout(ms || 600);
+  await pg.evaluate(() => { window.__shared = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { window.__shared = s; return Promise.resolve(); } } }); });
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  const sum = pg.getByRole('button', { name: /^Daily summary for/ });
+  await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
+  await pg.getByRole('button', { name: 'Share a link to more days' }).click(); await W();
+  check('S links screen opens', await pg.getByText('No links yet.').count() === 1);
+  await pg.getByRole('button', { name: 'New link' }).click(); await W();
+  await pg.getByPlaceholder('e.g. Dietitian, Mum').fill('Coach');
+  await pg.getByRole('button', { name: 'Last 30 days' }).click();
+  await pg.getByRole('button', { name: 'Make the link' }).click(); await W();
+  const made = await pg.evaluate(() => window.__db.intake_shares[0]);
+  check('S link saved with dates and goals', !!made && made.label === 'Coach' && made.from_day === await pg.evaluate(() => window.__iso(29)) && made.to_day === await pg.evaluate(() => window.__iso(0)) && made.active === true && made.goals && made.goals.main === 'kcal', made);
+  const sent = await pg.evaluate(() => window.__shared);
+  check('S link sent on making it', !!sent && sent.includes('/f/' + made.token) && /for Coach/.test(sent), sent);
+  await t.shot('90-share-links');
+
+  const sw = pg.getByRole('switch', { name: /the link Coach/ });
+  await sw.click(); await W();
+  check('S turn off', (await pg.evaluate(() => window.__db.intake_shares[0].active)) === false && await pg.getByText('Off · the link shows nothing').count() === 1);
+  check('S send disabled while off', await pg.getByRole('button', { name: 'Send link' }).isDisabled());
+  await sw.click(); await W();
+  check('S turn back on', (await pg.evaluate(() => window.__db.intake_shares[0].active)) === true);
+
+  await pg.getByRole('button', { name: 'Change dates' }).click(); await W();
+  await pg.getByRole('switch', { name: 'Keep adding new days' }).click(); await W(300);
+  await pg.getByLabel('From').fill(await pg.evaluate(() => window.__iso(3)));
+  await pg.getByRole('button', { name: 'Save dates' }).click(); await W();
+  const ed = await pg.evaluate(() => window.__db.intake_shares[0]);
+  check('S dates changed, ongoing', ed.from_day === await pg.evaluate(() => window.__iso(3)) && ed.to_day === null, ed);
+
+  await pg.getByRole('button', { name: 'Delete' }).click(); await W(200);
+  await pg.getByRole('button', { name: 'Tap again to delete' }).click(); await W();
+  check('S deleted', (await pg.evaluate(() => window.__db.intake_shares.length)) === 0 && await pg.getByText('No links yet.').count() === 1);
+  check('no app errors (owner)', !t.errs.length, t.errs);
+  const ownerResults = t.results;
+  await t.b.close();
+
+  // ── someone opens a link ──────────────────────────────────────────────────
+  t = await open({ seed }); pg = t.pg; check = t.check;
+  // goals follow the owner's set: opening Intake refreshes the link's copy
+  await pg.locator('[data-tour=tab-intake]').click(); await pg.waitForTimeout(1200);
+  const synced = await pg.evaluate(() => window.__db.intake_shares[0].goals);
+  check('V link goals follow the goals in use', synced && synced.name !== 'Basics', synced);
+  await pg.evaluate(() => { const g = { name: 'Basics', main: 'kcal', keys: ['protein'], goals: { kcal: { goal: 1000, type: 'max' }, protein: { goal: 50, type: 'min' } } }; window.__db.intake_shares.forEach(x => { x.goals = g; }); });
+  await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'on'.repeat(20)); });
+  await pg.reload(); await pg.waitForTimeout(1200);
+  // the reload re-seeds, so the seeded goals are back
+  const body = await pg.locator('body').innerText();
+  check('V shows the owner and range', /Sam’s food log/.test(body) && /today, and on/.test(body), body.slice(0, 300));
+  check('V only the link’s days', /Today/.test(body) && !/Nasi lemak/.test(body) && (body.match(/kcal · goal (met|not met)/g) || []).length === 2, body.slice(0, 600));
+  check('V stats', /2\s*days logged/.test(body) && /2 \/ 2\s*days main goal met/.test(body), body.slice(0, 600));
+  const day = pg.getByRole('button', { name: /: main goal met/ }).first();
+  await day.click(); await pg.waitForTimeout(600);
+  const open1 = await pg.locator('body').innerText();
+  check('V day opens with food biggest first', open1.indexOf('Chicken rice') > 0 && open1.indexOf('Chicken rice') < open1.indexOf('Fish soup'), open1.slice(0, 800));
+  check('V goals shown', /Basics · 1 of 1 met/i.test(open1), open1.slice(0, 900));
+  check('V no sign-in or app tabs', await pg.locator('[data-tour=tab-intake]').count() === 0);
+  await t.shot('91-share-view');
+
+  await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'of'.repeat(20)); });
+  await pg.reload(); await pg.waitForTimeout(1200);
+  check('V off link shows nothing', await pg.getByText('This link is off').count() === 1 && !/Laksa/.test(await pg.locator('body').innerText()));
+  await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'zz'.repeat(20)); });
+  await pg.reload(); await pg.waitForTimeout(1200);
+  check('V unknown link shows nothing', await pg.getByText('This link is off').count() === 1);
+
+  check('no app errors', !t.errs.length, t.errs);
+  const all = ownerResults.concat(t.results);
+  const fails = all.filter(r => !r.ok).length; console.log(fails ? fails + ' FAILED' : 'ALL ' + all.length + ' PASSED');
+  await t.b.close();
+})();

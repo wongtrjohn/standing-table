@@ -89,7 +89,10 @@ swap(REACT_DOM);
 const babelTag = /<script src="https:\/\/unpkg\.com\/@babel\/standalone@[^"]+"[^>]*><\/script>\n?/;
 if (!babelTag.test(html)) fail('could not find the Babel script tag');
 html = html.replace(babelTag, '');
-html = html.replace('<!--APP-->\n', `<script src="${appFile}" defer></script>\n\n`);
+html = html.replace('<!--APP-->\n', `<script src="/${appFile}" defer></script>\n\n`);
+// Root-relative paths, so pages served at deeper paths (/g/handle, /f/code) still find their files.
+for (const f of ['manifest.json', 'apple-touch-icon.png']) html = html.split(`href="${f}"`).join(`href="/${f}"`);
+html = html.split("register('./sw.js')").join("register('/sw.js')");
 
 // 3. Write dist/
 rmSync(OUT, { recursive: true, force: true });
