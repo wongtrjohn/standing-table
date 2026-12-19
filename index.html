@@ -2574,6 +2574,11 @@ function cloudSamplePlaces() {
   return (window.PLACES || []).map(p => ({ ...p, date: null, photos: p.photo ? [p.photo] : [] }));
 }
 
+// names of every journal place seen this session, so a meal logged there
+// keeps its restaurant's name right after the place is deleted
+const PLACE_NAMES = {};
+window.placeNameOf = (id) => PLACE_NAMES[id] || null;
+
 // ── the hook ──────────────────────────────────────────────────────────────
 function useCloudCollection(user) {
   const [places, setPlaces] = React.useState(null);   // null = loading
@@ -2581,6 +2586,7 @@ function useCloudCollection(user) {
   // the newest list, updated at once (not on the next render), so changes made
   // one right after another (sync, merge) each build on the last
   const placesRef = React.useRef(null); placesRef.current = places;
+  (places || []).forEach(p => { if (p && p.id && p.name) PLACE_NAMES[p.id] = p.name; });
   const setP = (fn) => { placesRef.current = fn(placesRef.current); setPlaces(fn); };
   // photo files still shown by another journal place or a shared-list place
   // (linked places share files) — those are never removed with a deleted place
@@ -5583,7 +5589,7 @@ function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
     </WSheet>
   );
 }
-function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, openLogSlot, onConsumedLog, onChrome }) {
+function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor, openLogSlot, onConsumedLog, onChrome }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
   React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
@@ -5799,9 +5805,12 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, openLogSlo
           const known = rows.some(r => r.n && r.n[mk] != null);
           const open = openSlot === s.k && rows.length > 0;
           const fromPlace = rows.find(r => r.place_id || r.shared_place_id || r.place_name);
-          const placeName = fromPlace ? (((places || []).find(p => p.id === fromPlace.place_id) || {}).name || fromPlace.place_name || null) : null;
-          const openFrom = fromPlace && (fromPlace.place_id ? () => onOpenPlace && onOpenPlace(fromPlace.place_id)
-            : (fromPlace.shared_place_id && onOpenShared ? () => onOpenShared(fromPlace.shared_place_id) : null));
+          const livePlace = fromPlace && fromPlace.place_id ? (places || []).find(p => p.id === fromPlace.place_id) : null;
+          const placeName = fromPlace ? ((livePlace && livePlace.name) || fromPlace.place_name || (fromPlace.place_id && window.placeNameOf(fromPlace.place_id)) || null) : null;
+          // the journal place if it's still there, else the shared-list place it was linked to
+          const sharedId = fromPlace ? (fromPlace.shared_place_id || (fromPlace.place_id && sharedFor ? sharedFor(fromPlace.place_id) : null)) : null;
+          const openFrom = fromPlace && (livePlace ? () => onOpenPlace && onOpenPlace(livePlace.id)
+            : (sharedId && onOpenShared ? () => onOpenShared(sharedId) : null));
           const sub = rows.length ? (placeName ? placeName : rows.slice(0, 2).map(r => r.name).join(' · ') + (rows.length > 2 ? ' +' + (rows.length - 2) : '')) : s.empty;
           const usuals = rows.length ? [] : intakeUsuals(intake, s.k, { max: 3 });
           return (
@@ -7975,9 +7984,11 @@ function useLinks(user, col, vs, intake, tables) {
     let list = await withLegacy(place, visitsOf(place.id));
     const pending = list.filter(x => x.shared_place_id === sp.id && !x.s).sort(byDayDesc)[0];
     const lastScored = list.filter(x => x.s).sort(byDayDesc)[0];
+    const sameDay = list.filter(x => String(x.day).slice(0, 10) === day && !x.legacy).sort(byDayDesc)[0];
     // editing my verdict edits the visit friends were seeing; a first verdict
-    // fills the visit "We went" opened, or starts a new one
-    const target = hadVerdict ? (lastScored || pending) : pending;
+    // fills the visit "We went" opened, or today's visit (the same outing,
+    // seen from another list), or starts a new one
+    const target = hadVerdict ? (lastScored || pending) : (pending || sameDay);
     const saved = await vsRef.current.saveVisit(target
       ? { ...target, ...fields, shared_place_id: target.shared_place_id || sp.id }
       : { place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, ...fields });
@@ -8001,6 +8012,7 @@ function useLinks(user, col, vs, intake, tables) {
     }
     let list = await withLegacy(place, visitsOf(place.id));
     if (list.some(x => x.shared_place_id === sp.id && !x.s)) return; // one is already waiting
+    if (list.some(x => String(x.day).slice(0, 10) === day && !x.legacy)) return; // today's outing is already there
     const saved = await vsRef.current.saveVisit({ place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, s: null });
     list = list.concat([saved]);
     colRef.current.updatePlace(place.id, placePatchFromVisits(place, list));
@@ -8213,7 +8225,7 @@ function ListAddSheet({ list, user, col, org, onClose }) {
           {shared == null && <span className="serif it" style={{ fontSize: 13, color: 'var(--ink-3)', alignSelf: 'center', flexShrink: 0 }}>Loading shared lists…</span>}
         </div>
         {sharedErr && <div className="sans" style={{ marginTop: 8, fontSize: 12, color: 'var(--spot-2)' }}>{sharedErr}</div>}
-        {src !== 'journal' && <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '8px 0 0', textWrap: 'pretty' }}>Places from a shared list are copied into your journal too (with your verdict, if you gave one). Ones already in your journal aren't copied twice.</p>}
+        {src !== 'journal' && <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '8px 0 0', textWrap: 'pretty' }}>{'Places from a shared list are copied into your journal too (with your verdict, if you gave one)' + (org.link && org.link.ready ? ' and stay linked to it.' : '.') + " Ones already in your journal aren't copied twice."}</p>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 14px', marginTop: 12 }}>
           <window.SearchGlyph color="var(--ink-3)" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, dish, area…" aria-label="Search places" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)' }} />
@@ -8349,7 +8361,9 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
       <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px 32px' }}>
         <div className="serif" style={{ fontSize: 18, fontWeight: 560, color: 'var(--ink)' }}>{sel.length} place{sel.length === 1 ? '' : 's'} selected</div>
-        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Copies them into your own journal — with your verdict if you've given one. A snapshot, not a live link.</p>
+        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{org.link && org.link.ready
+          ? 'Adds them to your own journal (with your verdict, if you gave one) and keeps them linked: verdicts and visits stay in step. Ones already in your journal are reused.'
+          : "Copies them into your own journal — with your verdict if you've given one. A snapshot, not a live link."}</p>
 
         <window.KLabel style={{ marginTop: 18, display: 'block' }}>My journal</window.KLabel>
         <div style={{ ...rowS, marginTop: 9 }}>
@@ -8427,7 +8441,9 @@ function AddToSheet({ place, org, onClose }) {
         </div>
 
         <window.KLabel style={{ marginTop: 24, display: 'block' }}>Copy to a Shared List</window.KLabel>
-        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>Copies this place and your verdict into a shared list — a snapshot, not a live link.</p>
+        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{org.link && org.link.ready
+          ? 'Copies this place and your verdict into a shared list and keeps them linked: your later visits and verdicts carry across.'
+          : 'Copies this place and your verdict into a shared list — a snapshot, not a live link.'}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
           {tables.map(t => (
             <div key={t.id} style={{ ...rowS, cursor: 'default' }}>
@@ -10311,7 +10327,7 @@ function SignedApp({ user }) {
   if (tab === 'overview') {
     body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
   } else if (tab === 'intake') {
-    body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
+    body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
   } else if (tab === 'tables') {
     body = <TablesTab user={user} col={col} vs={vs} intake={intake} greetName={greetName} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {

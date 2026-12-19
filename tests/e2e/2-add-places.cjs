@@ -1,0 +1,44 @@
+const { open } = require('./lib.cjs');
+(async () => {
+  const t = await open(); const { pg, check, db } = t;
+  const tab = async (k) => { await pg.locator('[data-tour=tab-' + k + ']').click(); await pg.waitForTimeout(500); };
+  check('A9 catch-up marked done (won\'t run again)', await pg.evaluate(() => !!localStorage.getItem('st7-links-caughtup-me')));
+  await tab('tables');
+  await t.shot('02-lists');
+  let txt = await pg.locator('body').innerText();
+  check('B1 Lists tab shows the duplicate card', /1 place is in your journal twice/.test(txt), txt.slice(0, 300));
+  // open the personal list
+  await pg.getByRole('button', { name: /Date spots/ }).first().click(); await pg.waitForTimeout(500);
+  await t.shot('03-list');
+  await pg.getByRole('button', { name: 'Add places' }).first().click(); await pg.waitForTimeout(800);
+  await t.shot('04-picker-journal');
+  txt = await pg.locator('body').innerText();
+  check('C1 picker opens with My journal + both shared lists', /My journal/.test(txt) && /Friday Crew/.test(txt) && /Date nights/.test(txt));
+  check('C2 Candlenut already on the list is marked', /Already on this list/.test(txt));
+  await pg.getByRole('button', { name: /Burnt Ends/ }).click();
+  await pg.getByRole('button', { name: /Friday Crew/ }).click(); await pg.waitForTimeout(300);
+  await t.shot('05-picker-shared');
+  txt = await pg.locator('body').innerText();
+  check('C3 shared Burnt Ends shown as "In your journal" (linked)', /Burnt Ends[\s\S]{0,80}In your journal/.test(txt), txt.slice(0, 600));
+  await pg.getByRole('button', { name: /Lau Pa Sat/ }).click();
+  await pg.getByRole('button', { name: /Date nights/ }).click(); await pg.waitForTimeout(300);
+  await pg.getByRole('button', { name: /Lau Pa Sat/ }).click();
+  check('C4 counter shows 3 selected', /3 selected/i.test(await pg.locator('body').innerText()));
+  await pg.getByRole('button', { name: /Add 3 to list/ }).click(); await pg.waitForTimeout(1200);
+  await t.shot('06-picker-added');
+  txt = await pg.locator('body').innerText();
+  const s = await db(() => ({ lps: __db.places.filter(p => p.name === 'Lau Pa Sat'), list: __db.personal_list_places.filter(x => x.list_id === 'L1').map(x => x.place_id), links: __db.place_links.map(l => l.place_id + '>' + l.shared_place_id) }));
+  check('C5 message counts distinct places (2 added)', /Added 2 places to Date spots/.test(txt), txt.match(/Added[^.]*\./));
+  check('C6 Lau Pa Sat copied into journal once', s.lps.length === 1, s.lps.length);
+  check('C7 copy keeps photo + map pin, lands as Want', s.lps[0] && s.lps[0].photos.length === 1 && s.lps[0].lat != null && s.lps[0].status === 'want', s.lps[0]);
+  check('C8 list now holds Candlenut, Burnt Ends, Lau Pa Sat', s.list.length === 3 && s.list.includes('j1') && s.list.includes('j2b'), s.list);
+  check('C9 the copy is linked to both shared Lau Pa Sats', s.lps[0] && ['sp2', 'sp3'].every(sp => s.links.includes(s.lps[0].id + '>' + sp)), s.links);
+  // back to the list; Remove one via Select
+  await pg.getByRole('button', { name: 'Done' }).first().click(); await pg.waitForTimeout(500);
+  txt = await pg.locator('body').innerText();
+  await t.shot('07-list-after');
+  check('C10 list screen shows the new places', /Lau Pa Sat/.test(txt) || /Burnt Ends/.test(txt), txt.slice(0, 400));
+  check('no app errors', !t.errs.length, t.errs);
+  const fails = t.results.filter(r => !r.ok).length; console.log(fails ? fails + ' FAILED' : 'ALL ' + t.results.length + ' PASSED');
+  await t.b.close();
+})();
