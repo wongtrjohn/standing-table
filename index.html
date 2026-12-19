@@ -132,6 +132,8 @@
   @keyframes flGlow{0%{box-shadow:0 0 0 0 rgba(201,87,46,.38);}70%{box-shadow:0 0 0 10px rgba(201,87,46,0);}100%{box-shadow:0 0 0 0 rgba(201,87,46,0);}}
   @keyframes flLand{0%{scale:1;}35%{scale:1.018;}100%{scale:1;}}
   .fl-glow{animation:flGlow .9s ease-out 1,flLand .5s cubic-bezier(.3,.7,.4,1) 1;}
+  @keyframes flDusk{0%{box-shadow:0 0 0 0 rgba(92,90,130,.45);}70%{box-shadow:0 0 0 12px rgba(92,90,130,0);}100%{box-shadow:0 0 0 0 rgba(92,90,130,0);}}
+  .fl-dusk-glow{animation:flDusk 1.6s ease-out .6s 3;}
   @keyframes flPop{0%{transform:scale(.6);opacity:0;}60%{transform:scale(1.15);opacity:1;}100%{transform:scale(1);}}
   .fl-pop{animation:flPop .36s cubic-bezier(.3,.7,.4,1) backwards;display:inline-flex;}
   /* tab switches cross-fade with a short rise */
@@ -145,7 +147,7 @@
   .fl-bar-fill{transition:width .6s cubic-bezier(.2,.8,.2,1),background-color .3s ease;}
   @media (prefers-reduced-motion: reduce){
     .fl [data-fl-press]{scale:none;translate:none;transition:none;}
-    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
+    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-dusk-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
     .fl-rip{display:none;}
     .fl-collapse,.fl-chev,.fl-navind,.fl-ring-arc,.fl-bar-fill{transition:none;}
   }
@@ -1491,6 +1493,16 @@ function HomeSection({ title, action, onAction, children, tour }) {
   );
 }
 
+// what an empty Home section says to someone just starting
+function HomeFiller({ text, action, onAction }) {
+  return (
+    <div style={{ padding: '14px 0 2px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
+      <span className="serif it" style={{ fontSize: 16, color: 'var(--ink-3)', lineHeight: 1.45 }}>{text}</span>
+      {action && onAction && <button onClick={onAction} className="sans" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '9px 16px', fontSize: 13.5, color: 'var(--ink)', cursor: 'pointer', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{action} →</button>}
+    </div>
+  );
+}
+
 function HomeFeature({ kicker, title, line, cta, photo, onClick }) {
   const dark = true;
   return (
@@ -1650,6 +1662,11 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       )}
     </React.Fragment>,
     recent: <React.Fragment key="recent">
+      {recent.length === 0 && (
+        <HomeSection title="Recently added">
+          <HomeFiller text="Places you save or visit land here, newest first. Start with a favourite, or one you’re longing to try." />
+        </HomeSection>
+      )}
       {recent.length > 0 && (
         <section style={{ marginTop: 34 }}>
           <div style={{ padding: '0 22px' }}>
@@ -1702,6 +1719,7 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
     </React.Fragment>,
     collection: <React.Fragment key="collection">
       <HomeSection title="Your collection" tour="lanes">
+        {places.length === 0 && <div className="serif it" style={{ fontSize: 15, color: 'var(--ink-3)', lineHeight: 1.45, padding: '12px 0 2px' }}>Every place you add sorts itself here: saved for later, visited, or scored.</div>}
         {window.APP_LANES.map(l => (
           <button key={l.key} onClick={() => onOpenLane(l.key)} style={{
             width: '100%', display: 'flex', alignItems: 'center', gap: 12, background: 'none', border: 'none',
@@ -1718,6 +1736,11 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       </HomeSection>
     </React.Fragment>,
     finest: <React.Fragment key="finest">
+      {top.length === 0 && (
+        <HomeSection title="Your finest">
+          <HomeFiller text={visited.length ? 'Give ' + (visited.length === 1 ? 'the place you visited' : 'a place you visited') + ' your verdict, and your three best-scored places show here.' : 'Score the places you eat at, and your three best show here.'} action={visited.length ? 'Review ' + visited[0].name : null} onAction={visited.length ? () => onOpenPlace(visited[0].id) : null} />
+        </HomeSection>
+      )}
       {top.length > 0 && (
         <HomeSection title="Your finest" action="See all" onAction={() => onOpenLane('reviewed')}>
           {top.map((p, i) => (
@@ -4784,6 +4807,7 @@ const WM = {
   honey: '#B98023', honey2: '#8A5A12', honeyT: '#F8EBD3', honeyTrack: '#EBD6AE',
   rose: '#8C4A4A', roseT: '#F3E0E0',
   sky: '#DDEAF3', skyTrack: '#BCD3E4', sky2: '#2F5D7C', // fluid as the main goal
+  dusk: '#5C5A82', dusk2: '#80688C', duskT: '#ECE8F3', // goals: calm but easy to find
 };
 const WM_AV = ['#C9572E', '#6E8040', '#B98023', '#8C4A4A', '#A0663A', '#7A6A3A'];
 const WM_SANS = '"Hanken Grotesk","Jost",system-ui,sans-serif';
@@ -5479,6 +5503,22 @@ function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
   if (onClick) return <button onClick={onClick} aria-label={label || name} aria-pressed={on} style={{ ...wBtn, ...st }}>{ini}</button>;
   return <span style={st} aria-hidden="true">{ini}</span>;
 }
+// "Set my nutrition goals": a calm dusk card at the top of Intake. With no goal
+// set yet it says "Start here" and explains that a starter goal is in use.
+function IntakeGoalsButton({ set, name, main, target, onClick, compact }) {
+  const fresh = !set;
+  return (
+    <button onClick={onClick} className={fresh ? 'fl-dusk-glow' : undefined} style={{ ...wBtn, width: '100%', minHeight: compact ? 56 : 64, padding: compact ? '9px 12px' : '11px 14px', borderRadius: 20, background: 'linear-gradient(115deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', boxShadow: '0 8px 20px -14px rgba(60,55,100,0.7)' }}>
+      <span style={{ width: 40, height: 40, borderRadius: 20, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={20} c={WM.cream} /></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {fresh && <span style={{ fontFamily: WM_MONO, fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#E9DDF0' }}>Start here</span>}
+        <span style={{ fontSize: 15.5, fontWeight: 600 }}>{fresh ? 'Set your nutrition goals' : 'My nutrition goals'}</span>
+        <span style={{ fontSize: 12.5, opacity: 0.86, lineHeight: 1.35, ...(fresh ? {} : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }) }}>{fresh ? 'Pick Basics, Liquid diet, Bone or your own. Until then a starter ' + fmtAmt(target, main) + ' ' + NUT[main].u + ' is used.' : '“' + name + '” · ' + NUT[main].label + ' ' + fmtAmt(target, main) + ' ' + NUT[main].u}</span>
+      </span>
+      <Ic d={IP.chev} size={16} c={WM.cream} />
+    </button>
+  );
+}
 // the "One-tap add" pill that opens and closes your usual choices
 function IntakeTapToggle({ open, onClick, style }) {
   return (
@@ -5701,7 +5741,7 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
   const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
   const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
   const [saveName, setSaveName] = React.useState('');
-  React.useEffect(() => { if (openLogSlot) { setScreen({ kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
+  React.useEffect(() => { if (openLogSlot) { setScreen(openLogSlot === 'goals' ? { kind: 'trackers' } : { kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
   React.useEffect(() => { onChrome && onChrome(!screen); }, [screen]);
   // a goal set someone shared by link
   const [invite, setInvite] = React.useState(() => { try { return decodeGoalSet(localStorage.getItem(INTAKE_PENDING_SET)); } catch (e) { return null; } });
@@ -5805,6 +5845,9 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
           <span style={{ width: 30, height: 30, borderRadius: 15, background: calOpen ? 'rgba(255,248,239,0.18)' : WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.cal} size={16} c={calOpen ? WM.cream : WM.clay2} /></span>
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
+      </div>
+      <div style={{ padding: '12px 16px 0' }}>
+        <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
       </div>
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
@@ -5992,16 +6035,6 @@ function IntakeTab({ intake, name, places, onOpenPlace, onOpenShared, sharedFor,
         </div>
       </section>
       {isToday && <div style={{ paddingTop: 18 }}><IntakeWeekCard intake={intake} today={today} /></div>}
-      <div style={{ padding: isToday ? '0 16px' : '18px 16px 0' }}>
-        <button onClick={() => setScreen({ kind: 'trackers' })} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-          <span style={{ width: 44, height: 44, borderRadius: 22, background: 'rgba(255,248,239,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.target} size={22} c={WM.cream} /></span>
-          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <span style={{ fontSize: 16, fontWeight: 600 }}>Set my nutrition goals</span>
-            <span style={{ fontSize: 12.5, opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{G.set ? 'Using “' + G.name + '” · ' + NUT[mk].label + ' ' + fmtAmt(target, mk) + ' ' + NUT[mk].u : 'Make your own sets: calories, ml, protein by body weight…'}</span>
-          </span>
-          <Ic d={IP.chev} size={16} c={WM.cream} />
-        </button>
-      </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
       {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
@@ -7438,7 +7471,7 @@ function IntakeWeekCard({ intake, today }) {
     </section>
   );
 }
-function IntakeHomeCard({ intake, onOpen, nudge, inSection }) {
+function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
   const [done, setDone] = React.useState(null); // { text, ids }
   const [tapOpen, setTapOpen] = React.useState(false);
   const [busyKey, setBusyKey] = React.useState(null);
@@ -7487,6 +7520,11 @@ function IntakeHomeCard({ intake, onOpen, nudge, inSection }) {
           </span>
           <Ic d={IP.chev} size={16} c="#8A5A3A" />
         </button>
+        {!G.set && onGoals && (
+          <div style={{ padding: '0 12px 12px' }}>
+            <IntakeGoalsButton set={null} main={mk} target={target} onClick={onGoals} compact />
+          </div>
+        )}
         {favs.length > 0 && (
           <div style={{ padding: '0 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex' }}><IntakeTapToggle open={tapOpen} onClick={() => setTapOpen(o => !o)} style={{ background: tapOpen ? WM.clay : WM.card }} /></div>
@@ -10440,7 +10478,7 @@ function SignedApp({ user }) {
   const greetName = profile && profile.name && profile.name !== emailLocal ? profile.name : '';
   let body;
   if (tab === 'overview') {
-    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
+    body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} onGoals={() => { setIntakeLog('goals'); selectTab('intake'); }} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
   } else if (tab === 'intake') {
     body = <IntakeTab intake={intake} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
   } else if (tab === 'tables') {
