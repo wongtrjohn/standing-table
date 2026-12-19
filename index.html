@@ -1616,7 +1616,7 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
   // two layouts: food reviews first, or your nutrition first
   const parts = {
     feature: <React.Fragment key="feature">
-      <div style={{ padding: '22px 22px 0' }}>
+      <div style={{ padding: feature ? '34px 22px 0' : '22px 22px 0' }}>
         {feature
           ? <HomeFeature {...feature} />
           : (
@@ -1738,9 +1738,12 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
       )}
     </React.Fragment>,
   };
-  const order = mode === 'nutrition'
-    ? ['nutrition', 'resume', 'feature', 'recent', 'lists', 'collection', 'finest']
-    : ['feature', 'recent', 'resume', 'lists', 'collection', 'finest', 'nutrition'];
+  // "Awaiting your verdict" sits below Your finest; the blank-journal welcome stays at the top
+  const order = (mode === 'nutrition'
+    ? ['nutrition', 'resume', 'recent', 'lists', 'collection', 'finest', 'feature']
+    : ['recent', 'resume', 'lists', 'collection', 'finest', 'feature', 'nutrition'])
+    .filter(k => feature || k !== 'feature');
+  if (!feature) order.unshift('feature');
 
   return (
     <div className="fl sans" style={{ height: '100%', overflowY: 'auto', background: 'var(--paper)', paddingBottom: 40 }}>
