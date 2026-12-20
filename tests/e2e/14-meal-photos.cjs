@@ -39,7 +39,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   // ── Logging a product with a photo of it ──
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(800);
-  await pg.getByRole('tab', { name: 'Products' }).click(); await W(500);
+  await pg.getByRole('tab', { name: 'Items' }).click(); await W(500);
   const cw = pg.locator('button', { hasText: CW }).first();
   check('C1 Clear Whey renamed, and no sample tag on it or Ensure Plus (Resource keeps one)',
     await cw.count() === 1 && !/sample/.test(await cw.innerText()) && !/sample/.test(await pg.locator('button', { hasText: 'Ensure Plus (vanilla)' }).first().innerText()) && /sample/.test(await pg.locator('button', { hasText: 'Resource Fruit' }).first().innerText()));
@@ -119,7 +119,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   const p2 = t2.pg;
   await p2.locator('[data-tour=tab-intake]').click(); await p2.waitForTimeout(1000);
   await p2.getByRole('button', { name: 'Add to Breakfast' }).click(); await p2.waitForTimeout(800);
-  await p2.getByRole('tab', { name: 'Products' }).click(); await p2.waitForTimeout(400);
+  await p2.getByRole('tab', { name: 'Items' }).click(); await p2.waitForTimeout(400);
   await p2.locator('button', { hasText: CW }).first().click(); await p2.waitForTimeout(400);
   t2.check('M21 without the SQL: no photo button when logging', await p2.getByRole('button', { name: /Add a photo of/ }).count() === 0);
   await p2.getByRole('button', { name: /^Add to breakfast/ }).click(); await p2.waitForTimeout(1000);

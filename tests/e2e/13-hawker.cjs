@@ -34,10 +34,10 @@ const { open } = require('./lib.cjs');
 
   // the search box finds hawker dishes too, everyday ones first
   await pg.getByRole('button', { name: 'Add to Lunch' }).click(); await W(800);
-  await pg.getByLabel('Search meals, products and foods').fill('chicken rice'); await W(800);
+  await pg.getByLabel('Search meals, items and foods').fill('chicken rice'); await W(800);
   const rows = await pg.locator('button:has-text("SG FoodID")').allInnerTexts();
   check('H search: everyday chicken rices first', /^Steamed chicken rice/.test(rows[0] || '') && /^Roasted chicken rice/.test(rows[1] || ''), rows.slice(0, 3));
-  await pg.getByLabel('Search meals, products and foods').fill('ckt'); await W(500);
+  await pg.getByLabel('Search meals, items and foods').fill('ckt'); await W(500);
   check('H search: other names work (ckt)', /^Char kway teow/.test((await pg.locator('button:has-text("SG FoodID")').allInnerTexts())[0] || ''));
   check('no page errors', t.errs.length === 0, t.errs);
   await t.shot('130-hawker');

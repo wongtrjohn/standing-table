@@ -36,13 +36,13 @@ const seed = `(() => {
   check('Q1 tapping an item’s photo opens it big', await viewer().count() === 1 && /cw1-f/.test(await bigSrc()));
   await closeViewer();
   await pg.getByRole('button', { name: /Change or remove MyProtein/ }).click(); await W(600);
-  check('Q2 the item’s sheet shows the product’s picture (not an empty photo box)', await pg.getByRole('button', { name: 'View the picture of ' + CW }).count() === 1 && await pg.getByText('The product’s picture.', { exact: false }).count() === 1);
+  check('Q2 the item’s sheet shows the product’s picture (not an empty photo box)', await pg.getByRole('button', { name: 'View the picture of ' + CW }).count() === 1 && await pg.getByText('The item’s picture.', { exact: false }).count() === 1);
   await pg.getByRole('button', { name: 'View the picture of ' + CW }).click(); await W(300);
   check('Q3 …and it opens big', /cw1-f/.test(await bigSrc()));
   await closeViewer();
   await pg.locator('.fl-sheet-bg').click({ position: { x: 20, y: 20 } }); await W(500);
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
-  await pg.getByRole('tab', { name: 'Products' }).click(); await W(400);
+  await pg.getByRole('tab', { name: 'Items' }).click(); await W(400);
   await pg.getByRole('button', { name: 'View picture of ' + CW }).click(); await W(300);
   check('Q4 a product’s picture in Products opens big, without adding it', /cw1-f/.test(await bigSrc()) && await pg.getByRole('button', { name: /^Add to snack/ }).count() === 0);
   await closeViewer();
