@@ -38,21 +38,21 @@ const seed = `(() => {
   check('P3 no files removed: the products show them', !(await removed()).some(p => /cw1|en1/.test(p)));
   const bf = pg.getByRole('button', { name: /^Breakfast/ }).first();
   if (await bf.getAttribute('aria-expanded') !== 'true') { await bf.click(); await W(600); }
-  const src = async (re) => pg.getByRole('button', { name: re }).locator('img').getAttribute('src');
-  check('P4 each item shows its product’s picture', /cw1-t/.test(await src(/Change or remove MyProtein Clear Whey/)) && /en1-t/.test(await src(/Change or remove Ensure Plus/)));
+  const src = async (re) => pg.getByRole('button', { name: re }).first().locator('img').getAttribute('src');
+  check('P4 each item shows its product’s picture', /cw1-t/.test(await src(/View photo of MyProtein Clear Whey/)) && /en1-t/.test(await src(/View photo of Ensure Plus/)));
 
   // ── logging a product: its picture comes along, nothing is uploaded ──
   const up0 = await ups();
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Products' }).click(); await W(500);
   const cwBtn = pg.locator('button', { hasText: CW }).first();
-  check('P5 Products shows its picture', /cw1-t/.test(await cwBtn.locator('img').getAttribute('src')));
+  check('P5 Products shows its picture', /cw1-t/.test(await pg.getByRole('button', { name: 'View picture of ' + CW }).locator('img').getAttribute('src')));
   await cwBtn.click(); await W(400);
   check('P6 in the basket it shows the picture, no camera needed', await pg.getByRole('button', { name: 'Add a photo of ' + CW }).count() === 0);
   await pg.getByRole('button', { name: /^Add to snack/ }).click(); await W(1000);
   const sn = pg.getByRole('button', { name: /^Snack/ }).first();
   if (await sn.getAttribute('aria-expanded') !== 'true') { await sn.click(); await W(600); }
-  check('P7 the logged item shows the same picture, and nothing was uploaded', /cw1-t/.test(await src(/Change or remove MyProtein Clear Whey/).catch(() => '')) && await ups() === up0);
+  check('P7 the logged item shows the same picture, and nothing was uploaded', /cw1-t/.test(await src(/View photo of MyProtein Clear Whey/).catch(() => '')) && await ups() === up0);
 
   // ── on the visit: Save as a meal / Save as a product, side by side ──
   const lunch = pg.getByRole('button', { name: /^Lunch/ }).first();
@@ -129,14 +129,14 @@ const seed = `(() => {
   t3.check('P20 no products table: the two pictures go on your products in settings', qc && qe && qc.photo.id === 'cw1' && qe.photo.id === 'en1' && s3.eC.photos.length === 0 && s3.eE.photos.length === 0, s3);
   const bf3 = p3.getByRole('button', { name: /^Breakfast/ }).first();
   if (await bf3.getAttribute('aria-expanded') !== 'true') { await bf3.click(); await p3.waitForTimeout(600); }
-  t3.check('P21 …and the items show them', /cw1-t/.test(await p3.getByRole('button', { name: /Change or remove MyProtein Clear Whey/ }).locator('img').getAttribute('src')));
+  t3.check('P21 …and the items show them', /cw1-t/.test(await p3.getByRole('button', { name: /View photo of MyProtein Clear Whey/ }).first().locator('img').getAttribute('src')));
   await p3.evaluate((U) => { window.releasePhotos([{ id: 'cw1', t: U + 'cw1-t.webp', f: U + 'cw1-f.webp' }, { id: 'gone', t: U + 'gone-t.webp', f: U + 'gone-f.webp' }], 0); }, U);
   await p3.waitForTimeout(1500);
   const rm3 = await p3.evaluate(() => window.__removed || []);
   t3.check('P22 a picture on a product in settings keeps its files; an unused photo’s go', !rm3.some(x => /cw1/.test(x)) && rm3.some(x => /gone-t/.test(x)), rm3);
   await p3.getByRole('button', { name: 'Add to Snack' }).click(); await p3.waitForTimeout(800);
   await p3.getByRole('tab', { name: 'Products' }).click(); await p3.waitForTimeout(400);
-  t3.check('P23 Products shows the picture', /cw1-t/.test(await p3.locator('button', { hasText: CW }).first().locator('img').getAttribute('src')));
+  t3.check('P23 Products shows the picture', /cw1-t/.test(await p3.getByRole('button', { name: 'View picture of ' + CW }).locator('img').getAttribute('src')));
   t3.check('no page errors (no products table)', t3.errs.length === 0, t3.errs);
   await t3.b.close();
 })();

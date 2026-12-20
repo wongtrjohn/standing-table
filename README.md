@@ -65,6 +65,13 @@ by side on a visit (after logging it) and "Save as a product" on any logged item
 from that food's photo. The first time the app opens after this SQL, the latest photo you took of Ensure
 Plus or MyProtein Clear Whey becomes that product's picture (on your own copy of it).
 
+A place's page shows every photo it has, its own and every visit's, before any review is opened.
+Tap one to see it big (swipe or use the arrows for the rest), then "Make display photo": the
+display photo is the place's first photo, so it's what lists, the map and the top of the page show.
+A visit photo chosen this way stays with its visit and keeps its files even if it later leaves
+the visit. "Add" puts new photos on the place itself (up to six). A visit has "Other Photos" at the
+bottom for anything that isn't one dish. Any photo thumbnail opens big when tapped.
+
 ## Hawker dishes
 
 The Hawker tab and food search use `sg-foods.json`: about 1,700 dishes, snacks, desserts and drinks from the
@@ -89,7 +96,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice), shrinking older stored photos, and the app before `links.sql` and the photo SQL have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), shrinking older stored photos, and the app before `links.sql` and the photo SQL have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
