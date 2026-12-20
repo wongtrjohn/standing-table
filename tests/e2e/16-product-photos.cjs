@@ -44,7 +44,7 @@ const seed = `(() => {
   // ── logging a product: its picture comes along, nothing is uploaded ──
   const up0 = await ups();
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
-  await pg.getByRole('tab', { name: 'Products' }).click(); await W(500);
+  await pg.getByRole('tab', { name: 'Items' }).click(); await W(500);
   const cwBtn = pg.locator('button', { hasText: CW }).first();
   check('P5 Products shows its picture', /cw1-t/.test(await pg.getByRole('button', { name: 'View picture of ' + CW }).locator('img').getAttribute('src')));
   await cwBtn.click(); await W(400);
@@ -59,18 +59,18 @@ const seed = `(() => {
   if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(600); }
   await pg.getByRole('button', { name: /From your Candlenut/ }).click(); await W(1000);
   await pg.getByRole('button', { name: /Lunch/ }).filter({ hasText: /dishes/ }).first().click(); await W(1000);
-  const asMeal = pg.getByRole('button', { name: /^Save as a meal/ }), asProd = pg.getByRole('button', { name: /^Save as a product/ });
-  check('P8 the visit offers both, clearly apart', await asMeal.count() === 1 && await asProd.count() === 1 && /Saved/.test(await asMeal.innerText()) && /Products/.test(await asProd.innerText()));
+  const asMeal = pg.getByRole('button', { name: /^Save as a meal/ }), asProd = pg.getByRole('button', { name: /^Save as an item/ });
+  check('P8 the visit offers both, clearly apart', await asMeal.count() === 1 && await asProd.count() === 1 && /Meals/.test(await asMeal.innerText()) && /Items/.test(await asProd.innerText()));
   await asMeal.click(); await W(800);
   s = await db(() => window.__db.saved_meals.slice(-1)[0]);
   check('P9 saved as a meal, with each dish’s photo', s && s.name === 'Candlenut' && s.items.find(i => i.name === 'Laksa').photos[0].id === 'lak' && s.items.find(i => i.name === 'Otah').photos[0].id === 'ota', s);
   await asProd.click(); await W(300);
-  await pg.getByRole('group', { name: 'Which dish to save as a product' }).getByRole('button', { name: 'Otah' }).click(); await W(800);
-  check('P10 the product starts from the dish: name, numbers and its photo', await pg.getByLabel('Product name').inputValue() === 'Otah' && await pg.getByLabel('Brand').inputValue() === 'Candlenut' && /ota-t/.test(await pg.locator('img[src*="ota-t"]').first().getAttribute('src')));
-  await pg.getByRole('button', { name: /^Save product/ }).click(); await W(800);
+  await pg.getByRole('group', { name: 'Which dish to save as an item' }).getByRole('button', { name: 'Otah' }).click(); await W(800);
+  check('P10 the product starts from the dish: name, numbers and its photo', await pg.getByLabel('Item name').inputValue() === 'Otah' && await pg.getByLabel('Brand').inputValue() === 'Candlenut' && /ota-t/.test(await pg.locator('img[src*="ota-t"]').first().getAttribute('src')));
+  await pg.getByRole('button', { name: /^Save item/ }).click(); await W(800);
   s = await db(() => window.__db.products.find(p => p.name === 'Otah'));
   check('P11 saved as a product with the dish’s photo', s && s.photo && s.photo.id === 'ota' && s.n.kcal === 120 && s.serving === '1 dish', s);
-  check('P12 it says where to find it', await pg.getByText(/“Otah” saved as a product\. Find it under Products/).count() === 1);
+  check('P12 it says where to find it', await pg.getByText(/“Otah” saved as an item\. Find it under Items/).count() === 1);
 
   // remove Laksa's photo from the visit: the saved meal still shows it, so its files stay
   await pg.getByRole('button', { name: 'Remove photo of Laksa' }).click(); await W(300);
@@ -81,7 +81,7 @@ const seed = `(() => {
   const up1 = await ups();
   await pg.locator('[data-tour=tab-intake]').click(); await W(800);
   await pg.getByRole('button', { name: 'Add to Dinner' }).click(); await W(800);
-  await pg.getByRole('tab', { name: 'Saved' }).click(); await W(400);
+  await pg.getByRole('tab', { name: 'Meals' }).click(); await W(400);
   await pg.getByRole('button', { name: /^Candlenut/ }).first().click(); await W(400);
   await pg.getByRole('button', { name: /^Add to dinner/ }).click(); await W(1000);
   s = await db(() => window.__db.intake_entries.filter(e => e.slot === 'dinner' && e.day === window.__T));
@@ -91,15 +91,15 @@ const seed = `(() => {
   const dn = pg.getByRole('button', { name: /^Dinner/ }).first();
   if (await dn.getAttribute('aria-expanded') !== 'true') { await dn.click(); await W(600); }
   await pg.getByRole('button', { name: /Change or remove Laksa/ }).last().click(); await W(600);
-  await pg.getByRole('button', { name: /^Save as a product/ }).click(); await W(800);
-  check('P15 an item opens as a new product with its photo', await pg.getByLabel('Product name').inputValue() === 'Laksa' && await pg.locator('img[src*="lak-t"]').count() >= 1);
-  await pg.getByRole('button', { name: /^Save product/ }).click(); await W(800);
+  await pg.getByRole('button', { name: /^Save as an item/ }).click(); await W(800);
+  check('P15 an item opens as a new product with its photo', await pg.getByLabel('Item name').inputValue() === 'Laksa' && await pg.locator('img[src*="lak-t"]').count() >= 1);
+  await pg.getByRole('button', { name: /^Save item/ }).click(); await W(800);
   s = await db(() => window.__db.products.find(p => p.name === 'Laksa'));
   check('P16 saved with that photo', s && s.photo && s.photo.id === 'lak', s);
 
   // ── change a product's picture: the old one goes once nothing shows it ──
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
-  await pg.getByRole('tab', { name: 'Products' }).click(); await W(400);
+  await pg.getByRole('tab', { name: 'Items' }).click(); await W(400);
   await pg.getByRole('button', { name: 'Edit ' + CW }).click(); await W(600);
   await pg.getByRole('button', { name: /^Remove photo/ }).click(); await W(200);
   await pg.getByRole('button', { name: /^Save$/ }).click(); await W(4200);
@@ -115,9 +115,9 @@ const seed = `(() => {
   const s2 = await t2.db(() => ({ prods: window.__db.products, eC: window.__db.intake_entries.find(e => e.id === 'eC') }));
   t2.check('P18 without the SQL: nothing moved, the photo stays on the item', s2.prods.length === 0 && s2.eC.photos.length === 1, s2);
   await t2.pg.getByRole('button', { name: 'Add to Snack' }).click(); await t2.pg.waitForTimeout(800);
-  await t2.pg.getByRole('tab', { name: 'Products' }).click(); await t2.pg.waitForTimeout(400);
+  await t2.pg.getByRole('tab', { name: 'Items' }).click(); await t2.pg.waitForTimeout(400);
   await t2.pg.getByRole('button', { name: 'Edit ' + CW }).click(); await t2.pg.waitForTimeout(500);
-  t2.check('P19 without the SQL: no picture button on products', await t2.pg.getByRole('button', { name: 'Add a picture of this product' }).count() === 0);
+  t2.check('P19 without the SQL: no picture button on products', await t2.pg.getByRole('button', { name: 'Add a picture of this item' }).count() === 0);
   t2.check('no page errors (no SQL)', t2.errs.length === 0, t2.errs);
   await t2.b.close();
 
@@ -135,7 +135,7 @@ const seed = `(() => {
   const rm3 = await p3.evaluate(() => window.__removed || []);
   t3.check('P22 a picture on a product in settings keeps its files; an unused photo’s go', !rm3.some(x => /cw1/.test(x)) && rm3.some(x => /gone-t/.test(x)), rm3);
   await p3.getByRole('button', { name: 'Add to Snack' }).click(); await p3.waitForTimeout(800);
-  await p3.getByRole('tab', { name: 'Products' }).click(); await p3.waitForTimeout(400);
+  await p3.getByRole('tab', { name: 'Items' }).click(); await p3.waitForTimeout(400);
   t3.check('P23 Products shows the picture', /cw1-t/.test(await p3.getByRole('button', { name: 'View picture of ' + CW }).locator('img').getAttribute('src')));
   t3.check('no page errors (no products table)', t3.errs.length === 0, t3.errs);
   await t3.b.close();

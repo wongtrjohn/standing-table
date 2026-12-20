@@ -5841,7 +5841,7 @@ function useIntake(user) {
       ...(prodPhotoCol ? { photo: prod.photo ? cleanMealPhotos([prod.photo])[0] || null : null } : {}) };
     const q = isNew ? sb.from('products').insert({ ...row, owner: user.id }).select().single() : sb.from('products').update(row).eq('id', prod.id).select().single();
     const { data, error } = await q;
-    if (error) { fail('Could not save the product', error); return null; }
+    if (error) { fail('Could not save the item', error); return null; }
     setProdRows(prev => [data].concat((prev || []).filter(r => r.id !== data.id)));
     return prodShape(data);
   };
@@ -5857,7 +5857,7 @@ function useIntake(user) {
     }
     setProdRows(prev => (prev || []).filter(r => r.id !== prod.id));
     const { error } = await sb.from('products').delete().eq('id', prod.id);
-    if (error) { fail('Could not remove the product', error); load(); return; }
+    if (error) { fail('Could not remove the item', error); load(); return; }
     if (sid) hideSample(sid);
   };
   // goal sets shared with friends: supabase/shared_sets.sql (until it has run, setsShareOk is false)
@@ -6271,7 +6271,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
                 return (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <PhotoPeek p={{ ...pic, caption: live.name }} size={72} label={'View the picture of ' + live.name} />
-                    <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>The product’s picture. Tap it to see it big; add a photo below to use your own for this one.</span>
+                    <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>The item’s picture. Tap it to see it big; add a photo below to use your own for this one.</span>
                   </div>
                 );
               })()}
@@ -6304,7 +6304,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
           const live = (intake.entries || []).find(r => r.id === row.id) || row;
           const own = cleanMealPhotos(intake.entryPhotos(live));
           onSaveProduct(productDraftFrom({ name: name.trim() || row.name, base: base0, serving: '1 serving', photo: own[0] || (reviewPhotos || [])[0] || null, note: reviewName ? 'From ' + reviewName : '' }));
-        }} productSub={'Log “' + (name.trim() || row.name) + '” in one tap from Products, with its picture and these numbers for one serving.'} />}
+        }} productSub={'Log “' + (name.trim() || row.name) + '” in one tap from Items, with its picture and these numbers for one serving.'} />}
         <button onClick={() => confirmDel ? remove() : setConfirmDel(true)} style={{ ...wBtn, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.rose, borderRadius: 22, background: confirmDel ? WM.roseT : 'transparent' }}><Ic d={IP.trash} size={15} c={WM.rose} />{confirmDel ? 'Tap again to remove it' : 'Remove from ' + SLOT[row.slot].label}</button>
       </div>
     </WSheet>
@@ -6531,8 +6531,8 @@ function KeepChoices({ onMeal, onProduct, mealSub, productSub, title }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {title && <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink2 }}>{title}</span>}
       <div style={{ display: 'flex', gap: 8 }}>
-        {onMeal && card(onMeal, IP.bookmark, 'Save as a meal', mealSub || 'Everything here together. Find it under Saved.', WM.peach4, WM.clay2, 'rgba(168,64,28,0.22)')}
-        {onProduct && card(onProduct, IP.box, 'Save as a product', productSub || 'One food, logged by the serving. Find it under Products.', WM.oliveT, WM.olive2, 'rgba(90,110,60,0.28)')}
+        {onMeal && card(onMeal, IP.bookmark, 'Save as a meal', mealSub || 'Everything here together. Find it under Meals.', WM.peach4, WM.clay2, 'rgba(168,64,28,0.22)')}
+        {onProduct && card(onProduct, IP.box, 'Save as an item', productSub || 'One food on its own, logged by the serving. Find it under Items.', WM.oliveT, WM.olive2, 'rgba(90,110,60,0.28)')}
       </div>
     </div>
   );
@@ -6654,7 +6654,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   const first = String(name || '').trim().split(/\s+/)[0];
   const greet = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + (first ? ', ' + first : '');
   const line = !isToday ? (eaten ? fmtAmt(eaten, mk) + ' ' + mu + ' that day.' : 'Nothing logged that day.')
-    : eaten === 0 ? (mk === 'kcal' || !dayRows.length ? 'A fresh page. Log your first bite.' : (mk === 'fluid' ? 'No ml logged yet. A drink counts once its product has ml.' : 'No ' + NUT[mk].label.toLowerCase() + ' logged yet today.'))
+    : eaten === 0 ? (mk === 'kcal' || !dayRows.length ? 'A fresh page. Log your first bite.' : (mk === 'fluid' ? 'No ml logged yet. A drink counts once its item has ml.' : 'No ' + NUT[mk].label.toLowerCase() + ' logged yet today.'))
     : mk === 'kcal' ? (left > 700 ? 'Plenty of room for a good dinner.' : left > 0 ? 'Nicely paced — a light dinner fits.' : 'Over for today. Tomorrow’s a new page.')
     : left > 0 ? (mg.type === 'max' ? 'Room to spare.' : 'Keep going, you’re ' + Math.round(eaten / target * 100) + '% there.')
     : mg.type === 'max' ? 'Over for today. Tomorrow’s a new page.' : 'Goal met. Nicely done.';
@@ -6669,7 +6669,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     const rows = dayRows.filter(r => r.slot === slot);
     if (!rows.length) return;
     const mealName = saveName.trim() || (SLOT[slot].label + ' · ' + rows[0].name);
-    setKept('“' + mealName + '” saved as a meal. Find it under Saved when you log food.');
+    setKept('“' + mealName + '” saved as a meal. Find it under Meals when you log food.');
     await intake.saveMeal(mealName, slot, rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: r.base || {}, src: r.src, photos: intake.entryPhotos(r) })));
     setSaving(null); setSaveName(''); flHaptic('success');
   };
@@ -6845,7 +6845,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                         <button onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name + (ph.length ? ', ' + ph.length + (ph.length === 1 ? ' photo' : ' photos') : '')} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, textAlign: 'left' }}>
                           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                            <span style={{ fontSize: 12, color: WM.ink3 }}>{(q === 1 ? '1 serving' : fracLabel(q) + ' servings') + (r.src ? ' · ' + r.src : '') + (ph.length > 1 ? ' · ' + ph.length + ' photos' : '')}</span>
+                            <span style={{ fontSize: 12, color: WM.ink3 }}>{(q === 1 ? '1 serving' : fracLabel(q) + ' servings') + (r.src ? ' · ' + srcName(r.src) : '') + (ph.length > 1 ? ' · ' + ph.length + ' photos' : '')}</span>
                           </span>
                           <IntakeAmt base={r.n} k={mk} size={13} />
                           <Ic d={IP.chev} size={13} c={WM.faint} />
@@ -6896,7 +6896,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       {prodDraft && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
           <ProductEditor product={prodDraft} noAdd uid={intake.uid} photosOk={intake.productPhotosOk} canShare={intake.productsShared} onClose={() => setProdDraft(null)}
-            onSave={async (prod) => { const sv = await intake.saveProduct(prod); setProdDraft(null); setKept(sv ? '“' + sv.name + '” saved as a product. Find it under Products when you log food.' : 'Not saved: you have the most products you can keep. Remove a few, then try again.'); }} />
+            onSave={async (prod) => { const sv = await intake.saveProduct(prod); setProdDraft(null); setKept(sv ? '“' + sv.name + '” saved as an item. Find it under Items when you log food.' : 'Not saved: you have the most items you can keep. Remove a few, then try again.'); }} />
         </div>
       )}
       {kept && <div role="status" className="fl-toast" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '10px 14px', borderRadius: 18, background: WM.olive2, color: WM.cream, fontSize: 13.5, zIndex: 20 }} onClick={() => setKept(null)}>{kept}</div>}
@@ -7064,14 +7064,14 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
     if (!basket.length) return;
     await intake.saveMeal(mealName.trim() || SLOT[slot].label + ' · ' + basket[0].name, slot, basket);
     setNaming(false); setMealName('');
-    setMsg('Saved. Find it under Saved meals next time.');
+    setMsg('Saved. Find it under Meals next time.');
   };
   const saveProduct = async (prod, andAdd) => {
     const saved = await intake.saveProduct(prod);
     setEditing(null); setTab('products'); setQ('');
-    if (!saved) { setMsg('Not saved. You can keep up to ' + INTAKE_MAX_PRODUCTS + ' products; remove a few you no longer use, then try again.'); return; }
-    if (andAdd) { addItem({ name: saved.name, base: saved.n, src: 'Product', origin: 'p:' + saved.id }); setMsg('“' + saved.name + '” saved and added. Next time it’s one tap under Products.'); }
-    else setMsg('“' + saved.name + '” saved under Products.');
+    if (!saved) { setMsg('Not saved. You can keep up to ' + INTAKE_MAX_PRODUCTS + ' items; remove a few you no longer use, then try again.'); return; }
+    if (andAdd) { addItem({ name: saved.name, base: saved.n, src: 'Item', origin: 'p:' + saved.id }); setMsg('“' + saved.name + '” saved and added. Next time it’s one tap under Items.'); }
+    else setMsg('“' + saved.name + '” saved under Items.');
   };
   const deleteProduct = async (prod) => { setEditing(null); await intake.deleteProduct(prod); };
   return (
@@ -7089,7 +7089,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1.5px ' + (q ? WM.clay : WM.line), padding: '0 6px 0 14px', minHeight: 48 }}>
           <Ic d={IP.search} size={17} c={WM.ink3} />
-          <input value={q} onChange={e => setQ(e.target.value.slice(0, 80))} onKeyDown={e => { if (e.key === 'Enter') setDbRun(n => n + 1); }} placeholder="Search meals, products, foods" aria-label="Search meals, products and foods" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, minHeight: 44 }} />
+          <input value={q} onChange={e => setQ(e.target.value.slice(0, 80))} onKeyDown={e => { if (e.key === 'Enter') setDbRun(n => n + 1); }} placeholder="Search meals, items, foods" aria-label="Search meals, items and foods" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', outline: 'none', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, minHeight: 44 }} />
           {q && <button onClick={() => setQ('')} aria-label="Clear search" style={{ ...wBtn, width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={13} c={WM.ink3} sw={2} /></button>}
         </div>
 
@@ -7134,8 +7134,8 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
           );
         })()}
         <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 3, padding: 4, marginTop: 12, background: WM.peach2, borderRadius: 22 }}>
-          {[['saved', 'Saved', IP.bookmark], ['products', 'Products', IP.box], ['recent', 'Recent', IP.clock], ['hawker', 'Hawker', IP.bowl], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 48, borderRadius: 18, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 11.5, fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}><Ic d={ic} size={15} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
+          {[['saved', 'Meals', IP.bookmark], ['products', 'Items', IP.box], ['recent', 'Recent', IP.clock], ['hawker', 'Hawker', IP.bowl], ['quick', 'Quick', IP.pencil]].map(([k, l, ic]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 48, borderRadius: 18, background: tab === k ? WM.card : 'transparent', color: tab === k ? (k === 'products' ? WM.olive2 : WM.clay2) : WM.ink2, fontSize: 11.5, fontWeight: 600, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3 }}><Ic d={ic} size={15} c={tab === k ? (k === 'products' ? WM.olive2 : WM.clay2) : WM.ink2} />{l}</button>
           ))}
         </div>
 
@@ -7152,13 +7152,13 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '48%', overflowY: 'auto' }}>
         {msg && <div key={msg} className="fl-toast" style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{msg}</div>}
         {basket.length === 0 ? (
-          <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a product, a recent food or a hawker dish, or search — it lands here.</span>
+          <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, an item, a recent food or a hawker dish, or search — it lands here.</span>
         ) : basket.map((b, i) => (
           <div key={b.key || i} className="fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {intake.photosOk && !(b.photos || []).length && basketProdPh[String(b.name || '').trim().toLowerCase()] && <PhotoPeek p={{ ...basketProdPh[String(b.name || '').trim().toLowerCase()], caption: b.name }} size={32} radius={16} label={'View picture of ' + b.name} />}
             {intake.photosOk && !(b.photos || []).length && !basketProdPh[String(b.name || '').trim().toLowerCase()] && <button onClick={() => { phKey.current = b.key; phInp.current && phInp.current.click(); }} aria-label={'Add a photo of ' + b.name} title="Add a photo" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.camera} size={15} c={WM.clay2} /></button>}
-            <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + srcName(b.src)}</span> : null}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: Math.max(0.25, Math.round((x.qty - 0.5) * 4) / 4 || 0.25) } : x))} aria-label={'Less ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>−</button>
               <span style={{ fontFamily: WM_MONO, fontSize: 12.5, minWidth: 30, textAlign: 'center' }}>{fracLabel(b.qty)}</span>
@@ -7278,7 +7278,7 @@ function intakeFavourites(intake, max) {
   const u = intakeUsage();
   const out = [];
   (intake.saved || []).forEach(m => out.push({ key: 'm:' + m.id, kind: 'meal', name: m.name, uses: u['m:' + m.id] || 0, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
-  intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Product' }] }));
+  intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Item' }] }));
   const hid = intakeHidden();
   const used = out.filter(x => x.uses > 0 && !hid[x.key]).sort((a, b) => b.uses - a.uses);
   const fill = out.filter(x => x.kind === 'meal' && !x.uses && !hid[x.key]);
@@ -7381,6 +7381,8 @@ function IntakeAmt({ base, mult, k, size }) {
 // a value in the main metric, with its unit: "356 kcal", "474 ml", "15 g protein"
 function intakeMainAmt(v, k) { return v == null ? '—' : fmtAmt(v, k) + ' ' + (k === 'kcal' ? 'kcal' : NUT[k].u); }
 function productLabel(p) { return p.name; }
+// saved products are called items on screen; older logs say 'Product'
+function srcName(s) { return s === 'Product' ? 'Item' : s; }
 function productSub(p) {
   const bits = [p.brand, p.serving].filter(Boolean);
   if (p.n && p.n.protein != null) bits.push(fmtAmt(p.n.protein, 'protein') + ' g protein');
@@ -7641,11 +7643,11 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
         <div style={card}>
           {photosOk && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <MealPhotoPicker photos={photo ? [photo] : []} setPhotos={setPhotos} uid={uid} max={1} size={84} fields={{ _new: true }} onRemove={ph => { if (ph._new) removeMealPhotoFiles([ph]); }} addLabel="Add a picture of this product" pill="Add a picture" />
+              <MealPhotoPicker photos={photo ? [photo] : []} setPhotos={setPhotos} uid={uid} max={1} size={84} fields={{ _new: true }} onRemove={ph => { if (ph._new) removeMealPhotoFiles([ph]); }} addLabel="Add a picture of this item" pill="Add a picture" />
               <span style={{ flex: 1, fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>{photo ? 'Shown every time you log it — the same picture, nothing uploaded again.' : 'A picture of the pack or what it looks like. It shows every time you log it.'}</span>
             </div>
           )}
-          <WInput value={name} onChange={setName} placeholder="Product name, e.g. Ensure Plus (vanilla)" label="Product name" />
+          <WInput value={name} onChange={setName} placeholder="Item name, e.g. Ensure Plus (vanilla)" label="Item name" />
           <div style={{ display: 'flex', gap: 8 }}>
             <WInput value={brand} onChange={setBrand} placeholder="Brand" label="Brand" />
             <WInput value={serving} onChange={setServing} placeholder="Serving, e.g. 1 bottle · 200 ml" label="One serving" />
@@ -7676,7 +7678,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   );
   return (
     <div className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={p0.by ? 'Shared product' : p0.id && !p0.sample ? 'Edit product' : p0.sample ? (p0.core ? 'Built-in product' : 'Sample product') : 'New product'} backLabel="Back to log" />
+      <WTop onBack={onClose} title={p0.by ? 'Shared item' : p0.id && !p0.sample ? 'Edit item' : p0.sample ? (p0.core ? 'Built-in item' : 'Sample item') : 'New item'} backLabel="Back to log" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {p0.sample && <div style={{ fontSize: 12.5, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{p0.core ? 'Built in. Saving it makes it yours' : 'A sample. Saving it makes it yours'}, so you can correct it from your own pack.</div>}
         {p0.by && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{'Shared by ' + p0.by + '. Saving makes your own copy; theirs stays as it is.'}</div>}
@@ -7684,9 +7686,9 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
         {p0.id || p0.name ? <>{formCard}{fastFill}</> : <>{fastFill}{formCard}</>}
       </div>
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', gap: 8, alignItems: 'center' }}>
-        {onDelete && (p0.id) && <button onClick={() => { if (confirmDel) onDelete(p0); else setConfirmDel(true); }} aria-label={confirmDel ? 'Tap again to remove this product' : 'Remove this product'} style={{ ...wBtn, minHeight: 46, minWidth: 46, padding: '0 8px', borderRadius: 23, fontSize: 13, fontWeight: 600, color: WM.clay2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{confirmDel ? 'Remove?' : <Ic d={IP.trash} size={17} c={WM.ink3} />}</button>}
+        {onDelete && (p0.id) && <button onClick={() => { if (confirmDel) onDelete(p0); else setConfirmDel(true); }} aria-label={confirmDel ? 'Tap again to remove this item' : 'Remove this item'} style={{ ...wBtn, minHeight: 46, minWidth: 46, padding: '0 8px', borderRadius: 23, fontSize: 13, fontWeight: 600, color: WM.clay2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{confirmDel ? 'Remove?' : <Ic d={IP.trash} size={17} c={WM.ink3} />}</button>}
         {!noAdd && <WPill kind="ghost" onClick={() => save(false)} disabled={!ok} style={{ flex: '0 0 auto', fontSize: 14.5 }}>Save</WPill>}
-        {noAdd ? <WPill onClick={() => save(false)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.box} size={16} c={WM.cream} sw={2} />Save product</WPill>
+        {noAdd ? <WPill onClick={() => save(false)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.box} size={16} c={WM.cream} sw={2} />Save item</WPill>
           : <WPill onClick={() => save(true)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Save & add 1</WPill>}
       </div>
     </div>
@@ -7694,48 +7696,68 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
 }
 
 // ── the Products tab inside Log food ─────────────────────────────────────
-function ProductsList({ intake, onAdd, onEdit, onNew }) {
+function ProductsList({ intake, onAdd, onEdit, onNew, added, foot }) {
   const [q, setQ] = React.useState('');
   const all = intakeProducts(intake);
   const t = q.trim().toLowerCase();
   const list = t ? all.filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(t)) : all;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <IntakeKindNote kind="item" />
       <div style={{ display: 'flex', gap: 8 }}>
-        {all.length > 5 ? <WInput value={q} onChange={setQ} placeholder="Find a product" label="Find a product" /> : <span style={{ flex: 1, fontSize: 13, color: WM.ink2, alignSelf: 'center', lineHeight: 1.4 }}>Drinks, bars, powders — saved once, logged by the serving.</span>}
-        <WPill onClick={onNew} style={{ flex: '0 0 auto', minHeight: 44, fontSize: 14, padding: '0 16px' }}><Ic d={IP.plus} size={15} c={WM.cream} sw={2.2} />New</WPill>
+        {all.length > 5 ? <WInput value={q} onChange={setQ} placeholder="Find an item" label="Find an item" /> : <span style={{ flex: 1 }} />}
+        {onNew && <WPill onClick={onNew} style={{ flex: '0 0 auto', minHeight: 44, fontSize: 14, padding: '0 16px' }}><Ic d={IP.plus} size={15} c={WM.cream} sw={2.2} />New</WPill>}
       </div>
       {list.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6, position: 'relative' }}>
           {p.photo && (p.photo.t || p.photo.f) && <span style={{ position: 'absolute', left: 8, top: 0, bottom: 0, display: 'flex', alignItems: 'center', zIndex: 1 }}><PhotoPeek p={{ ...p.photo, caption: p.name }} size={40} radius={10} label={'View picture of ' + p.name} /></span>}
-          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id, photo: p.photo || null })} aria-label={added ? (added.includes(p.name) ? p.name + ', added' : 'Add ' + p.name) : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && !p.core && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productSub(p)}</span>
             </span>
             <IntakeAmt base={p.n} />
-            <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={14} c={WM.clay2} sw={2.2} /></span>
+            {added && added.includes(p.name)
+              ? <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.olive, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.check} size={14} c={WM.cream} sw={2.4} /></span>
+              : <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={14} c={WM.clay2} sw={2.2} /></span>}
           </button>
-          <button onClick={() => onEdit(p)} aria-label={'Edit ' + p.name} style={{ ...wBtn, width: 40, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={15} c={WM.ink3} sw={1.6} /></button>
+          {onEdit && <button onClick={() => onEdit(p)} aria-label={'Edit ' + p.name} style={{ ...wBtn, width: 40, borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={15} c={WM.ink3} sw={1.6} /></button>}
         </div>
       ))}
-      {t && !list.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>No product called that. Tap New to add it.</span>}
-      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '4px 2px', lineHeight: 1.5 }}>Tap a product to add one serving; use − / + below for half or double. The pencil shows where its numbers came from.</span>
+      {t && !list.length && <span style={{ fontSize: 13, color: WM.ink3, padding: 6 }}>{onNew ? 'No item called that. Tap New to add it.' : 'No item called that.'}</span>}
+      <span style={{ fontSize: 11.5, color: WM.ink3, padding: '4px 2px', lineHeight: 1.5 }}>{foot || 'Tap an item to add one serving; use − / + below for half or double. The pencil shows where its numbers came from.'}</span>
     </div>
   );
 }
 
+// what a meal is, what an item is: the same words, colours and icons everywhere
+function IntakeKindNote({ kind }) {
+  const item = kind === 'item';
+  return (
+    <div role="note" aria-label={item ? 'What an item is' : 'What a meal is'} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 16, background: item ? WM.oliveT : WM.peach4, boxShadow: 'inset 0 0 0 1px ' + (item ? 'rgba(90,110,60,0.28)' : 'rgba(168,64,28,0.22)') }}>
+      <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={item ? IP.box : IP.bookmark} size={16} c={item ? WM.olive2 : WM.clay2} sw={1.9} /></span>
+      <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.4 }}>
+        <strong style={{ color: item ? WM.olive2 : WM.clay2 }}>{item ? 'Items' : 'Meals'}</strong>
+        {item ? ' are one food each — a drink, a bar, a scoop, a dish — logged by the serving.' : ' are a few foods eaten together, saved as one and added all at once.'}
+      </span>
+    </div>
+  );
+}
 function SavedMealsList({ intake, onUse, activeId }) {
   const [edit, setEdit] = React.useState(null);
   const [draft, setDraft] = React.useState('');
   const [confirm, setConfirm] = React.useState(null);
   if (!intake.saved.length) return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <IntakeKindNote kind="meal" />
     <div style={{ padding: '18px 14px', borderRadius: 18, background: WM.card, border: '1px dashed ' + WM.track, fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>
       No saved meals yet. Build a meal below and tap <strong>Save</strong>, or open a meal on the Intake page and tap <strong>Save this meal</strong>. Then it’s one tap next time.
+    </div>
     </div>
   );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <IntakeKindNote kind="meal" />
       {intake.saved.map(m => {
         const kc = (m.items || []).reduce((s, it) => s + ((it.base && it.base.kcal) || 0) * (Number(it.qty) || 1), 0);
         const s = SLOT[m.slot] || SLOT.lunch;
@@ -7790,7 +7812,7 @@ function FoodRow({ f, onAdd, sub }) {
     <button onClick={onAdd} style={{ ...wBtn, minHeight: 52, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-        <span style={{ fontSize: 11.5, color: WM.ink3 }}>{sub || ((f.src || 'Yours') + (f.base && f.base.protein != null ? ' · ' + fmtInt(f.base.protein) + ' g protein' : ''))}</span>
+        <span style={{ fontSize: 11.5, color: WM.ink3 }}>{sub || ((srcName(f.src) || 'Yours') + (f.base && f.base.protein != null ? ' · ' + fmtInt(f.base.protein) + ' g protein' : ''))}</span>
       </span>
       <IntakeAmt base={f.base} />
       <span style={{ width: 30, height: 30, borderRadius: 15, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={14} c={WM.clay2} sw={2.2} /></span>
@@ -8066,10 +8088,10 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {meals.length > 0 && head('Saved meals', IP.bookmark)}
       {meals.map(m => <FoodRow key={m.id} f={{ name: m.name, base: intakeMealBase(m.items) }} sub={'Saved meal · ' + (m.items || []).length + ' item' + ((m.items || []).length === 1 ? '' : 's')} onAdd={() => onUseSaved(m)} />)}
-      {prods.length > 0 && head('Products', IP.box)}
-      {prods.map(p => <FoodRow key={p.id} f={{ name: p.name, base: p.n }} sub={'Product · ' + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} />)}
+      {prods.length > 0 && head('Items', IP.box)}
+      {prods.map(p => <FoodRow key={p.id} f={{ name: p.name, base: p.n }} sub={'Item · ' + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id })} />)}
       {foods.length > 0 && head('Your foods', IP.clock)}
-      {foods.map((f, i) => <FoodRow key={'f' + i} f={f} sub={(f.src || 'Yours') + ' · as you logged it'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+      {foods.map((f, i) => <FoodRow key={'f' + i} f={f} sub={(srcName(f.src) || 'Yours') + ' · as you logged it'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
       {hawk.length > 0 && head('Hawker & kopitiam · Singapore', IP.bowl)}
       {hawk.map(d => <FoodRow key={d.id} f={{ name: d.name, base: d.n }} sub={sgDishSub(d)} onAdd={() => onAdd(sgDishItem(d))} />)}
       {!meals.length && !prods.length && !foods.length && !hawk.length && <span style={{ fontSize: 13, color: WM.ink3, padding: '6px 2px' }}>Nothing of yours, and no hawker dish, matches “{q}”.</span>}
@@ -10448,6 +10470,16 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     );
   };
   const [dishSheet, setDishSheet] = React.useState(null); // {index} | {index:-1}
+  // dishes from your saved items: their numbers and their picture come too
+  const [itemSheet, setItemSheet] = React.useState(false);
+  const itemPics = intake ? intakeProductPhotos(intake) : {};
+  const itemPic = (name) => itemPics[String(name || '').trim().toLowerCase()] || null;
+  const hasDish = (name) => v.dishes.some(d => d.name.trim().toLowerCase() === String(name || '').trim().toLowerCase());
+  const addFromItem = (it) => {
+    if (hasDish(it.name)) return;
+    setV(x => x.dishes.some(d => d.name.trim().toLowerCase() === it.name.trim().toLowerCase()) ? x : ({ ...x, dishes: x.dishes.concat([{ name: it.name, base: it.base || null, src: 'Item', eaters: x.people.map((_, i) => i) }]) }));
+    flHaptic('light');
+  };
   const [renaming, setRenaming] = React.useState(null);
   const [nameDraft, setNameDraft] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -10539,7 +10571,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const keepMeal = async () => {
     const items = mealFor(meIdx).map(it => ({ ...it, photos: dishPics(it.name) }));
     if (!items.length) return;
-    try { await intake.saveMeal(place.name, slot, items); setKept('“' + place.name + '” saved as a meal. Find it under Saved when you log food.'); flHaptic('success'); }
+    try { await intake.saveMeal(place.name, slot, items); setKept('“' + place.name + '” saved as a meal. Find it under Meals when you log food.'); flHaptic('success'); }
     catch (e) { setKept('Couldn’t save the meal. Try again.'); }
   };
   const keepProduct = (name) => {
@@ -10551,7 +10583,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   return (
     <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, position: 'relative' }}>
       {prodDraft && intake && <ProductEditor product={prodDraft} noAdd uid={intake.uid} photosOk={intake.productPhotosOk} canShare={intake.productsShared} onClose={() => setProdDraft(null)}
-        onSave={async (prod) => { const sv = await intake.saveProduct(prod); setProdDraft(null); setKept(sv ? '“' + sv.name + '” saved as a product. Find it under Products when you log food.' : 'Not saved: you have the most products you can keep.'); }} />}
+        onSave={async (prod) => { const sv = await intake.saveProduct(prod); setProdDraft(null); setKept(sv ? '“' + sv.name + '” saved as an item. Find it under Items when you log food.' : 'Not saved: you have the most items you can keep.'); }} />}
       <WTop onBack={onClose} title={place.name} backLabel="Back to the place" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{isNew ? 'New visit' : 'Visit'}</span>} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* 1 · when */}
@@ -10621,13 +10653,14 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
         </VisitStep>
 
         {/* 3 · what */}
-        <VisitStep n={3} title="What you ate" prompt={v.dishes.length ? (v.people.length > 1 ? 'Tap the faces to show who shared each dish.' : null) : 'Type each dish and add it, one at a time.'} done={v.dishes.length > 0}>
+        <VisitStep n={3} title="What you ate" prompt={v.dishes.length ? (v.people.length > 1 ? 'Tap the faces to show who shared each dish.' : null) : 'Type each dish, or add from your saved items.'} done={v.dishes.length > 0}>
           {v.dishes.map((d, di) => (
             <div key={di} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {itemPic(d.name) && !dishPhotos(d.name).length && <PhotoPeek p={{ ...itemPic(d.name), caption: d.name }} size={40} radius={10} label={'View picture of ' + d.name} />}
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 14.5, fontWeight: 600 }}>{d.name}</span>
-                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{d.base && d.base.kcal != null ? fmtInt(d.base.kcal) + ' kcal whole dish · ' + (d.src || 'Yours') : 'No numbers yet'}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{d.base && d.base.kcal != null ? fmtInt(d.base.kcal) + (srcName(d.src) === 'Item' ? ' kcal a serving · ' : ' kcal whole dish · ') + (srcName(d.src) || 'Yours') : 'No numbers yet'}</span>
                 </span>
                 <button onClick={() => setDishSheet({ index: di })} style={{ ...wBtn, minHeight: 36, padding: '0 10px', borderRadius: 18, background: d.base && d.base.kcal != null ? WM.peach2 : WM.clay, color: d.base && d.base.kcal != null ? WM.ink2 : WM.cream, fontSize: 12.5, fontWeight: 600 }}>{d.base && d.base.kcal != null ? 'Numbers' : 'Add numbers'}</button>
                 <button onClick={() => set({ dishes: v.dishes.filter((_, i) => i !== di) })} aria-label={'Remove ' + d.name} style={{ ...wBtn, width: 30, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
@@ -10643,6 +10676,16 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
             </div>
           ))}
           <DishAdder onAdd={(name) => set({ dishes: v.dishes.concat([{ name, base: null, src: null, eaters: v.people.map((_, i) => i) }]) })} onSearch={(name) => setDishSheet({ index: -1, name })} />
+          {intake && !intake.missing && (
+            <button type="button" onClick={() => setItemSheet(true)} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 50, padding: '6px 14px 6px 8px', borderRadius: 18, background: WM.oliveT, boxShadow: 'inset 0 0 0 1px rgba(90,110,60,0.28)', textAlign: 'left' }}>
+              <span style={{ width: 34, height: 34, borderRadius: 17, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.box} size={17} c={WM.olive2} sw={1.9} /></span>
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <span style={{ fontSize: 14, fontWeight: 700, color: WM.olive2 }}>Add from my saved items</span>
+                <span style={{ fontSize: 11.5, color: WM.ink2 }}>With their numbers and pictures</span>
+              </span>
+              <Ic d={IP.plus} size={15} c={WM.olive2} sw={2.2} />
+            </button>
+          )}
           {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
           {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. Photos are made small on your phone, and location details are taken off.</span>}
 
@@ -10682,10 +10725,10 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
                   {mine && intake && !intake.missing && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
                       <KeepChoices title="Keep for next time"
-                        onMeal={keepMeal} mealSub={'All ' + items.length + (items.length === 1 ? ' dish' : ' dishes') + ' you had, with their photos, as one meal. Find it under Saved.'}
-                        onProduct={() => items.length === 1 ? keepProduct(items[0].name) : setPickDish(x => !x)} productSub={items.length === 1 ? '“' + items[0].name + '” on its own, logged by the serving. Find it under Products.' : 'One dish on its own, logged by the serving. Find it under Products.'} />
+                        onMeal={keepMeal} mealSub={'All ' + items.length + (items.length === 1 ? ' dish' : ' dishes') + ' you had, with their photos, as one meal. Find it under Meals.'}
+                        onProduct={() => items.length === 1 ? keepProduct(items[0].name) : setPickDish(x => !x)} productSub={items.length === 1 ? '“' + items[0].name + '” on its own, logged by the serving. Find it under Items.' : 'One dish on its own, logged by the serving. Find it under Items.'} />
                       {pickDish && items.length > 1 && (
-                        <div role="group" aria-label="Which dish to save as a product" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        <div role="group" aria-label="Which dish to save as an item" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                           <span style={{ fontSize: 12.5, color: WM.ink2 }}>Which dish?</span>
                           {items.map((it, i) => <button key={i} onClick={() => { setPickDish(false); keepProduct(it.name); }} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: WM.oliveT, boxShadow: 'inset 0 0 0 1px rgba(90,110,60,0.28)', fontSize: 13, fontWeight: 600, color: WM.olive2 }}>{it.name}</button>)}
                         </div>
@@ -10748,6 +10791,15 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
       <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}>
         <WPill onClick={save} disabled={busy} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />{busy && photosBusy ? 'Saving photos…' : 'Save visit'}</WPill>
       </div>
+      {itemSheet && intake && (
+        <WSheet title="Your saved items" onClose={() => setItemSheet(false)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: WM_SANS, color: WM.ink }}>
+            <ProductsList intake={intake} onAdd={addFromItem} added={v.dishes.map(d => d.name)}
+              foot={'Tap an item to put it down as a dish at ' + place.name + '. Add as many as you like.'} />
+            <WPill onClick={() => setItemSheet(false)} style={{ width: '100%' }}><Ic d={IP.check} size={16} c={WM.cream} sw={2.2} />{'Done' + (v.dishes.length ? ' · ' + v.dishes.length + (v.dishes.length === 1 ? ' dish' : ' dishes') : '')}</WPill>
+          </div>
+        </WSheet>
+      )}
       {dishSheet && (
         <WSheet title={dishSheet.index >= 0 ? 'Numbers for ' + v.dishes[dishSheet.index].name : 'Find a dish'} onClose={() => setDishSheet(null)}>
           <DishNumbers intake={intake} initial={dishSheet.index >= 0 ? v.dishes[dishSheet.index].name : dishSheet.name} current={dishSheet.index >= 0 ? v.dishes[dishSheet.index] : null}
@@ -10778,7 +10830,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: WM_SANS, color: WM.ink }}>
       {current && current.base && current.base.kcal != null && (
-        <div style={{ padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 13, color: WM.olive2 }}>{'Now: ' + fmtInt(current.base.kcal) + ' kcal' + (current.base.protein != null ? ' · ' + fmtInt(current.base.protein) + ' g protein' : '') + ' · ' + (current.src || 'Yours')}</div>
+        <div style={{ padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 13, color: WM.olive2 }}>{'Now: ' + fmtInt(current.base.kcal) + ' kcal' + (current.base.protein != null ? ' · ' + fmtInt(current.base.protein) + ' g protein' : '') + ' · ' + (srcName(current.src) || 'Yours')}</div>
       )}
       <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
         {[['search', 'Look up', IP.search], ['quick', 'Type numbers', IP.pencil]].map(([k, l, ic]) => (
