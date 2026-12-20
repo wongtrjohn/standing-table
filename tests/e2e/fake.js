@@ -34,6 +34,7 @@
       out = t.filter(match);
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
+    if (window.__noNotifications && this.name === 'notifications') return { data: null, error: { message: 'relation "public.notifications" does not exist' } };
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
     if (window.__noProductsTable && this.name === 'products') return { data: null, error: { message: 'relation "public.products" does not exist' } };
     if ((window.__noPhotos || window.__noProductPhotos) && this.name === 'products' && /photo/.test(this.cols || '')) return { data: null, error: { message: 'column "photo" does not exist' } };
@@ -107,6 +108,13 @@
         return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, from: g.from_day, goals: g.goals, since: add(lo, 1),
           more: mine.some(e => e.day <= lo && (!g.from_day || e.day >= g.from_day)),
           entries: mine.filter(e => e.day > lo && e.day <= a.p_until).map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n })) })), error: null };
+      }
+      // joining a shared list with its code (the database function the app calls)
+      if (fn === 'join_table_by_code') {
+        const t = tbl('shared_tables').find(x => x.code === String((args || {}).p_code || '').toUpperCase());
+        if (!t) return { data: { error: 'No list with that code.' }, error: null };
+        if (!tbl('shared_table_members').some(m => m.table_id === t.id && m.user_id === 'me')) tbl('shared_table_members').push({ table_id: t.id, user_id: 'me' });
+        return { data: { id: t.id, name: t.name }, error: null };
       }
       return { data: null, error: null };
     },

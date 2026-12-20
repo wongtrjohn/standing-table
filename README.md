@@ -72,6 +72,22 @@ A visit photo chosen this way stays with its visit and keeps its files even if i
 the visit. "Add" puts new photos on the place itself (up to six). A visit has "Other Photos" at the
 bottom for anything that isn't one dish. Any photo thumbnail opens big when tapped.
 
+`notifications.sql` turns on notifications: a bell on Home with a count, a banner when a new one comes
+in while the app is open, and an inbox. You can only notify someone you share a list with, and at most
+100 a day. They come from:
+- **A visit.** Add someone to "Who came" from the suggestions (people on a list with you) and save: they
+  get "Did you eat at … with …?". It opens your review and the dishes they had, with their share ticked,
+  to add to their food log. Then "Yes — add to my reviews" puts the place under Visited with that visit,
+  the food filled in and no score yet, or "No". Each person is notified once per visit.
+- **A list.** A shared list's Invite lists the people you share other lists with: Invite sends them the list,
+  and Join adds them in one tap. The invite link still works for anyone else.
+- **Food.** Sharing your meals with someone (Intake → Sharing → People), and publishing nutrition goals
+  to your lists (the first time), notifies them.
+The app checks for new ones every minute and when it comes back to the front (instantly where Supabase
+Realtime is on). The inbox can also ask for browser alerts while the app is in the background; alerts on a
+phone with the app closed would need web push, which isn't set up. Without the SQL there is no bell and
+Invite copies the link as before.
+
 ## Hawker dishes
 
 The Hawker tab and food search use `sg-foods.json`: about 1,700 dishes, snacks, desserts and drinks from the
@@ -96,7 +112,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), shrinking older stored photos, and the app before `links.sql` and the photo SQL have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), shrinking older stored photos, and the app before `links.sql`, the photo SQL and `notifications.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
