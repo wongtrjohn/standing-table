@@ -1,6 +1,6 @@
 -- Meal photos — Supabase schema changes
 -- ===========================================================================
--- Run this in the Supabase SQL editor (after intake.sql). Idempotent — safe to re-run.
+-- Run this in the Supabase SQL editor (after intake.sql), then item_photos.sql. Idempotent — safe to re-run.
 -- Until it has run, the app hides the photo buttons on visits and meals.
 --
 -- Photos are made small on the phone before they're stored: a full version
@@ -12,7 +12,8 @@
 -- 1) Photos on a visit (your review): [{ id, t: thumbnail url, f: full url, dish }]
 alter table public.visits add column if not exists photos jsonb not null default '[]'::jsonb;
 
--- 2) Photos on a meal in Intake (one row per day and meal) ---------------------
+-- 2) Photos on a meal in Intake (one row per day and meal) — replaced by photos on each
+--    item (item_photos.sql moves them); kept so that step can find them ------------
 create table if not exists public.intake_photos (
   id         uuid primary key default gen_random_uuid(),
   owner      uuid not null references auth.users(id) on delete cascade,

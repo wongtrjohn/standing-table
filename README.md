@@ -36,12 +36,19 @@ those days and your goals, never weight, places or reviews.
 You pick someone on a shared list with you, from all days or a day you choose, and they see your meals
 in their Intake under Shared with you while it's on. It goes one way, and stops if you no longer share a list.
 
-`meal_photos.sql` (run after `intake.sql`) turns on meal photos: up to 6 on a visit (each can be
-tagged with a dish) and on any meal in Intake. A meal also shows the photos of the visit it came from.
+`rename_clear_whey.sql` (one-off) renames food logged as "Clear Whey Isolate (Peach Tea)" to
+"MyProtein Clear Whey (Peach Tea)" everywhere it's stored: logged items, saved meals, your copies of the
+product and hidden one-tap suggestions.
+
+`meal_photos.sql` then `item_photos.sql` (run after `intake.sql`) turn on food photos. A photo belongs
+to what you ate: each item in Intake can have its own (add one while logging, or from the item's sheet),
+and on a visit each dish can, with a tick for "Include in review?" (only those show in the review).
+An item logged from a visit also shows its dish's photos. `item_photos.sql` moves any photos added to a
+whole meal before this onto that meal's first item.
 The phone shrinks every photo before upload, whatever its size: a full photo of at most 1080 px and
 110 KB plus a 300 px thumbnail of at most 16 KB, as WebP (JPEG where WebP isn't available), with location
 and camera details removed. The SQL also makes the `photos` bucket refuse anything over 300 KB or not
-WebP/JPEG, and lets you upload and delete in your own folder. Deleting a photo, visit or place deletes
+WebP/JPEG, and lets you upload and delete in your own folder. Deleting a photo, item, visit or place deletes
 its files. At about 120 KB a photo, Supabase's free 1 GB holds roughly 8,000 photos.
 Photos stored before this (older place photos, some straight from Google) are checked once on each
 phone a few seconds after the app opens, and any over budget are shrunk and saved back under the same
@@ -73,7 +80,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, meal photos (a 12 MP photo must upload small), shrinking older stored photos, and the app before `links.sql` and `meal_photos.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice), shrinking older stored photos, and the app before `links.sql` and the photo SQL have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
