@@ -32,9 +32,17 @@ summary → Sharing → Links. Each link covers the days you pick (all days, a r
 can be turned off and on, and opens at `/f/<code>` without signing in. Viewers get only the foods on
 those days and your goals, never weight, places or reviews.
 
-`meal_shares.sql` (run after `intake.sql`) turns on sharing with people: Intake → Sharing → People.
-You pick someone on a shared list with you, from all days or a day you choose, and they see your meals
-in their Intake under Shared with you while it's on. It goes one way, and stops if you no longer share a list.
+`meal_shares.sql` (run after `intake.sql`) turns on sharing with people, under Intake → Social.
+You pick someone on a shared list with you, and they see it in their Intake under Social → Shared with You
+while it's on. It goes one way, and stops if you no longer share a list.
+
+`social.sql` (run after `meal_shares.sql`) lets Social → Share share either your **Daily summary**
+(what you eat each day and how your goals went, from all days or a day you pick) or your
+**Nutrition goals**, each until you stop it, for a week, a month or until a day you pick. The person
+sharing with you opens to their Daily summary, with a picture of each food that has one (its photo or its
+product's picture; a food icon otherwise), or their nutrition goals, says how long each is shared, and
+offers to share yours back. A notification that someone shared opens Intake with Social open on them.
+Without it, Share shares the Daily summary until you stop, as before.
 
 `rename_clear_whey.sql` (one-off) renames food logged as "Clear Whey Isolate (Peach Tea)" to
 "MyProtein Clear Whey (Peach Tea)" everywhere it's stored: logged items, saved meals, your copies of the
@@ -71,6 +79,11 @@ display photo is the place's first photo, so it's what lists, the map and the to
 A visit photo chosen this way stays with its visit and keeps its files even if it later leaves
 the visit. "Add" puts new photos on the place itself (up to six). A visit has "Other Photos" at the
 bottom for anything that isn't one dish. Any photo thumbnail opens big when tapped.
+
+Adding a place, to your journal or a shared list, puts it on the wishlist; both use the same form.
+The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went — log
+the visit" or, on a shared list, "We went", which opens the same visit form. That form goes in numbered
+steps; an answered step (the meal, the bill) folds to one line, with "Change" to open it again.
 
 `notifications.sql` turns on notifications: a bell on Home with a count, a banner when a new one comes
 in while the app is open, and an inbox. You can only notify someone you share a list with, and at most
@@ -112,7 +125,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), shrinking older stored photos, and the app before `links.sql`, the photo SQL and `notifications.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

@@ -73,7 +73,7 @@ const seedB = `(() => {
   await p2.getByRole('button', { name: /^Notifications/ }).click(); await W2(800);
   const inbox = p2.getByRole('dialog', { name: 'Notifications' });
   const txt = await inbox.innerText();
-  c2('R4 the inbox lists them all, newest first', /Alex shared nutrition goals/.test(txt) && /Did you eat at Shiok Kitchen with Alex and Jamie\?/.test(txt) && /Alex invited you to “Brunch club”/.test(txt) && /Alex is sharing their food log with you/.test(txt), txt.slice(0, 500));
+  c2('R4 the inbox lists them all, newest first', /Alex shared nutrition goals/.test(txt) && /Did you eat at Shiok Kitchen with Alex and Jamie\?/.test(txt) && /Alex invited you to “Brunch club”/.test(txt) && /Alex shared their daily summary with you/.test(txt), txt.slice(0, 500));
   await W2(600);
   let st = await d2(() => window.__db.notifications.map(n => [n.id, !!n.read_at, n.answer]));
   c2('R5 opening the inbox marks them read; the two questions still wait for an answer', st.every(x => x[1]) && await p2.getByRole('button', { name: 'Notifications, 2 new' }).count() === 0, st);

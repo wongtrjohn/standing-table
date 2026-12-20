@@ -2654,7 +2654,9 @@ function AFError({ text }) {
 
 // ── the form ──────────────────────────────────────────────────────────────
 // place: existing place to edit, or null for new. forceStatus: open straight into review mode.
-function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
+// one form for a place, in your journal or on a shared list (shared). A new place always goes
+// on the wishlist: the visit (when, the meal, who came, what you ate, the verdict) comes with "We went".
+function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
   const cuisines = Object.keys(window.CUISINE_META);
   const [d, setD] = React.useState(() => ({
     name: '', address: '', cuisine: 'Italian', hood: '', price: 2,
@@ -2665,6 +2667,8 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
     ...(prefill || {}),
     ...(place || {}),
     ...(forceStatus ? { status: forceStatus } : {}),
+    ...(!place && !forceStatus ? { status: 'want', date: null } : {}),
+    ...(shared && place ? { status: place.baseStatus || place.status } : {}),
   }));
   const [tagText, setTagText] = React.useState((place && place.tags || []).join(', '));
   const [err, setErr] = React.useState(null);
@@ -2685,6 +2689,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
   const save = () => {
     if (!d.name.trim()) { setErr('Give the place a name first.'); return; }
     const tags = tagText.split(',').map(t => t.trim()).filter(Boolean);
+    if (shared) { onSave({ ...d, name: d.name.trim(), hood: d.hood.trim(), tags }); return; }
     onSave({
       ...d,
       name: d.name.trim(), hood: d.hood.trim(), tags,
@@ -2698,7 +2703,9 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
   };
   const reviewFlow = !!(place && forceStatus === 'reviewed');
   const fromGoogle = !place && !!(prefill && prefill.name);
-  const title = place ? (reviewFlow && place.status !== 'reviewed' ? 'Your review' : 'Edit place') : 'New place';
+  const title = place ? (reviewFlow && place.status !== 'reviewed' ? 'Your review' : 'Edit place') : (shared ? 'Add to the list' : 'New place');
+  // the visit part shows once you've been ("We went"), never for a new place or on a shared list
+  const showVisit = !shared && (d.status !== 'want' || (place && place.status !== 'want'));
   const verdictSection = reviewed ? (
           <AFSection title="The verdict" first={reviewFlow}>
             <AFOverall value={overall} />
@@ -2763,7 +2770,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
               <AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
             </AFField>
           </div>
-          <AFField label="Address" hint={d.lat != null ? 'On your map.' : 'Optional — it puts the place on your map.'}>
+          <AFField label="Address" hint={d.lat != null ? (shared ? 'On the map.' : 'On your map.') : 'Optional — it puts the place on ' + (shared ? 'the map.' : 'your map.')}>
             <AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
           </AFField>
           <AFField label="Website">
@@ -2774,7 +2781,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
           </AFField>
         </AFSection>
 
-        <AFSection title="Your visit">
+        {showVisit && <AFSection title="Your visit">
           <AFField label="Where it stands">
             <AFSegment options={[['want', 'Wishlist'], ['visited', 'Visited'], ['reviewed', 'Reviewed']]} value={d.status} onChange={k => set({ status: k })} />
           </AFField>
@@ -2792,18 +2799,20 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
           {dated && (
             <AFSpend spent={d.spent} people={d.people} onSpent={v => set({ spent: v })} onPeople={v => set({ people: v })} />
           )}
-        </AFSection>
+        </AFSection>}
+        {!place && !shared && <AFNote>It goes on your wishlist. When you’ve been, tap “I went — log the visit” on its page for the meal, who came, what you ate and your verdict.</AFNote>}
+        {!place && shared && <AFNote>It goes on the list’s wishlist. When you’ve been, tap “We went” on its page for the meal, who came, what you ate and your verdict.</AFNote>}
 
-        {!reviewFlow && verdictSection}
+        {!reviewFlow && !shared && verdictSection}
 
         <AFSection title="Notes">
           <AFField label="Order this">
-            <AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The dish to come back for"
+            <AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder={shared ? 'The dish everyone should try' : 'The dish to come back for'}
               className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19, fontStyle: d.dish ? 'italic' : 'normal' }} />
           </AFField>
-          <AFField label="Field note">
-            <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={4}
-              placeholder="What you'd tell a friend…" style={afAreaStyle}></textarea>
+          <AFField label={shared ? 'Note' : 'Field note'}>
+            <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={shared ? 3 : 4}
+              placeholder={shared ? 'Why it’s on the list…' : 'What you’d tell a friend…'} style={afAreaStyle}></textarea>
           </AFField>
           <AFField label="Tags" hint="Separate with commas.">
             <AFInput value={tagText} onChange={e => setTagText(e.target.value)} placeholder="Natural wine, Walk-in" />
@@ -2813,7 +2822,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
         <AFSection title="Photos" note="up to three">
           <AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
         </AFSection>
-        <AFSaveBottom onSave={save} label={place ? 'Save changes' : 'Save place'} />
+        <AFSaveBottom onSave={save} label={place ? 'Save changes' : (shared ? 'Add to the list' : 'Save place')} />
       </div>
     </div>
   );
@@ -5036,67 +5045,8 @@ function SharedDetail({ p, onBack, onEdit, onVerdict, onVisited, onAddToMine, on
 
 // ── add / edit a shared place (basics only — verdicts are separate) ──────
 function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
-  const cuisines = Object.keys(window.CUISINE_META);
-  const [d, setD] = React.useState(() => ({
-    name: '', cuisine: 'Italian', hood: '', address: '', price: 2,
-    status: 'want', date: null, dish: '', note: '', tags: [], photos: [], website: '',
-    ...(prefill || {}), ...(place || {}),
-  }));
-  const [err, setErr] = React.useState(null);
-  const set = (patch) => setD(prev => ({ ...prev, ...patch }));
-  const save = () => {
-    if (!d.name.trim()) { setErr('Give the place a name first.'); return; }
-    onSave({ ...d, name: d.name.trim(), status: d.baseStatus || d.status });
-  };
-  const F = window;
-
-  return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
-      <F.AFTopBar title={place ? 'Edit place' : 'Add to the list'} onCancel={onCancel} onSave={save} />
-
-      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
-        <F.AFError text={err} />
-        <F.AFName value={d.name} onChange={v => { set({ name: v }); if (err) setErr(null); }} />
-        {!place && prefill && prefill.name && <F.AFNote>Filled in from Google.</F.AFNote>}
-
-        <F.AFSection title="The place" first>
-          <div style={{ display: 'flex', gap: 18 }}>
-            <F.AFField label="Cuisine" style={{ flex: 1 }}>
-              <F.AFSelect value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} options={cuisines} />
-            </F.AFField>
-            <F.AFField label="Area" style={{ flex: 1 }}>
-              <F.AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
-            </F.AFField>
-          </div>
-          <F.AFField label="Address" hint={d.lat != null ? 'On the map.' : 'Optional — it puts the place on the map.'}>
-            <F.AFInput value={d.address || ''} onChange={e => set({ address: e.target.value })} placeholder="Street address" />
-          </F.AFField>
-          <F.AFField label="Website">
-            <F.AFInput type="url" inputMode="url" value={d.website || ''} onChange={e => set({ website: e.target.value })} placeholder="https://…" />
-          </F.AFField>
-          <F.AFField label="Price">
-            <F.AFPrice value={d.price} onChange={v => set({ price: v })} />
-          </F.AFField>
-        </F.AFSection>
-
-        <F.AFSection title="For the group">
-          <F.AFField label="Order this">
-            <F.AFInput value={d.dish || ''} onChange={e => set({ dish: e.target.value })} placeholder="The dish everyone should try"
-              className="serif" style={{ fontFamily: '"Cormorant Garamond",Georgia,serif', fontSize: 19, fontStyle: d.dish ? 'italic' : 'normal' }} />
-          </F.AFField>
-          <F.AFField label="Note">
-            <textarea value={d.note || ''} onChange={e => set({ note: e.target.value })} rows={3}
-              placeholder="Why it's on the list…" style={F.afAreaStyle}></textarea>
-          </F.AFField>
-        </F.AFSection>
-
-        <F.AFSection title="Photos" note="up to three">
-          <F.AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
-        </F.AFSection>
-        <F.AFSaveBottom onSave={save} label={place ? 'Save changes' : 'Add to the list'} />
-      </div>
-    </div>
-  );
+  // the same form as the journal's, for the group (no visit or verdict here: those come with "We went")
+  return <window.AppForm shared place={place} prefill={prefill} onSave={onSave} onCancel={onCancel} />;
 }
 
 // ── your personal verdict on a shared place ───────────────────────────────
@@ -5613,6 +5563,8 @@ function useIntake(user) {
   // people you share your meals with, and people who share theirs with you (supabase/meal_shares.sql)
   const [viewers, setViewers] = React.useState(null);
   const [viewersMissing, setViewersMissing] = React.useState(false);
+  // social.sql: share your Daily summary and/or Nutrition goals, each until you stop or until a day
+  const [socialOk, setSocialOk] = React.useState(false);
   const [listMates, setListMates] = React.useState(null);
   const [sharedWithMe, setSharedWithMe] = React.useState([]);
   // products: their own table when supabase/products.sql has run, else kept in settings
@@ -5713,6 +5665,8 @@ function useIntake(user) {
     if (error) { if (intakeMissingTable(error)) { setViewersMissing(true); setViewers([]); } else setError('Could not load who you share with — ' + error.message); return; }
     setViewersMissing(false);
     setViewers(data || []);
+    const probe = await sb.from('intake_viewers').select('summary').limit(1);
+    setSocialOk(!probe.error);
   };
   // everyone on at least one shared list with you
   const loadListMates = async () => {
@@ -5727,13 +5681,31 @@ function useIntake(user) {
     const nm = {}; (pf.data || []).forEach(x => { nm[x.id] = x.name; });
     setListMates(others.map(id => ({ id, name: nm[id] || 'Someone' })).sort((a, b) => a.name.localeCompare(b.name)));
   };
+  // share with someone: p = { viewer, from_day, goals (the snapshot), summary, goal, until_day, goal_until }.
+  // Someone you already share with keeps what they have, plus what's added.
   const addViewer = async (p) => {
-    const row = { owner: user.id, viewer: p.viewer, from_day: p.from_day || null, active: true, goals: p.goals || null };
-    const { data, error } = await sb.from('intake_viewers').insert(row).select().single();
-    if (error) { if (intakeMissingTable(error)) setViewersMissing(true); else setError('Could not share with them — ' + (/row-level security/i.test(error.message || '') ? 'you need to be on a shared list together.' : error.message)); throw error; }
-    setViewers(prev => (prev || []).concat([data]));
-    if (window.flNotify) window.flNotify(p.viewer, 'food_share', { goals: !!p.goals, from_day: p.from_day || null }).catch(() => {});
-    return data;
+    const what = socialOk ? {
+      summary: p.summary !== false, goal: !!p.goal,
+      until_day: p.summary !== false ? (p.until_day || null) : null, goal_until: p.goal ? (p.goal_until || null) : null,
+    } : {};
+    const had = (viewers || []).find(x => x.viewer === p.viewer);
+    if (had) {
+      const patch = { active: true, goals: p.goals || had.goals || null };
+      if (socialOk) {
+        if (p.summary !== false) Object.assign(patch, { summary: true, until_day: what.until_day, from_day: p.from_day || null });
+        if (p.goal) Object.assign(patch, { goal: true, goal_until: what.goal_until });
+      } else patch.from_day = p.from_day || null;
+      await updateViewer(p.viewer, patch);
+    } else {
+      const row = { owner: user.id, viewer: p.viewer, from_day: p.from_day || null, active: true, goals: p.goals || null, ...what };
+      const { data, error } = await sb.from('intake_viewers').insert(row).select().single();
+      if (error) { if (intakeMissingTable(error)) setViewersMissing(true); else setError('Could not share with them — ' + (/row-level security/i.test(error.message || '') ? 'you need to be on a shared list together.' : error.message)); throw error; }
+      setViewers(prev => (prev || []).concat([data]));
+    }
+    if (window.flNotify) window.flNotify(p.viewer, 'food_share', socialOk
+      ? { summary: p.summary !== false, goal: !!p.goal, from_day: p.from_day || null, until_day: what.until_day || null, goal_until: what.goal_until || null }
+      : { goals: !!p.goals, summary: true, from_day: p.from_day || null }).catch(() => {});
+    return true;
   };
   const updateViewer = async (viewer, patch) => {
     const p = { ...patch, updated_at: new Date().toISOString() };
@@ -5747,11 +5719,17 @@ function useIntake(user) {
     if (error) { setError('Could not stop sharing — ' + error.message); loadViewers(); }
   };
   const loadSharedWithMe = async () => {
-    const { data, error } = await sb.from('intake_viewers').select('owner,from_day,active').eq('viewer', user.id).eq('active', true);
+    const { data, error } = await sb.from('intake_viewers').select('*').eq('viewer', user.id).eq('active', true);
     if (error || !data || !data.length) { setSharedWithMe([]); return; }
     const pf = await sb.from('profiles').select('id,name').in('id', data.map(x => x.owner));
     const nm = {}; ((pf && pf.data) || []).forEach(x => { nm[x.id] = x.name; });
-    setSharedWithMe(data.map(x => ({ owner: x.owner, from_day: x.from_day ? String(x.from_day).slice(0, 10) : null, name: nm[x.owner] || 'Someone' })).sort((a, b) => a.name.localeCompare(b.name)));
+    const d10 = (x) => x ? String(x).slice(0, 10) : null;
+    const today = isoOf(new Date());
+    setSharedWithMe(data.map(x => {
+      const summary = x.summary !== false && (!x.until_day || d10(x.until_day) >= today);
+      const goal = !!x.goal && (!x.goal_until || d10(x.goal_until) >= today);
+      return { owner: x.owner, from_day: d10(x.from_day), until_day: d10(x.until_day), goal_until: d10(x.goal_until), summary, goal, goals: x.goals || null, since: x.created_at || null, name: nm[x.owner] || 'Someone' };
+    }).filter(x => x.summary || x.goal).sort((a, b) => a.name.localeCompare(b.name)));
   };
   // undefined: couldn't ask; null: not shared with you
   const fetchSharedMeals = async (owner, until, days) => {
@@ -5963,7 +5941,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -6523,7 +6501,7 @@ function KeepChoices({ onMeal, onProduct, mealSub, productSub, title }) {
 function productDraftFrom({ name, base, serving, photo, brand, note }) {
   return { name: String(name || '').slice(0, 120), brand: brand || '', serving: serving || '1 serving', n: { ...(base || {}) }, note: note || '', photo: photo ? { id: photo.id, t: photo.t, f: photo.f } : null };
 }
-function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sharedFor, openLogSlot, onConsumedLog, onChrome }) {
+function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sharedFor, openLogSlot, onConsumedLog, onChrome, socialFocus }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
   React.useEffect(() => { if (intake.loadDay) intake.loadDay(viewDay); }, [viewDay]);
@@ -6539,6 +6517,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   const [saveName, setSaveName] = React.useState('');
   React.useEffect(() => { if (openLogSlot) { setScreen(openLogSlot === 'goals' ? { kind: 'trackers' } : { kind: 'log', slot: openLogSlot === true ? slotForNow() : openLogSlot }); onConsumedLog && onConsumedLog(); } }, [openLogSlot]);
   React.useEffect(() => { onChrome && onChrome(!screen); }, [screen]);
+  // opened from a notification: back to the main page, where Social opens and glows
+  React.useEffect(() => { if (socialFocus) { setScreen(null); if (intake.loadSharedWithMe) intake.loadSharedWithMe(); } }, [socialFocus && socialFocus.nonce]);
   // a goal set someone shared by link
   const [invite, setInvite] = React.useState(() => { try { return decodeGoalSet(localStorage.getItem(INTAKE_PENDING_SET)); } catch (e) { return null; } });
   React.useEffect(() => { if (!invite) { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} } }, []);
@@ -6614,8 +6594,9 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} onAdded={(sl) => { setScreen(null); setOpenSlot(sl); flash(sl); }} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} />;
-  if (screen && screen.kind === 'shares') { const goals = intakeShareSnapshot(intake); return <IntakeSharesScreen intake={{ ...intake, addShare: (p) => intake.addShare({ ...p, goals }), addViewer: (p) => intake.addViewer({ ...p, goals }) }} onClose={() => setScreen(null)} />; }
-  if (screen && screen.kind === 'friend') return <IntakeFriendLog intake={intake} person={screen.person} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'shares') { const goals = intakeShareSnapshot(intake); return <IntakeSharesScreen intake={{ ...intake, addShare: (p) => intake.addShare({ ...p, goals }), addViewer: (p) => intake.addViewer({ ...p, goals }) }} onShareNew={() => setScreen({ kind: 'share', from: 'shares' })} onClose={() => setScreen(null)} />; }
+  if (screen && screen.kind === 'share') { const goals = intakeShareSnapshot(intake); return <IntakeShareFlow intake={{ ...intake, addViewer: (p) => intake.addViewer({ ...p, goals }) }} init={screen.init} onClose={() => setScreen(screen.back ? { kind: 'friend', person: screen.back } : screen.from === 'shares' ? { kind: 'shares' } : null)} onManage={() => setScreen({ kind: 'shares' })} />; }
+  if (screen && screen.kind === 'friend') { const live = (intake.sharedWithMe || []).find(x => x.owner === screen.person.owner) || screen.person; return <IntakeFriendScreen intake={intake} person={live} onClose={() => setScreen(null)} onShareBack={(what) => setScreen({ kind: 'share', init: { what, viewer: live.owner }, back: live })} />; }
 
   const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
@@ -6868,7 +6849,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
         <IntakeDaySummary intake={intake} day={viewDay} rows={dayRows} isToday={isToday} onLinks={() => setScreen({ kind: 'shares' })} />
         {isToday && <IntakeWeekCard intake={intake} today={today} />}
-        <IntakeSharedWithMe intake={intake} onOpen={(p) => setScreen({ kind: 'friend', person: p })} />
+        <IntakeSocial intake={intake} focus={socialFocus} onShare={() => setScreen({ kind: 'share' })} onOpen={(p) => setScreen({ kind: 'friend', person: p })} />
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
@@ -8819,6 +8800,9 @@ function intakeDaySummary(G, rows, order) {
     it.qty += q;
     Object.keys(r.n || {}).forEach(k => { const v = Number(r.n[k]); if (!isNaN(v)) it.n[k] = (it.n[k] || 0) + v; });
     if (!it.slots.includes(r.slot)) it.slots.push(r.slot);
+    // its picture: the item's own photo (or, in a shared log, the one sent with it)
+    const ph = r.photo || (Array.isArray(r.photos) && r.photos[0] && (r.photos[0].t || r.photos[0]._local)) || null;
+    if (ph && !it.photo) it.photo = ph;
   });
   const val = (it) => (it.n[mk] != null ? it.n[mk] : null);
   const items = Object.values(by).sort((a, b) => {
@@ -8857,7 +8841,17 @@ function intakeShareSnapshot(intake) {
   const prods = intakeProducts(intake);
   prods.forEach(p => add(p && p.name, p && p.n && Number(p.n.fluid)));
   prods.forEach(p => (p && p.aliases || []).forEach(a => add(a, p.n && Number(p.n.fluid))));
-  return Object.keys(ml).length ? { ...snap, ml } : snap;
+  // product pictures (thumbnails, public links), so a shared summary shows them too
+  const pp = {};
+  let pps = 0;
+  prods.forEach(p => {
+    const t = p && p.photo && p.photo.t;
+    if (!t || typeof t !== 'string' || t.length > 300 || pps > 3500) return;
+    [p.name].concat(p.aliases || []).forEach(nm => { const k = String(nm || '').trim().toLowerCase().slice(0, 80); if (k && !pp[k] && pps <= 3500) { pp[k] = t; pps += k.length + t.length + 8; } });
+  });
+  const out = Object.keys(ml).length ? { ...snap, ml } : { ...snap };
+  if (Object.keys(pp).length) out.pp = pp;
+  return out;
 }
 // a shared log's foods, with ml filled in from the drinks the share carries
 function intakeSharedRows(entries, snap) {
@@ -8923,7 +8917,17 @@ function IntakeOrderSwitch({ order, onOrder }) {
   const opt = (k, l) => <button key={k} role="radio" aria-checked={cur === k} onClick={() => onOrder(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: cur === k ? WM.card : 'transparent', color: cur === k ? WM.ink : WM.ink2, fontSize: 11.5, fontWeight: 600, boxShadow: cur === k ? '0 1px 3px rgba(60,40,20,0.15)' : 'none' }}>{l}</button>;
   return <div role="radiogroup" aria-label="Order of the goals: yours, or as on a US or Singapore food label" style={{ display: 'inline-flex', padding: 2, borderRadius: 17, background: 'rgba(62,107,79,0.12)', flexShrink: 0 }}>{opt('set', 'Yours')}{opt('us', 'US label')}{opt('sg', 'SG label')}</div>;
 }
-function IntakeDayBody({ s, isToday, children, order, onOrder }) {
+// a food's picture in a summary, or a food icon where it has none
+function IntakeFoodIcon({ src, slot, size = 34 }) {
+  const sl = SLOT[slot] || null;
+  return (
+    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 10, flexShrink: 0, overflow: 'hidden', background: sl ? sl.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {src ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        : <Ic d={IP[sl ? sl.icon : 'bowl'] || IP.bowl} size={Math.round(size * 0.48)} c={sl ? sl.ink : WM.clay2} sw={1.6} />}
+    </span>
+  );
+}
+function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
   const mainMet = s.main.st.state === 'met';
@@ -8949,13 +8953,14 @@ function IntakeDayBody({ s, isToday, children, order, onOrder }) {
           return (
             <div key={it.name + i} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <IntakeFoodIcon src={it.photo || (photoFor && photoFor(it.name)) || null} slot={it.slots[0]} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
                   <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
                   <span style={{ fontSize: 11.5, color: WM.ink3 }}>{it.slots.map(k => SLOT[k] ? SLOT[k].label : k).join(' · ')}</span>
                 </span>
                 <IntakeAmt base={it.n} k={mk} size={13} />
               </div>
-              {v != null && top > 0 && <WBar frac={v / top} color={WM.clay} track={WM.peach2} h={4} />}
+              {v != null && top > 0 && <div style={{ paddingLeft: 44 }}><WBar frac={v / top} color={WM.clay} track={WM.peach2} h={4} /></div>}
             </div>
           );
         })}
@@ -8997,7 +9002,7 @@ function IntakeDaySummary({ intake, day, rows, isToday, onLinks }) {
       <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': ' + (rows.length ? 'main goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
         {rows.length ? (
-          <IntakeDayBody s={s} isToday={isToday} order={order} onOrder={setOrder}>
+          <IntakeDayBody s={s} isToday={isToday} order={order} onOrder={setOrder} photoFor={(nm) => { const pp = intakeProductPhotos(intake)[String(nm || '').trim().toLowerCase()]; return pp ? pp.t || pp._local || null : null; }}>
             <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
               <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
             </button>
@@ -9146,7 +9151,7 @@ function IntakeShareItem({ title, range, active, onToggle, busy, children }) {
 function IntakeDeleteBtn({ armed, onArm, onDelete, label }) {
   return <button onClick={() => (armed ? onDelete() : onArm())} style={{ ...wBtn, minHeight: 38, padding: '0 10px', borderRadius: 19, background: armed ? WM.roseT : 'transparent', color: WM.rose, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}><Ic d={IP.trash} size={14} c={WM.rose} />{armed ? 'Tap again to ' + label.toLowerCase() : label}</button>;
 }
-function IntakeSharesScreen({ intake, onClose }) {
+function IntakeSharesScreen({ intake, onClose, onShareNew }) {
   const today = isoOf(new Date());
   const [busy, setBusy] = React.useState(false);
   const [adding, setAdding] = React.useState(null); // 'link' | 'person'
@@ -9187,7 +9192,7 @@ function IntakeSharesScreen({ intake, onClose }) {
         {intake.viewersMissing && sqlNote('meal_shares.sql', 'Sharing with people')}
         {viewers === null && !intake.viewersMissing && <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', color: WM.ink3, padding: '6px 4px' }}>Loading…</span>}
         {(viewers || []).map(v => (
-          <IntakeShareItem key={v.viewer} title={nameOf(v.viewer)} range={intakeViewerRange(v)} busy={busy}
+          <IntakeShareItem key={v.viewer} title={nameOf(v.viewer)} range={[v.summary !== false ? 'Daily summary: ' + intakeViewerRange(v).toLowerCase() + ', ' + intakeUntilText(v.until_day ? String(v.until_day).slice(0, 10) : null, 'you') : null, v.goal ? 'Nutrition goals ' + intakeUntilText(v.goal_until ? String(v.goal_until).slice(0, 10) : null, 'you') : null].filter(Boolean).join(' · ')} busy={busy}
             active={{ on: v.active ? 'On · they can see your meals' : null, off: 'Off · they see nothing' }}
             onToggle={(on) => run(() => intake.updateViewer(v.viewer, { active: on }))}>
             {editing === 'p:' + v.viewer ? (
@@ -9204,6 +9209,7 @@ function IntakeSharesScreen({ intake, onClose }) {
         {viewers && !intake.viewersMissing && (adding === 'person'
           ? addBox('Share my meals with…', <IntakePersonForm people={free} init={{}} today={today} busy={busy} saveLabel="Share" onCancel={() => setAdding(null)} onSave={(p) => run(async () => { await intake.addViewer(p); setAdding(null); })} />)
           : mates && !mates.length ? <span style={{ fontSize: 13, color: WM.ink3, padding: '0 4px', lineHeight: 1.5 }}>No one yet. People appear here once you share a list with them (Lists tab), or use a link below.</span>
+          : onShareNew ? addBtn('Share with someone', onShareNew, !mates)
           : addBtn(free.length || !mates ? 'Share with someone' : 'Everyone on your lists is added', () => setAdding('person'), !mates || !free.length))}
 
         {head('Links', 'Anyone with a link can see its days, without signing in.')}
@@ -9237,7 +9243,7 @@ function IntakeSharesScreen({ intake, onClose }) {
 
 // ── a shared food log: what a link shows, and what people you share with see ──
 // data: { name, from, to, goals, entries }
-function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
+function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore, embedded }) {
   const [open, setOpen] = React.useState(null);
   const [order, setOrder] = usePref('goalOrder', 'set');
   const G = intakeGoalsFromSnapshot(data.goals) || { name: 'Goals', main: 'kcal', keys: [], goal: () => ({ goal: 2100, type: 'target' }) };
@@ -9258,14 +9264,14 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
     </div>
   );
   return (
-    <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30 }}>
-      {onBack && <WTop onBack={onBack} title="" />}
-      <header style={{ padding: (onBack ? '0' : '22px') + ' 20px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <div className={embedded ? undefined : 'fl'} style={embedded ? { color: WM.ink, fontFamily: WM_SANS } : { height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30 }}>
+      {onBack && !embedded && <WTop onBack={onBack} title="" />}
+      {!embedded && <header style={{ padding: (onBack ? '0' : '22px') + ' 20px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
         {intakeKicker(kicker)}
         <h1 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 28, lineHeight: 1.1 }}>{first ? first + '’s food log' : 'Food log'}</h1>
         <span style={{ fontSize: 13.5, color: WM.ink2 }}>{range}</span>
-      </header>
-      <div style={{ padding: '10px 16px 14px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+      </header>}
+      <div style={{ padding: (embedded ? '0' : '10px') + ' 16px 14px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
         {tile(String(days.length), more ? (days.length === 1 ? 'day shown so far' : 'days shown so far') : (days.length === 1 ? 'day logged' : 'days logged'))}
         {tile(days.length ? intakeMainAmt(avg, mk) : '—', 'a day, on average')}
         {tile(metDays + ' / ' + days.length, 'days main goal met')}
@@ -9277,12 +9283,12 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore }) {
         return (
           <section key={day} style={{ margin: '0 16px 10px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
             <IntakeFoldHead title={day === today ? 'Today' : dayLabel(day)} sub={intakeMainAmt(s.t[mk] || 0, mk) + ' · goal ' + (met ? 'met' : 'not met')} open={on} onClick={() => setOpen(on ? null : day)} label={dayLabel(day) + ': main goal ' + (met ? 'met' : 'not met') + '. ' + (on ? 'Hide' : 'Show')} />
-            <FlCollapse open={on}><IntakeDayBody s={s} order={order} onOrder={setOrder} /></FlCollapse>
+            <FlCollapse open={on}><IntakeDayBody s={s} order={order} onOrder={setOrder} photoFor={(nm) => { const pp = data.goals && data.goals.pp; return pp && typeof pp === 'object' ? pp[String(nm || '').trim().toLowerCase()] || null : null; }} /></FlCollapse>
           </section>
         );
       })}
       {more && <div style={{ padding: '4px 16px 0' }}><button onClick={onMore} disabled={loadingMore} style={{ ...wBtn, width: '100%', minHeight: 44, borderRadius: 22, background: WM.peach2, color: WM.clay2, fontSize: 14, fontWeight: 600, opacity: loadingMore ? 0.6 : 1 }}>{loadingMore ? 'Loading…' : 'Show earlier days'}</button></div>}
-      {!onBack && <div style={{ padding: '16px 20px 0', fontSize: 12, color: WM.ink3, textAlign: 'center' }}>Shared from The Standing Table</div>}
+      {!onBack && !embedded && <div style={{ padding: '16px 20px 0', fontSize: 12, color: WM.ink3, textAlign: 'center' }}>Shared from The Standing Table</div>}
     </div>
   );
 }
@@ -9332,29 +9338,276 @@ function IntakeFriendLog({ intake, person, onClose }) {
   if (!data) return <FoodLogMessage title={'Not shared with you now'} text={(person.name || 'They') + ' turned sharing off, or you no longer share a list.'} onBack={onClose} />;
   return <FoodLogBody data={data} kicker="Shared with you" onBack={onClose} more={!!data.more} loadingMore={busy} onMore={() => load(addDays(String(data.since).slice(0, 10), -1), data)} />;
 }
-// Intake: the people who share their meals with you
-function IntakeSharedWithMe({ intake, onOpen }) {
-  const [open, setOpen] = React.useState(false);
+// ── Intake → Social: what you share, and what's shared with you ─────────────
+// how long something is shared, in words
+function intakeUntilText(until, who) { return until ? 'until ' + intakeDayFull(until) : 'until ' + (who || 'you') + ' stop' + (who && who !== 'you' ? 's' : ''); }
+function intakeSharedWhat(p, who) {
+  const out = [];
+  if (p.summary !== false) out.push('Daily summary ' + intakeUntilText(p.until_day, who));
+  if (p.goal) out.push('Nutrition goals ' + intakeUntilText(p.goal_until, who));
+  return out.join(' · ');
+}
+const INTAKE_SOCIAL_UI = { open: false, openWith: false };
+function IntakeSocial({ intake, onShare, onOpen, focus }) {
   const list = intake.sharedWithMe || [];
+  const mates = intake.listMates || [];
+  const mine = (intake.viewers || []).filter(v => v.active);
+  const nameOf = (id) => { const m = mates.find(x => x.id === id); return m ? m.name : null; };
+  // stays as you left it when you come back from someone's page
+  const [open, setOpen0] = React.useState(INTAKE_SOCIAL_UI.open);
+  const [openWith, setOpenWith0] = React.useState(INTAKE_SOCIAL_UI.openWith);
+  const setOpen = (f) => setOpen0(x => { const v = typeof f === 'function' ? f(x) : f; INTAKE_SOCIAL_UI.open = v; return v; });
+  const setOpenWith = (f) => setOpenWith0(x => { const v = typeof f === 'function' ? f(x) : f; INTAKE_SOCIAL_UI.openWith = v; return v; });
+  const [glow, setGlow] = React.useState(null); // the person just opened from a notification
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!focus) return;
+    setOpen(true); setOpenWith(true); setGlow(focus.owner || '*');
+    if (intake.loadSharedWithMe) intake.loadSharedWithMe();
+    const s = setTimeout(() => { try { ref.current && ref.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }, 250);
+    const t = setTimeout(() => setGlow(null), 6000);
+    return () => { clearTimeout(s); clearTimeout(t); };
+  }, [focus && focus.nonce]);
+  React.useEffect(() => { if (!open) return; if (intake.listMates == null && intake.loadListMates) intake.loadListMates(); if (intake.loadSharedWithMe) intake.loadSharedWithMe(); }, [open]);
+  const sharingNames = mine.map(v => nameOf(v.viewer)).filter(Boolean);
+  const row = (icon, title, sub, onClick, extra) => (
+    <button type="button" onClick={onClick} aria-label={extra && extra.label || title} aria-expanded={extra && extra.expanded} style={{ ...wBtn, minHeight: 58, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink, borderTop: extra && extra.first ? 'none' : '1px solid rgba(168,64,28,0.12)' }}>
+      <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[icon]} size={17} c={WM.clay2} sw={1.9} /></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>{title}</span>
+        <span style={{ fontSize: 12, color: WM.ink2, lineHeight: 1.35 }}>{sub}</span>
+      </span>
+      {extra && extra.expanded != null ? <FlChev open={extra.expanded} size={13} c={WM.clay2} /> : <Ic d={IP.chev} size={13} c={WM.clay2} />}
+    </button>
+  );
   return (
-    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
-      <IntakeFoldHead title="Shared with you" sub={!list.length ? 'No one yet' : list.length === 1 ? list[0].name : list.length + ' people'} open={open} onClick={() => setOpen(o => !o)} label={'Shared with you: ' + (list.length ? list.length + (list.length === 1 ? ' person' : ' people') : 'no one yet') + '. ' + (open ? 'Hide' : 'Show')} />
+    <section ref={ref} aria-label="Social" style={{ margin: '0 16px 18px', background: 'linear-gradient(160deg, ' + WM.peach + ', ' + WM.honeyT + ')', borderRadius: 24, padding: '8px 14px', display: 'flex', flexDirection: 'column', boxShadow: glow ? '0 0 0 2.5px ' + WM.clay + ', 0 0 24px rgba(201,87,46,0.45)' : 'none', transition: 'box-shadow .5s ease' }}>
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label={'Social: share yours, and see what’s shared with you' + (list.length ? ' (' + list.length + ')' : '') + '. ' + (open ? 'Hide' : 'Show')} style={{ ...wBtn, minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+        <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.clay, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.people} size={20} c={WM.cream} sw={1.9} /></span>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span style={{ fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, lineHeight: 1.1 }}>Social</span>
+          <span style={{ fontSize: 12.5, color: WM.ink2 }}>{(list.length ? list.length + ' sharing with you' : 'Share your food and goals') + (mine.length ? ' · you share with ' + mine.length : '')}</span>
+        </span>
+        <FlChev open={open} size={14} c={WM.clay2} />
+      </button>
       <FlCollapse open={open}>
-        <div style={{ display: 'flex', flexDirection: 'column', padding: '0 0 6px' }}>
-          {!list.length && <p style={{ margin: '2px 0 8px', fontSize: 13, color: WM.ink3, lineHeight: 1.5 }}>No one is sharing their meals with you yet. When someone on one of your shared lists adds you under Sharing, their food log shows up here.</p>}
-          {list.map((p, i) => (
-            <button key={p.owner} onClick={() => onOpen(p)} aria-label={'Open ' + p.name + '’s food log'} style={{ ...wBtn, minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', borderTop: i ? '1px solid ' + WM.line2 : 'none', color: WM.ink }}>
-              <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.peach3, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 16, color: WM.clay2 }}>{String(p.name || '?').trim().charAt(0).toUpperCase()}</span>
-              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <span style={{ fontSize: 14.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                <span style={{ fontSize: 12, color: WM.ink3 }}>{intakeViewerRange(p)}</span>
-              </span>
-              <Ic d={IP.chev} size={13} c={WM.faint} />
-            </button>
-          ))}
+        <div style={{ display: 'flex', flexDirection: 'column', paddingBottom: 6 }}>
+          {row('share', 'Share', mine.length ? 'You share with ' + (sharingNames.length ? sharingNames.join(', ') : mine.length + (mine.length === 1 ? ' person' : ' people')) + '. Share more' : 'Your daily summary or your nutrition goals', onShare, { first: true, label: 'Share: your daily summary or your nutrition goals' })}
+          {row('people', 'Shared with You', list.length ? list.map(p => p.name).join(', ') : 'No one yet', () => setOpenWith(o => !o), { expanded: openWith, label: 'Shared with You: ' + (list.length ? list.length + (list.length === 1 ? ' person' : ' people') : 'no one yet') + '. ' + (openWith ? 'Hide' : 'Show') })}
+          <FlCollapse open={openWith}>
+            <div role="list" aria-label="Shared with you" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '2px 0 6px 10px' }}>
+              {!list.length && <p style={{ margin: '2px 0 6px', fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>No one is sharing with you yet. When someone on one of your shared lists shares their daily summary or nutrition goals with you, they show here.</p>}
+              {list.map((p, i) => {
+                const lit = glow && (glow === p.owner || glow === '*');
+                return (
+                  <button key={p.owner} role="listitem" type="button" onClick={() => onOpen(p)} aria-label={'Open what ' + p.name + ' shares with you'} style={{ ...wBtn, minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink, background: lit ? WM.cream : 'rgba(255,251,245,0.6)', borderRadius: 16, padding: '6px 10px', boxShadow: lit ? '0 0 0 2px ' + WM.clay : 'none', animation: lit ? 'flGlow 1.4s ease-out 3' : 'none' }}>
+                    <WAvatar name={p.name} i={i} size={36} />
+                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <span style={{ fontSize: 14.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
+                      <span style={{ fontSize: 11.5, color: WM.ink2, lineHeight: 1.35 }}>{[p.summary ? 'Daily summary' : null, p.goal ? 'Nutrition goals' : null].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    {lit && <span style={{ fontSize: 11, fontWeight: 700, color: WM.cream, background: WM.clay, borderRadius: 10, padding: '3px 8px' }}>New</span>}
+                    <Ic d={IP.chev} size={13} c={WM.faint} />
+                  </button>
+                );
+              })}
+            </div>
+          </FlCollapse>
         </div>
       </FlCollapse>
     </section>
+  );
+}
+
+// Share: what (daily summary or nutrition goals), with whom, for how long
+function IntakeShareFlow({ intake, init, onClose, onManage }) {
+  const today = isoOf(new Date());
+  const i0 = init || {};
+  const [what, setWhat] = React.useState(i0.what || null);   // 'summary' | 'goal'
+  const [who, setWho] = React.useState(i0.viewer || null);
+  const [allDays, setAllDays] = React.useState(true);
+  const [from, setFrom] = React.useState(today);
+  const [howLong, setHowLong] = React.useState('stop');      // 'stop' | 'week' | 'month' | 'day'
+  const [until, setUntil] = React.useState(addDays(today, 30));
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState(null);
+  const [done, setDone] = React.useState(null);
+  React.useEffect(() => { intake.loadViewers && intake.loadViewers(); intake.loadListMates && intake.loadListMates(); }, []);
+  const mates = intake.listMates;
+  const social = !!intake.socialOk;
+  const goalBlocked = what === 'goal' && !social;
+  const untilDay = howLong === 'stop' ? null : howLong === 'week' ? addDays(today, 7) : howLong === 'month' ? addDays(today, 30) : until;
+  const already = (id) => { const v = (intake.viewers || []).find(x => x.viewer === id && x.active); if (!v) return false; return what === 'goal' ? !!v.goal : v.summary !== false; };
+  const share = async () => {
+    if (!what) { setMsg('Choose what to share.'); return; }
+    if (!who) { setMsg('Choose who to share with.'); return; }
+    if (goalBlocked) return;
+    setBusy(true); setMsg(null);
+    try {
+      const p = what === 'goal' ? { viewer: who, summary: false, goal: true, goal_until: untilDay } : { viewer: who, summary: true, goal: false, from_day: allDays ? null : from, until_day: untilDay };
+      await intake.addViewer(p);
+      const nm = ((mates || []).find(m => m.id === who) || {}).name || 'them';
+      setDone((what === 'goal' ? 'Your nutrition goals are' : 'Your daily summary is') + ' shared with ' + nm + ', ' + intakeUntilText(untilDay, 'you') + '.');
+      flHaptic('success');
+    } catch (e) { setMsg('Couldn’t share it. Try again.'); }
+    setBusy(false);
+  };
+  const choice = (k, icon, title, sub) => {
+    const on = what === k;
+    return (
+      <button key={k} type="button" role="radio" aria-checked={on} onClick={() => { setWhat(k); setDone(null); }} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, padding: 14, borderRadius: 20, textAlign: 'left', background: on ? WM.peach : WM.card, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.clay : '1px ' + WM.line), color: WM.ink }}>
+        <span style={{ width: 34, height: 34, borderRadius: 17, background: on ? WM.clay : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP[icon]} size={17} c={on ? WM.cream : WM.clay2} sw={1.9} /></span>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>{title}</span>
+        <span style={{ fontSize: 12, color: WM.ink2, lineHeight: 1.4 }}>{sub}</span>
+      </button>
+    );
+  };
+  const chip = (on, label, onClick, extra) => <button key={label} type="button" role="radio" aria-checked={on} onClick={onClick} disabled={extra && extra.disabled} style={{ ...intakeChip(on), opacity: extra && extra.disabled ? 0.5 : 1 }}>{label}</button>;
+  const step = (n, title, children, doneStep) => (
+    <section aria-label={'Step ' + n + ': ' + title} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', background: doneStep ? WM.olive : WM.peach2, color: doneStep ? WM.cream : WM.clay2, fontFamily: WM_MONO, fontSize: 13, fontWeight: 700 }}>{doneStep ? <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} /> : n}</span>
+        <span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}>{title}</span>
+      </div>
+      {children}
+    </section>
+  );
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title="Share" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '0 16px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
+        {intake.viewersMissing && <div role="alert" style={{ padding: '12px 14px', borderRadius: 16, background: WM.honeyT, fontSize: 13.5, lineHeight: 1.5 }}>Sharing with people needs a one-time database step: run <b>supabase/meal_shares.sql</b>, then <b>supabase/social.sql</b>, in the Supabase SQL editor.</div>}
+        {step(1, 'What to share', (
+          <div role="radiogroup" aria-label="What to share" style={{ display: 'flex', gap: 8 }}>
+            {choice('summary', 'bowl', 'Daily summary', 'What you eat each day and how your goals went.')}
+            {choice('goal', 'star', 'My nutrition goals', 'The goals you use, to look at or copy.')}
+          </div>
+        ), !!what)}
+        {goalBlocked && <div role="alert" style={{ padding: '12px 14px', borderRadius: 16, background: WM.honeyT, fontSize: 13.5, lineHeight: 1.5 }}>Sharing your nutrition goals on their own needs a one-time database step: run <b>supabase/social.sql</b> in the Supabase SQL editor, then come back.</div>}
+        {what && !goalBlocked && step(2, 'Who with', (
+          mates == null ? <span style={{ fontSize: 13, color: WM.ink3 }}>Finding your people…</span>
+            : !mates.length ? <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>People appear here once you share a list with them (Lists tab).</span>
+            : <div role="radiogroup" aria-label="Who to share with" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {mates.map(m => chip(who === m.id, m.name + (already(m.id) ? ' ✓' : ''), () => { setWho(m.id); setDone(null); }))}
+              </div>
+        ), !!who)}
+        {what && who && !goalBlocked && step(3, 'For how long', (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {what === 'summary' && (
+              <React.Fragment>
+                <IntakeToggleRow title="All days" sub={allDays ? 'Every day you’ve logged, and new days as you log them.' : 'From the day below, and new days as you log them.'} on={allDays} onChange={setAllDays} />
+                {!allDays && <div style={{ display: 'flex' }}><IntakeDateField label="From" value={from} onChange={setFrom} max={today} /></div>}
+              </React.Fragment>
+            )}
+            {social ? (
+              <React.Fragment>
+                <div role="radiogroup" aria-label="Shared for how long" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {[['stop', 'Until I stop'], ['week', 'A week'], ['month', 'A month'], ['day', 'Until a day…']].map(([k, l]) => chip(howLong === k, l, () => setHowLong(k)))}
+                </div>
+                {howLong === 'day' && <div style={{ display: 'flex' }}><IntakeDateField label="Last day" value={until} onChange={setUntil} min={today} /></div>}
+                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{'Shared ' + intakeUntilText(untilDay, 'you') + '. You can stop it any time.'}</span>
+              </React.Fragment>
+            ) : <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>Shared until you stop it. (To choose an end day, run supabase/social.sql.)</span>}
+          </div>
+        ), false)}
+        {msg && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{msg}</span>}
+        {done && <div role="status" style={{ padding: '12px 14px', borderRadius: 16, background: WM.oliveT, color: WM.olive2, fontSize: 14, fontWeight: 600, display: 'flex', gap: 8, alignItems: 'center' }}><Ic d={IP.check} size={16} c={WM.olive2} sw={2.4} />{done}</div>}
+        {onManage && <button type="button" onClick={onManage} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13.5, fontWeight: 600, color: WM.clay2, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.link} size={14} c={WM.clay2} />See and change what you share, or make a link</button>}
+      </div>
+      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card }}>
+        {done
+          ? <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
+          : <WPill onClick={share} disabled={busy || !what || !who || goalBlocked} style={{ width: '100%' }}><Ic d={IP.share} size={16} c={WM.cream} sw={2} />{busy ? 'Sharing…' : what === 'goal' ? 'Share my nutrition goals' : what === 'summary' ? 'Share my daily summary' : 'Share'}</WPill>}
+      </div>
+    </div>
+  );
+}
+
+// someone's goals, as they shared them
+function IntakeFriendGoals({ snap, name }) {
+  const G = intakeGoalsFromSnapshot(snap);
+  if (!G) return <div style={{ padding: '10px 20px', fontSize: 14, color: WM.ink2 }}>{name + ' hasn’t set any goals yet.'}</div>;
+  const row = (k) => {
+    const g = G.goal(k), u = NUT[k].u === 'kcal' ? ' kcal' : ' ' + NUT[k].u;
+    return (
+      <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, borderTop: '1px solid ' + WM.line2 }}>
+        <span style={{ flex: 1, fontSize: 14, color: WM.ink }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].label}</span>
+        <span style={{ fontFamily: WM_MONO, fontSize: 13, color: WM.ink2 }}>{GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k) + u}</span>
+      </div>
+    );
+  };
+  return (
+    <div style={{ margin: '0 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ background: WM.oliveT, borderRadius: 20, padding: '10px 14px' }}>
+        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.olive2 }}>Main goal</span>
+        {row(G.main)}
+      </div>
+      {G.keys.length > 0 && (
+        <div style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 14px' }}>
+          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink2 }}>{'“' + G.name + '” · ' + G.keys.length + (G.keys.length === 1 ? ' goal' : ' goals')}</span>
+          {G.keys.map(row)}
+        </div>
+      )}
+    </div>
+  );
+}
+// someone who shares with you: their Daily summary or their Nutrition goals, how long it's
+// shared, and an offer to share yours back
+function IntakeFriendScreen({ intake, person, onClose, onShareBack }) {
+  const first = String(person.name || '').trim().split(/\s+/)[0] || 'Their';
+  const [view, setView] = React.useState(person.summary ? 'summary' : 'goal');
+  const [data, setData] = React.useState(undefined);
+  const [busy, setBusy] = React.useState(false);
+  const load = async (until, prev) => {
+    setBusy(true);
+    const r = await intake.fetchSharedMeals(person.owner, until, INTAKE_FRIEND_PAGE);
+    setBusy(false);
+    if (r === undefined) { if (!prev) setData('failed'); return; }
+    if (!r) { setData(null); return; }
+    setData({ ...r, entries: (prev ? prev.entries : []).concat(r.entries || []) });
+  };
+  React.useEffect(() => { if (person.summary) load(isoOf(new Date())); }, [person.owner]);
+  // share yours back: what they share and you don't (yet)
+  const mineTo = (intake.viewers || []).find(x => x.viewer === person.owner && x.active);
+  const backKey = 'shareBackHide';
+  const [hidden, setHidden] = usePref(backKey, {});
+  const back = ['summary', 'goal'].find(k => (k === 'summary' ? !(mineTo && mineTo.summary !== false) : !(mineTo && mineTo.goal) && intake.socialOk) && !(hidden && hidden[person.owner + ':' + k]));
+  const tab = (k, label, on) => (
+    <button key={k} type="button" role="tab" aria-selected={view === k} disabled={!on} onClick={() => setView(k)} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 42, borderRadius: 21, background: view === k ? WM.clay : 'transparent', color: view === k ? WM.cream : on ? WM.ink : WM.faint, fontSize: 13.5, fontWeight: 600, padding: '0 10px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</button>
+  );
+  let body;
+  if (view === 'goal') body = person.goal ? <IntakeFriendGoals snap={person.goals} name={first} /> : <div style={{ padding: '10px 20px', fontSize: 14, color: WM.ink2 }}>{first + ' isn’t sharing their nutrition goals with you.'}</div>;
+  else if (data === undefined) body = <div style={{ padding: '20px', fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 17, color: WM.ink3 }}>Setting the table…</div>;
+  else if (data === 'failed') body = <div style={{ padding: '10px 20px', fontSize: 14, color: WM.ink2 }}>Couldn’t load this. Check your connection and try again.</div>;
+  else if (!data) body = <div style={{ padding: '10px 20px', fontSize: 14, color: WM.ink2 }}>{first + ' turned sharing off, or you no longer share a list.'}</div>;
+  else body = <FoodLogBody embedded data={data} more={!!data.more} loadingMore={busy} onMore={() => load(addDays(String(data.since).slice(0, 10), -1), data)} />;
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title={person.name} backLabel="Back to Intake" />
+      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 24 }}>
+        <div style={{ margin: '0 16px 12px', padding: '12px 14px', borderRadius: 20, background: 'linear-gradient(160deg, ' + WM.peach + ', ' + WM.honeyT + ')', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <WAvatar name={person.name} i={0} size={42} />
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.clay2 }}>Shared with you</span>
+            {person.summary && <span style={{ fontSize: 13, color: WM.ink }}>{'Daily summary · ' + (person.from_day ? 'from ' + intakeDayFull(person.from_day) + ', ' : 'all days, ') + intakeUntilText(person.until_day, first)}</span>}
+            {person.goal && <span style={{ fontSize: 13, color: WM.ink }}>{'Nutrition goals · ' + intakeUntilText(person.goal_until, first)}</span>}
+          </span>
+        </div>
+        <div role="tablist" aria-label="What to see" style={{ margin: '0 16px 14px', display: 'flex', gap: 4, padding: 4, borderRadius: 25, background: WM.peach2 }}>
+          {tab('summary', 'Daily summary', person.summary)}
+          {tab('goal', first + '’s nutrition goals', person.goal)}
+        </div>
+        {body}
+      </div>
+      {back && onShareBack && (
+        <div role="region" aria-label="Share back" style={{ padding: '10px 12px calc(12px + env(safe-area-inset-bottom)) 16px', borderTop: '1px solid ' + WM.line, background: WM.card, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button type="button" onClick={() => onShareBack(back)} style={{ ...wBtn, flex: 1, minHeight: 48, borderRadius: 24, background: WM.clay, color: WM.cream, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '0 14px' }}>
+            <Ic d={IP.share} size={16} c={WM.cream} sw={2} />{'Share my ' + (back === 'goal' ? 'nutrition goals' : 'daily summary') + ' with ' + first + ' also?'}
+          </button>
+          <button type="button" onClick={() => setHidden({ ...(hidden || {}), [person.owner + ':' + back]: 1 })} aria-label="Close this suggestion" style={{ ...wBtn, width: 40, height: 40, borderRadius: 20, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.x} size={14} c={WM.ink2} sw={2.2} /></button>
+        </div>
+      )}
+    </div>
   );
 }
 function IntakeWeekCard({ intake, today }) {
@@ -9605,7 +9858,11 @@ function notifView(n, who) {
   const withTxt = withWho.length > 2 ? withWho.slice(0, -1).join(', ') + ' and ' + withWho[withWho.length - 1] : withWho.join(' and ');
   if (n.kind === 'visit_tag') return { icon: 'bowl', title: 'Did you eat at ' + ((d.place && d.place.name) || 'a place') + ' with ' + withTxt + '?', body: (d.day ? dayLabel(d.day) : '') + (d.slot && SLOT[d.slot] ? ' · ' + SLOT[d.slot].label : '') + ' — ' + by + ' added you to their visit.', cta: 'See the visit' };
   if (n.kind === 'list_invite') return { icon: 'people', title: by + ' invited you to “' + (d.name || 'a list') + '”', body: 'A shared list of places to eat. Join to see it and add to it.', cta: 'Join the list' };
-  if (n.kind === 'food_share') return { icon: 'bowl', title: by + ' is sharing their food log with you', body: (d.goals ? 'Their meals and nutrition goals' : 'Their meals') + (d.from_day ? ' from ' + dayLabel(d.from_day) : '') + ' — find them in Intake.', cta: 'See it' };
+  if (n.kind === 'food_share') {
+    const what = d.goal && d.summary === false ? 'nutrition goals' : d.goal ? 'daily summary and nutrition goals' : 'daily summary';
+    const until = d.summary !== false ? d.until_day : d.goal_until;
+    return { icon: d.goal && d.summary === false ? 'star' : 'bowl', title: by + ' shared their ' + what + ' with you', body: (d.summary !== false && d.from_day ? 'From ' + dayLabel(d.from_day) + ', ' : '') + (until ? 'until ' + dayLabel(until) : 'until they stop') + ' — find it in Intake → Social.', cta: 'See it' };
+  }
   if (n.kind === 'goal_set') return { icon: 'star', title: by + ' shared nutrition goals: “' + (d.name || 'a set') + '”', body: 'You can use them as your own goals.', cta: 'See the goals' };
   return { icon: 'bell', title: by + ' sent you something', body: '', cta: 'Open' };
 }
@@ -9753,7 +10010,7 @@ function NotifInbox({ notif, onClose, onAct }) {
                 </div>
               ) : n.kind !== 'list_invite' && (
                 <div style={{ paddingLeft: 46 }}>
-                  <button type="button" onClick={() => onAct(n.kind === 'visit_tag' ? 'visit' : n.kind === 'goal_set' ? 'goals' : 'intake', n)} aria-label={v.cta + ': ' + v.title} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: open ? WM.clay : WM.peach2, color: open ? WM.cream : WM.ink2, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{v.cta}<Ic d={IP.chev} size={12} c={open ? WM.cream : WM.ink2} /></button>
+                  <button type="button" onClick={() => onAct(n.kind === 'visit_tag' ? 'visit' : n.kind === 'goal_set' ? 'goals' : n.kind === 'food_share' ? 'social' : 'intake', n)} aria-label={v.cta + ': ' + v.title} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: open ? WM.clay : WM.peach2, color: open ? WM.cream : WM.ink2, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{v.cta}<Ic d={IP.chev} size={12} c={open ? WM.cream : WM.ink2} /></button>
                 </div>
               )}
             </div>
@@ -10048,6 +10305,30 @@ function WScoreRow({ label, value, onChange, weight }) {
 }
 
 // one visit: when, who, what was eaten, the score, and each person's meal
+// one numbered step of the visit form: a number (a tick once it's answered), a title, one line of prompt
+function VisitStep({ n, title, prompt, done, right, label, children }) {
+  return (
+    <section aria-label={label || ('Step ' + n + ': ' + title)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 13, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: done ? WM.olive : WM.peach2, color: done ? WM.cream : WM.clay2, fontFamily: WM_MONO, fontSize: 13, fontWeight: 700 }}>{done ? <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} /> : n}</span>
+        <span style={{ flex: 1, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{title}</span>
+        {right}
+      </div>
+      {prompt && <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45, marginTop: -4, paddingLeft: 35 }}>{prompt}</span>}
+      {children}
+    </section>
+  );
+}
+// a step's answer, folded down to one line, with "Change"
+function VisitStepSummary({ onChange, label, children }) {
+  return (
+    <button type="button" onClick={onChange} aria-label={label} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 14px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, textAlign: 'left', fontSize: 15, fontWeight: 600, color: WM.ink }}>
+      {children}
+      <span style={{ marginLeft: 'auto', fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Change</span>
+    </button>
+  );
+}
+function fmtMoney(n) { const r = Math.round(n * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(2); }
 function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, onClose }) {
   const today = isoOf(new Date());
   const isNew = !visit || !visit.id || visit.legacy;
@@ -10055,7 +10336,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     const base = visit && !visit.legacy ? visit : {};
     return {
       id: base.id || null, place_id: place.id, day: String(base.day || (visit && visit.legacy ? visit.day : '') || today).slice(0, 10),
-      slot: base.slot || slotForNow(), spent: base.spent != null ? String(base.spent) : '', party: base.party || null,
+      slot: base.slot || (isNew && !(visit && visit.day) ? null : slotForNow()), spent: base.spent != null ? String(base.spent) : '', party: base.party || null,
       people: base.people && base.people.length ? base.people : [{ name: me || 'Me', me: true }],
       s: base.s || (visit && visit.legacy ? visit.s : null), again: base.again != null ? base.again : (visit && visit.legacy ? visit.again : null),
       note: base.note || '', dishes: base.dishes || [], meals: base.meals || {},
@@ -10063,6 +10344,11 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     };
   });
   const set = (patch) => setV(x => ({ ...x, ...patch }));
+  const slot = v.slot || slotForNow();   // the meal: the one picked, or the time of day
+  // steps fold away once answered; tap one to change it
+  const [openWhen, setOpenWhen] = React.useState(!v.slot);
+  const [openBill, setOpenBill] = React.useState(false);
+  const [openRate, setOpenRate] = React.useState(() => !!(v.s || v.again != null || v.note));
   // photos: uploads start as soon as they're picked; files go when a saved photo is
   // removed and the visit saved, or when you leave without saving new ones
   const photosOk = usePhotosReady();
@@ -10142,7 +10428,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     const tagged0 = (cur.meals && cur.meals.tagged) || [];
     const toPing = window.__notifyOk && window.flNotify ? Array.from(new Set(cur.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
     const meals = toPing.length ? { ...(cur.meals || {}), tagged: tagged0.concat(toPing) } : cur.meals;
-    const out = { ...cur, meals, ...(extra || {}), party: cur.people.length };
+    const out = { ...cur, slot: cur.slot || slotForNow(), meals, ...(extra || {}), party: cur.people.length };
     const saved = await onSave(out, visit && visit.legacy);
     if (toPing.length) {
       vRef.current = { ...vRef.current, id: saved && saved.id || vRef.current.id, meals: { ...(vRef.current.meals || {}), tagged: meals.tagged } };
@@ -10163,11 +10449,11 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     try {
       let saved = v.id ? v : null;
       if (!saved) { saved = await persist(); set({ id: saved.id }); }
-      const ids = await intake.addItems(v.day, v.slot, items, { place_id: place.id, visit_id: saved.id, place_name: place.name });
+      const ids = await intake.addItems(v.day, slot, items, { place_id: place.id, visit_id: saved.id, place_name: place.name });
       setLogged(ids);
       const meals = { ...(vRef.current.meals || v.meals), logged: ids };
       set({ meals, id: saved.id });
-      await onSave({ ...v, id: saved.id, meals, party: v.people.length });
+      await onSave({ ...v, slot, id: saved.id, meals, party: v.people.length });
     } catch (e) {}
     setBusy(false);
   };
@@ -10177,9 +10463,10 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     setLogged(null);
     const meals = { ...(vRef.current.meals || v.meals), logged: null };
     set({ meals });
-    if (v.id) await onSave({ ...v, meals, party: v.people.length });
+    if (v.id) await onSave({ ...v, slot, meals, party: v.people.length });
   };
   const evenNote = v.dishes.some(d => (d.eaters || []).length > 1);
+  const spentNum = String(v.spent).trim() !== '' && isFinite(Number(v.spent)) ? Number(v.spent) : null;
   // keep what you had for next time: as a meal (all of it) or a dish as a product
   const [pickDish, setPickDish] = React.useState(false);
   const [kept, setKept] = React.useState(null);
@@ -10188,7 +10475,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const keepMeal = async () => {
     const items = mealFor(meIdx).map(it => ({ ...it, photos: dishPics(it.name) }));
     if (!items.length) return;
-    try { await intake.saveMeal(place.name, v.slot, items); setKept('“' + place.name + '” saved as a meal. Find it under Saved when you log food.'); flHaptic('success'); }
+    try { await intake.saveMeal(place.name, slot, items); setKept('“' + place.name + '” saved as a meal. Find it under Saved when you log food.'); flHaptic('success'); }
     catch (e) { setKept('Couldn’t save the meal. Try again.'); }
   };
   const keepProduct = (name) => {
@@ -10203,28 +10490,29 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
         onSave={async (prod) => { const sv = await intake.saveProduct(prod); setProdDraft(null); setKept(sv ? '“' + sv.name + '” saved as a product. Find it under Products when you log food.' : 'Not saved: you have the most products you can keep.'); }} />}
       <WTop onBack={onClose} title={place.name} backLabel="Back to the place" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{isNew ? 'New visit' : 'Visit'}</span>} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {/* when */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 8, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
-              <Ic d={IP.cal} size={16} c={WM.clay2} />
-              <input type="date" value={v.day} max={today} onChange={e => set({ day: e.target.value || today })} aria-label="Visit date" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, outline: 'none' }} />
-            </label>
-            <label style={{ width: 120, display: 'flex', alignItems: 'center', gap: 6, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
-              <Ic d={IP.coin} size={16} c={WM.honey2} />
-              <input value={v.spent} onChange={e => set({ spent: e.target.value })} inputMode="decimal" placeholder="Spent" aria-label="Total spent" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_MONO, fontSize: 14, color: WM.ink, outline: 'none' }} />
-            </label>
-          </div>
-          <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
-            {SLOTS.map(s => (
-              <button key={s.k} role="radio" aria-checked={v.slot === s.k} onClick={() => set({ slot: s.k })} style={{ ...wBtn, minHeight: 44, borderRadius: 14, background: v.slot === s.k ? s.tint : WM.card, boxShadow: 'inset 0 0 0 ' + (v.slot === s.k ? '2px ' + s.ink : '1px ' + WM.line), display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, color: WM.ink }}><Ic d={IP[s.icon]} size={15} c={s.ink} sw={1.6} />{s.label}</button>
-            ))}
-          </div>
-        </section>
+        {/* 1 · when */}
+        <VisitStep n={1} title="When" prompt={openWhen ? 'Which day, and which meal?' : null} done={!openWhen}>
+          {openWhen ? (
+            <React.Fragment>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
+                <Ic d={IP.cal} size={16} c={WM.clay2} />
+                <input type="date" value={v.day} max={today} onChange={e => set({ day: e.target.value || today })} aria-label="Visit date" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, outline: 'none' }} />
+              </label>
+              <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+                {SLOTS.map(sl => (
+                  <button key={sl.k} role="radio" aria-checked={v.slot === sl.k} onClick={() => { set({ slot: sl.k }); setOpenWhen(false); }} style={{ ...wBtn, minHeight: 44, borderRadius: 14, background: v.slot === sl.k ? sl.tint : WM.card, boxShadow: 'inset 0 0 0 ' + (v.slot === sl.k ? '2px ' + sl.ink : '1px ' + WM.line), display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, color: WM.ink }}><Ic d={IP[sl.icon]} size={15} c={sl.ink} sw={1.6} />{sl.label}</button>
+                ))}
+              </div>
+            </React.Fragment>
+          ) : (
+            <VisitStepSummary onChange={() => setOpenWhen(true)} label={'Change when: ' + dayLabel(v.day) + ', ' + SLOT[slot].label}>
+              <Ic d={IP[SLOT[slot].icon]} size={16} c={SLOT[slot].ink} sw={1.6} />{(v.day === today ? 'Today' : dayLabel(v.day)) + ' · ' + SLOT[slot].label}
+            </VisitStepSummary>
+          )}
+        </VisitStep>
 
-        {/* who */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.people} size={17} c={WM.clay2} />Who came</span>
+        {/* 2 · who */}
+        <VisitStep n={2} title="Who came" prompt={v.people.length > 1 ? null : 'Just you? Tap + to add who you ate with.'} done={v.people.length > 1}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             {v.people.map((p, pi) => (
               <div key={pi} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 58 }}>
@@ -10266,11 +10554,10 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
               {!v.people[renaming].me && <WRound onClick={() => { removePerson(renaming); setRenaming(null); }} label="Remove this person"><Ic d={IP.trash} size={15} c={WM.ink2} /></WRound>}
             </div>
           )}
-        </section>
+        </VisitStep>
 
-        {/* what */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.bowl} size={17} c={WM.clay2} />What you ate</span>
+        {/* 3 · what */}
+        <VisitStep n={3} title="What you ate" prompt={v.dishes.length ? (v.people.length > 1 ? 'Tap the faces to show who shared each dish.' : null) : 'Type each dish and add it, one at a time.'} done={v.dishes.length > 0}>
           {v.dishes.map((d, di) => (
             <div key={di} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -10294,7 +10581,6 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
           <DishAdder onAdd={(name) => set({ dishes: v.dishes.concat([{ name, base: null, src: null, eaters: v.people.map((_, i) => i) }]) })} onSearch={(name) => setDishSheet({ index: -1, name })} />
           {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
           {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. Photos are made small on your phone, and location details are taken off.</span>}
-        </section>
 
         {/* each person's meal */}
         {v.dishes.length > 0 && (
@@ -10323,7 +10609,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
                   </div>
                   {mine && (logged ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 6px 0 14px', borderRadius: 23, background: WM.olive, color: WM.cream, fontSize: 14, fontWeight: 600 }}>
-                      <Ic d={IP.check} size={17} c={WM.cream} sw={2.2} /><span style={{ flex: 1 }}>{'In your ' + SLOT[v.slot].label.toLowerCase() + ', ' + dayLabel(v.day)}</span>
+                      <Ic d={IP.check} size={17} c={WM.cream} sw={2.2} /><span style={{ flex: 1 }}>{'In your ' + SLOT[slot].label.toLowerCase() + ', ' + dayLabel(v.day)}</span>
                       <button onClick={undoMine} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: 'rgba(255,248,239,0.18)', color: WM.cream, fontSize: 13, fontWeight: 600 }}>Undo</button>
                     </div>
                   ) : (
@@ -10350,13 +10636,14 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
             {v.dishes.some(d => !(d.base && d.base.kcal != null)) && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Dishes without numbers count as “—”. Tap “Add numbers” to look them up.</span>}
           </section>
         )}
+        </VisitStep>
 
-        {/* how was it */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.star} size={17} c={WM.clay2} />How was it</span>
-            {overall != null ? <span className="score" style={{ fontSize: 30, color: 'var(--spot)' }}>{overall.toFixed(1)}</span> : <span style={{ fontSize: 12, color: WM.ink3 }}>Optional — review later</span>}
-          </div>
+        {/* 4 · how was it */}
+        <VisitStep n={4} title="How was it" prompt={overall != null ? null : openRate ? 'Score each one out of 10.' : 'Score it now, or save and come back to review it later.'} done={overall != null}
+          right={overall != null ? <span className="score" style={{ fontSize: 30, color: 'var(--spot)' }}>{overall.toFixed(1)}</span> : <span style={{ fontSize: 12, color: WM.ink3 }}>Optional</span>}>
+          {!openRate ? (
+            <button type="button" onClick={() => setOpenRate(true)} style={{ ...wBtn, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 46, borderRadius: 23, background: WM.peach2, color: WM.clay2, fontSize: 14, fontWeight: 600 }}><Ic d={IP.star} size={16} c={WM.clay2} />Rate it now</button>
+          ) : <React.Fragment>
           {AXIS_ORDER.map(k => <WScoreRow key={k} label={window.fmt.axis(k)} weight={w[k]} value={v.s ? v.s[k] : null} onChange={(n) => set({ s: { ...(v.s || { food: null, value: null, vibe: null, service: null }), [k]: n } })} />)}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             {[[true, 'Go again', WM.olive], [false, 'Once was enough', WM.rose]].map(([val, l, col]) => (
@@ -10365,15 +10652,29 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
           </div>
           <textarea value={v.note} onChange={e => set({ note: e.target.value })} placeholder="A line to remember this visit by" aria-label="Visit note" rows={2} style={{ marginTop: 10, width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.card, padding: '10px 14px', fontFamily: WM_SANS, fontSize: 14.5, color: WM.ink, resize: 'vertical', outline: 'none' }} />
           {v.s && !AXIS_ORDER.every(k => v.s[k] != null) && <span style={{ fontSize: 12, color: WM.clay2, marginTop: 6 }}>Rate all four to count this visit in the average.</span>}
-        </section>
+          </React.Fragment>}
+        </VisitStep>
 
-        {/* everything else: the place, the menu, the table */}
+        {/* 5 · the bill */}
+        <VisitStep n={5} title="The bill" prompt={spentNum != null && !openBill ? null : 'What did it come to, for everyone? Optional.'} done={spentNum != null && !openBill}>
+          {spentNum != null && !openBill ? (
+            <VisitStepSummary onChange={() => setOpenBill(true)} label={'Change the bill: ' + v.spent}>
+              <Ic d={IP.coin} size={16} c={WM.honey2} /><span style={{ fontFamily: WM_MONO }}>{fmtMoney(spentNum)}</span>
+              {v.people.length > 1 && <span style={{ fontSize: 12.5, color: WM.ink3, fontWeight: 500 }}>{'· ' + fmtMoney(spentNum / v.people.length) + ' each'}</span>}
+            </VisitStepSummary>
+          ) : (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
+              <Ic d={IP.coin} size={16} c={WM.honey2} />
+              <input value={v.spent} onChange={e => set({ spent: e.target.value })} onBlur={() => setOpenBill(false)} onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} inputMode="decimal" placeholder="Total spent" aria-label="Total spent" autoFocus={openBill} style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_MONO, fontSize: 15, color: WM.ink, outline: 'none' }} />
+            </label>
+          )}
+        </VisitStep>
+
+        {/* 6 · everything else: the place, the menu, the table */}
         {photosOk && (
-          <section aria-label="Other Photos" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.camera} size={17} c={WM.clay2} />Other Photos</span>
-            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>The place, the menu, the table — anything that isn’t one dish.{v.dishes.length ? ' You can still put one on a dish with “Which dish?”.' : ''}</span>
+          <VisitStep n={6} title="Other Photos" label="Other Photos" prompt={'The place, the menu, the table — anything that isn’t one dish.' + (v.dishes.length ? ' You can still put one on a dish with “Which dish?”.' : '')} done={otherPhotos.length > 0}>
             <MealPhotoPicker photos={otherPhotos} setPhotos={otherPhotoSetter} uid={intake && intake.uid} max={12} size={84} dishes={dishNamesNow} onRemove={dropPhoto} fields={{ dish: null, review: false }} below={reviewToggle(otherPhotoSetter)} addLabel="Add other photos" />
-          </section>
+          </VisitStep>
         )}
 
         {!isNew && onDelete && (
@@ -10639,24 +10940,27 @@ function useLinks(user, col, vs, intake, tables) {
     await pushVerdict(place.id, journalVerdict({ ...place, ...patch }, list), sp.id);
   };
 
-  // "We went" in a shared list → a dated visit waiting for a review
+  // "We went" in a shared list → a dated visit waiting for a review;
+  // returns { placeId, visit }: the journal place and the visit to fill in (when visits are tracked)
   const onSharedVisited = async (sp) => {
-    if (!ready || !sp) return;
+    if (!ready || !sp) return null;
     const day = window.todayISO();
     const place = journalFor(sp);
-    if (!place) { await addFromShared(sp, { day, slot: slotForNow(), shared_place_id: sp.id, s: null }, null); return; }
+    const waiting = (pid) => { const vv = (vsRef.current && vsRef.current.latest ? vsRef.current.latest() : []).filter(x => x.place_id === pid && !x.legacy); return vv.filter(x => x.shared_place_id === sp.id && !x.s).sort(byDayDesc)[0] || vv.filter(x => String(x.day).slice(0, 10) === day).sort(byDayDesc)[0] || null; };
+    if (!place) { const id = await addFromShared(sp, { day, slot: slotForNow(), shared_place_id: sp.id, s: null }, null); return { placeId: id, visit: useVisitsTable() ? waiting(id) : null }; }
     await link(place.id, sp.id);
     fillGaps(place, sp);
     if (!useVisitsTable()) {
       if (place.status === 'want') colRef.current.updatePlace(place.id, { status: 'visited', date: day });
-      return;
+      return { placeId: place.id, visit: null };
     }
     let list = await withLegacy(place, visitsOf(place.id));
-    if (list.some(x => x.shared_place_id === sp.id && !x.s)) return; // one is already waiting
-    if (list.some(x => String(x.day).slice(0, 10) === day && !x.legacy)) return; // today's outing is already there
+    if (list.some(x => x.shared_place_id === sp.id && !x.s)) return { placeId: place.id, visit: waiting(place.id) }; // one is already waiting
+    if (list.some(x => String(x.day).slice(0, 10) === day && !x.legacy)) return { placeId: place.id, visit: waiting(place.id) }; // today's outing is already there
     const saved = await vsRef.current.saveVisit({ place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, s: null });
     list = list.concat([saved]);
     colRef.current.updatePlace(place.id, placePatchFromVisits(place, list));
+    return { placeId: place.id, visit: saved };
   };
 
   // a review / visit saved or deleted in the journal → linked shared lists
@@ -11180,6 +11484,37 @@ function ErrorBanner({ message }) {
   );
 }
 
+// saving a visit to a journal place: the place's status and score follow its visits,
+// and linked shared lists get the verdict
+async function saveJournalVisit(place, v, fromLegacy, col, vs, org) {
+  let list = vs.latest().filter(x => x.place_id === place.id && x.id !== v.id);
+  // the first tracked visit keeps the original review as its own visit
+  if (!v.id && !fromLegacy && !list.length && place.s) {
+    const legacy = await vs.saveVisit({ place_id: place.id, day: cloudIsISODate(place.date) ? place.date : isoOf(new Date(place.createdAt || Date.now())), s: place.s, again: place.again, note: place.note, spent: place.spent, party: place.people, legacy: true });
+    list = list.concat([legacy]);
+  }
+  const saved = await vs.saveVisit({ ...v, legacy: fromLegacy || v.legacy });
+  const all = list.concat([saved]);
+  const patch = placePatchFromVisits(place, all);
+  col.updatePlace(place.id, patch);
+  if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, all);
+  return saved;
+}
+function deleteJournalVisit(place, v, col, vs, org) {
+  vs.deleteVisit(v.id);
+  const rest = vs.latest().filter(x => x.place_id === place.id);
+  if (rest.length) {
+    const patch = placePatchFromVisits(place, rest);
+    col.updatePlace(place.id, patch);
+    // friends now see my latest remaining verdict (if none is left, theirs stays as it was)
+    if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, rest);
+  }
+}
+function journalPastPeople(vs) {
+  const seen = {};
+  (vs.latest ? vs.latest() : vs.visits || []).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || ''))).forEach(x => (x.people || []).forEach(pp => { const n = String(pp.name || '').trim(); if (n && !pp.me && !/^guest \d+$/i.test(n) && !seen[n.toLowerCase()]) seen[n.toLowerCase()] = { name: n, uid: pp.uid || null }; }));
+  return Object.values(seen).slice(0, 12);
+}
 function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilter, title, onExit, openId, onConsumed, openLog, onConsumedLog, onTour, resume, onResume, onDismissResume, homeNonce, greetName, intake, vs, intakeCard, homeLists }) {
   const rootScreen = listFilter ? 'pipeline' : 'home';
   const [view, setView] = React.useState({ screen: rootScreen, placeId: null, forceStatus: null });
@@ -11240,33 +11575,10 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         visit={view.visit}
         me={greetName || 'Me'}
         intake={intake}
-        pastPeople={(() => { const seen = {}; (vs.latest ? vs.latest() : vs.visits || []).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || ''))).forEach(x => (x.people || []).forEach(pp => { const n = String(pp.name || '').trim(); if (n && !pp.me && !/^guest \d+$/i.test(n) && !seen[n.toLowerCase()]) seen[n.toLowerCase()] = { name: n, uid: pp.uid || null }; })); return Object.values(seen).slice(0, 12); })()}
+        pastPeople={journalPastPeople(vs)}
         onClose={() => go('detail', { placeId: place.id })}
-        onSave={async (v, fromLegacy) => {
-          let list = vs.latest().filter(x => x.place_id === place.id && x.id !== v.id);
-          // the first tracked visit keeps the original review as its own visit
-          if (!v.id && !fromLegacy && !list.length && place.s) {
-            const legacy = await vs.saveVisit({ place_id: place.id, day: cloudIsISODate(place.date) ? place.date : isoOf(new Date(place.createdAt || Date.now())), s: place.s, again: place.again, note: place.note, spent: place.spent, party: place.people, legacy: true });
-            list = list.concat([legacy]);
-          }
-          const saved = await vs.saveVisit({ ...v, legacy: fromLegacy || v.legacy });
-          const all = list.concat([saved]);
-          const patch = placePatchFromVisits(place, all);
-          col.updatePlace(place.id, patch);
-          if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, all);
-          return saved;
-        }}
-        onDelete={(v) => {
-          vs.deleteVisit(v.id);
-          const rest = vs.latest().filter(x => x.place_id === place.id);
-          if (rest.length) {
-            const patch = placePatchFromVisits(place, rest);
-            col.updatePlace(place.id, patch);
-            // friends now see my latest remaining verdict (if none is left, theirs stays as it was)
-            if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, rest);
-          }
-          go('detail', { placeId: place.id });
-        }} />
+        onSave={(v, fromLegacy) => saveJournalVisit(place, v, fromLegacy, col, vs, org)}
+        onDelete={(v) => { deleteJournalVisit(place, v, col, vs, org); go('detail', { placeId: place.id }); }} />
     );
   }
   if (view.screen === 'organize' && place && org) {
@@ -11340,7 +11652,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
 }
 
 // ── a shared list: group list + verdicts ─────────────────────────────────
-function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, openPlaceId, onConsumedPlace, onNavigate, onExit }) {
+function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, openPlaceId, onConsumedPlace, onNavigate, onExit, vs, intake, greetName }) {
   const tbl = window.useSharedTable(tableId, user);
   const [view, setView] = React.useState(() => openPlaceId
     ? { screen: 'detail', placeId: openPlaceId, prefill: null }
@@ -11373,6 +11685,19 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
     sharedToJournalIds(col, [sp], [], org).catch(() => {});
   };
   React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail'); }, [view.screen]);
+  // "We went": the place is visited on the list, and your own visit opens to fill in
+  // (who came, the meal, what you ate, your verdict), the same as in your journal
+  const [going, setGoing] = React.useState(false);
+  const weWent = async (sp) => {
+    if (going) return;
+    setGoing(true);
+    tbl.markVisited(sp.id);
+    try {
+      const r = org && org.link ? await org.link.onSharedVisited(sp) : null;
+      if (r && r.placeId && vs && !vs.missing && col) setView({ screen: 'visit', placeId: sp.id, jPlaceId: r.placeId, visit: r.visit, visitKey: 'went' + Date.now() });
+    } catch (e) {}
+    setGoing(false);
+  };
 
   if (!tbl.data) {
     return tbl.err
@@ -11382,8 +11707,23 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
 
   const place = view.placeId ? tbl.data.places.find(p => p.id === view.placeId) : null;
 
+  const jPlace = view.screen === 'visit' && col ? (col.latest ? col.latest() : col.places).find(p => p.id === view.jPlaceId) : null;
   let body;
-  if (view.screen === 'search') {
+  if (view.screen === 'visit' && place && jPlace && vs) {
+    const back = () => { go('detail', { placeId: place.id }); tbl.refetch(); };
+    body = (
+      <VisitScreen
+        key={view.visitKey}
+        place={jPlace}
+        visit={view.visit}
+        me={greetName || 'Me'}
+        intake={intake}
+        pastPeople={journalPastPeople(vs)}
+        onClose={back}
+        onSave={async (v, fromLegacy) => { const cur = (col.latest ? col.latest() : col.places).find(p => p.id === jPlace.id) || jPlace; return saveJournalVisit(cur, { ...v, shared_place_id: v.shared_place_id || place.id }, fromLegacy, col, vs, org); }}
+        onDelete={(v) => { deleteJournalVisit(jPlace, v, col, vs, org); back(); }} />
+    );
+  } else if (view.screen === 'search') {
     body = (
       <window.LiveSearch
         onPick={(prefill) => setView({ screen: 'form', placeId: null, prefill })}
@@ -11423,7 +11763,7 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
         onBack={() => go('pipeline')}
         onEdit={() => go('form', { placeId: place.id })}
         onVerdict={() => go('verdict', { placeId: place.id })}
-        onVisited={() => { tbl.markVisited(place.id); if (org && org.link) org.link.onSharedVisited(place).catch(() => {}); }}
+        onVisited={() => weWent(place)}
         onAddToMine={col ? () => addToPrivate(place) : null}
         onAddToList={(org && col) ? () => go('batch', { ids: [place.id], back: place.id }) : null}
         inJournal={col ? !!(org && org.link ? org.link.journalFor(place) : journalMatch(col.places, place)) : false}
@@ -11793,7 +12133,7 @@ function TablesTab({ user, col, vs, intake, greetName, tables, lists, org, refre
   }
   if (space) {
     return (
-      <TableSpace key={space} user={user} tableId={space} col={col} org={org} onChrome={onChrome} onSettings={onOpenAccount}
+      <TableSpace key={space} user={user} tableId={space} col={col} org={org} vs={vs} intake={intake} greetName={greetName} onChrome={onChrome} onSettings={onOpenAccount}
         openPlaceId={spacePlace} onConsumedPlace={() => setSpacePlace(null)} onNavigate={onNavigate}
         onExit={() => { setSpace(null); onChrome && onChrome(true); }}
         switcher={null} />
@@ -12818,6 +13158,7 @@ function SignedApp({ user }) {
   const [profileName, setProfileName] = React.useState('');
   const notif = useNotifications(user, profileName);
   const [inbox, setInbox] = React.useState(false);
+  const [socialFocus, setSocialFocus] = React.useState(null); // {owner, nonce}: open Intake → Social on that person
   const [invite, setInvite] = React.useState(null);  // a visit_tag notification being answered
   React.useEffect(() => { const h = () => setInbox(true); window.addEventListener('fl-open-inbox', h); return () => window.removeEventListener('fl-open-inbox', h); }, []);
   window.useShrinkOldPhotos(user.id); // older, bigger photos get shrunk once, in the background
@@ -13004,13 +13345,14 @@ function SignedApp({ user }) {
     if (what === 'join') { const r = await window.socialApi.joinTable(n.data.code); await refreshTables(); setInbox(false); openTable((r && r.id) || n.data.table_id); return; }
     setInbox(false);
     if (what === 'goals') { setIntakeLog('goals'); selectTab('intake'); return; }
+    if (what === 'social') { setSocialFocus({ owner: n && n.sender, nonce: Date.now() }); selectTab('intake'); return; }
     selectTab('intake');
   };
   let body;
   if (tab === 'overview') {
     body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} onGoals={() => { setIntakeLog('goals'); selectTab('intake'); }} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
   } else if (tab === 'intake') {
-    body = <IntakeTab intake={intake} visits={vs ? vs.visits : null} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} />;
+    body = <IntakeTab intake={intake} visits={vs ? vs.visits : null} name={greetName} places={col.places} onOpenPlace={openPlace} onOpenShared={openShared} sharedFor={(pid) => (links.links.find(l => l.place_id === pid) || {}).shared_place_id || null} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} socialFocus={socialFocus} />;
   } else if (tab === 'tables') {
     body = <TablesTab user={user} col={col} vs={vs} intake={intake} greetName={greetName} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {

@@ -34,6 +34,7 @@
       out = t.filter(match);
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
+    if (window.__noSocial && this.name === 'intake_viewers' && /summary/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.summary does not exist' } };
     if (window.__noNotifications && this.name === 'notifications') return { data: null, error: { message: 'relation "public.notifications" does not exist' } };
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
     if (window.__noProductsTable && this.name === 'products') return { data: null, error: { message: 'relation "public.products" does not exist' } };
@@ -98,16 +99,19 @@
       // the in-app meal share lookup in supabase/meal_shares.sql (the fake skips the shared-list check)
       if (fn === 'shared_meals') {
         const a = args || {};
-        const g = tbl('intake_viewers').find(x => x.owner === a.p_owner && x.viewer === 'me' && x.active);
-        if (!g) return { data: null, error: null };
         const add = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
-        let lo = add(a.p_until, -a.p_days);
+        const today = add(new Date().toISOString().slice(0, 10), 0);
+        // social.sql: only a shared Daily summary, until its last day
+        const g = tbl('intake_viewers').find(x => x.owner === a.p_owner && x.viewer === 'me' && x.active && (window.__noSocial || (x.summary !== false && (!x.until_day || x.until_day >= today))));
+        if (!g) return { data: null, error: null };
+        const hi = !window.__noSocial && g.until_day && a.p_until > g.until_day ? g.until_day : a.p_until;
+        let lo = add(hi, -a.p_days);
         if (g.from_day && lo < add(g.from_day, -1)) lo = add(g.from_day, -1);
         const mine = tbl('intake_entries').filter(e => e.owner === a.p_owner);
         const me = tbl('profiles').find(p => p.id === a.p_owner);
-        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, from: g.from_day, goals: g.goals, since: add(lo, 1),
+        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, from: g.from_day, until: g.until_day || null, goals: g.goals, since: add(lo, 1),
           more: mine.some(e => e.day <= lo && (!g.from_day || e.day >= g.from_day)),
-          entries: mine.filter(e => e.day > lo && e.day <= a.p_until).map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n })) })), error: null };
+          entries: mine.filter(e => e.day > lo && e.day <= hi).map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n, ...(window.__noSocial ? {} : { photo: (e.photos && e.photos[0] && e.photos[0].t) || null }) })) })), error: null };
       }
       // joining a shared list with its code (the database function the app calls)
       if (fn === 'join_table_by_code') {

@@ -1,7 +1,7 @@
 const { open } = require('./lib.cjs');
 // Adding a place from Google: small section labels, a name that wraps instead of being cut off,
 // a note that Google filled it in, the cuisine Google gave even if it isn't on the list, and a
-// Save at the bottom. Also: the Intake tab's Shared with you card shows even when no one shares.
+// Save at the bottom. Also: the Intake tab's Social card shows even when no one shares.
 (async () => {
   const t = await open(); const { pg, check, db } = t;
   const W = (ms) => pg.waitForTimeout(ms || 600);
@@ -32,12 +32,14 @@ const { open } = require('./lib.cjs');
   const saved = await db(() => __db.places.find(p => p.name === 'Tian Tian Chicken Rice'));
   check('G the bottom Save saves it with Google’s details', saved && saved.cuisine === 'Hawker' && saved.lat === 1.28, saved);
 
-  // ── Shared with you, before anyone shares ──────────────────────────────────
+  // ── Social, before anyone shares ─────────────────────────────────────────
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  const card = pg.getByRole('button', { name: /^Shared with you/ });
-  check('S Shared with you shows with no one sharing', await card.count() === 1 && /No one yet/.test(await card.innerText()));
+  const social = pg.getByRole('region', { name: 'Social' });
+  const card = social.getByRole('button', { name: /^Social:/ });
+  check('S Social shows with no one sharing', await card.count() === 1 && /Share your food and goals/.test(await social.innerText()));
   await card.scrollIntoViewIfNeeded(); await card.click(); await W();
-  check('S it explains how sharing reaches you', /No one is sharing their meals with you yet/.test(await pg.locator('body').innerText()));
+  await social.getByRole('button', { name: /^Shared with You: no one yet/ }).click(); await W();
+  check('S it explains how sharing reaches you', /No one is sharing with you yet/.test(await pg.locator('body').innerText()));
   await t.shot('121-shared-empty');
   check('no app errors', !t.errs.length, t.errs);
   const fails = t.results.filter(r => !r.ok).length; console.log(fails ? fails + ' FAILED' : 'ALL ' + t.results.length + ' PASSED');
