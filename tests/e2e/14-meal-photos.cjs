@@ -81,7 +81,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   await pg.waitForFunction(() => (window.__db.intake_entries.find(e => e.id === 'eP').photos || []).length === 1, null, { timeout: 30000 });
   u = (await ups()).slice(before);
   check('M11 item photo shrunk the same way', u.length === 2 && u.every(x => x.size <= 110 * 1024) && u.some(x => /-t\./.test(x.path) && x.size <= 16 * 1024), u);
-  await pg.getByRole('button', { name: /^Remove photo/ }).click(); await W(800);
+  await pg.getByRole('button', { name: /^Remove photo/ }).click(); await W(4000); // files go once nothing shows them (checked after 3 s)
   let s = await db(() => ({ e: window.__db.intake_entries.find(e => e.id === 'eP'), removed: window.__removed || [] }));
   check('M12 removing it clears it from the item and deletes both files', s.e.photos.length === 0 && s.removed.filter(p => p.startsWith('me/meals/') && !/old/.test(p)).length === 2, s);
   await pg.locator('.fl-sheet-bg').click({ position: { x: 20, y: 20 } }); await W(500); // tap outside the sheet
@@ -99,7 +99,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   check('M15 a new dish photo starts out of the review', await inc('Otah').getAttribute('aria-checked') === 'false');
   await inc('Otah').click(); await inc('Laksa').click(); await W(300);
   check('M16 removed photo keeps its files until the visit is saved', !(await db(() => window.__removed || [])).some(p => /old2/.test(p)));
-  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(1200);
+  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(4200);
   s = await db(() => ({ v: window.__db.visits.find(x => x.id === 'vP'), removed: window.__removed || [] }));
   const vp = s.v.photos;
   check('M17 saved: Laksa’s photo now out of the review, Otah’s new one in', vp.length === 2 && vp.find(p => p.id === 'old1').review === false && vp.some(p => p.id !== 'old1' && p.dish === 'Otah' && p.review === true && !p._local), vp);

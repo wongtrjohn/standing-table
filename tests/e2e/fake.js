@@ -14,6 +14,10 @@
   Q.prototype.in = function (k, v) { this.filters.push(r => v.includes(r[k])); return this; };
   Q.prototype.gte = function (k, v) { this.filters.push(r => r[k] >= v); return this; };
   Q.prototype.lt = function (k, v) { this.filters.push(r => r[k] < v); return this; };
+  // jsonb containment (@>), as Postgres: every part of v is somewhere in the value
+  const within = (a, b) => Array.isArray(b) ? Array.isArray(a) && b.every(x => a.some(y => within(y, x)))
+    : b && typeof b === 'object' ? !!a && typeof a === 'object' && !Array.isArray(a) && Object.keys(b).every(k => within(a[k], b[k])) : a === b;
+  Q.prototype.contains = function (k, v) { this.filters.push(r => within(r[k], v)); return this; };
   Q.prototype.order = function () { return this; };
   Q.prototype.limit = function () { return this; };
   Q.prototype.maybeSingle = function () { this.one = true; this.maybe = true; return this; };
@@ -31,6 +35,7 @@
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
+    if ((window.__noPhotos || window.__noProductPhotos) && this.name === 'products' && /photo/.test(this.cols || '')) return { data: null, error: { message: 'column "photo" does not exist' } };
     if (window.__noPhotos && (this.name === 'visits' || this.name === 'intake_entries') && /photos/.test(this.cols || '')) return { data: null, error: { message: 'column "photos" does not exist' } };
     (window.__calls = window.__calls || []).push(this.op + ' ' + this.name);
     if (this.op === 'insert') { out = [].concat(this.payload).map(fill); out.forEach(r => t.push(r)); }

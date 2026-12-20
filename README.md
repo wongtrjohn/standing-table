@@ -49,12 +49,20 @@ The phone shrinks every photo before upload, whatever its size: a full photo of 
 110 KB plus a 300 px thumbnail of at most 16 KB, as WebP (JPEG where WebP isn't available), with location
 and camera details removed. The SQL also makes the `photos` bucket refuse anything over 300 KB or not
 WebP/JPEG, and lets you upload and delete in your own folder. Deleting a photo, item, visit or place deletes
-its files. At about 120 KB a photo, Supabase's free 1 GB holds roughly 8,000 photos.
+its files once nothing else shows them (a saved meal or product can share the same file).
+At about 120 KB a photo, Supabase's free 1 GB holds roughly 8,000 photos.
 Photos stored before this (older place photos, some straight from Google) are checked once on each
 phone a few seconds after the app opens, and any over budget are shrunk and saved back under the same
 name, so every link to them keeps working. Account → Photo storage → Check photo sizes runs the same
 check on demand and reports the space used. `photo_sizes.sql` is a read-only report of the whole
 bucket (total, largest, any over budget) to run in the SQL editor.
+
+`product_photos.sql` (run after `products.sql` and `item_photos.sql`) gives products a picture. Add one in the product's
+editor; every item of that product then shows it, and logging the product, or a saved meal with photos,
+points to the same file, so nothing is uploaded again. "Save as a meal" and "Save as a product" sit side
+by side on a visit (after logging it) and "Save as a product" on any logged item's sheet; each starts
+from that food's photo. The first time the app opens after this SQL, the latest photo you took of Ensure
+Plus or MyProtein Clear Whey becomes that product's picture (on your own copy of it).
 
 ## Hawker dishes
 
