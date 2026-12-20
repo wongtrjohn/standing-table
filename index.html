@@ -2743,7 +2743,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel }) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
         <AFError text={err} />
         <AFName value={d.name} onChange={v => { set({ name: v }); if (err) setErr(null); }} />
-        {fromGoogle && <AFNote>Filled in from Google. Check the details, choose where it stands, then save.</AFNote>}
+        {fromGoogle && <AFNote>Filled in from Google.</AFNote>}
 
         {reviewFlow && verdictSection}
         <AFSection title="The place" first={!reviewFlow}>
@@ -5030,7 +5030,7 @@ function SharedPlaceForm({ place, prefill, onSave, onCancel }) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
         <F.AFError text={err} />
         <F.AFName value={d.name} onChange={v => { set({ name: v }); if (err) setErr(null); }} />
-        {!place && prefill && prefill.name && <F.AFNote>Filled in from Google. Check the details, then save.</F.AFNote>}
+        {!place && prefill && prefill.name && <F.AFNote>Filled in from Google.</F.AFNote>}
 
         <F.AFSection title="The place" first>
           <div style={{ display: 'flex', gap: 18 }}>
@@ -10193,6 +10193,7 @@ function ListAddSheet({ list, user, col, org, onClose }) {
   const [shared, setShared] = React.useState(null);      // null = loading
   const [sharedErr, setSharedErr] = React.useState(null);
   const [q, setQ] = React.useState('');
+  const [sortBy, setSortBy] = React.useState('recent');  // 'recent' (newest first) | 'rated'
   const [sel, setSel] = React.useState({});              // key → { kind, p }
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState(null);
@@ -10213,8 +10214,9 @@ function ListAddSheet({ list, user, col, org, onClose }) {
   const shown = ql
     ? rows.filter(p => [p.name, p.hood, p.cuisine, p.dish, p.address].concat(p.tags || []).filter(Boolean).join(' ').toLowerCase().includes(ql))
     : rows;
-  // not-yet-added first, best verdicts first within each group
+  // not-yet-added first; within that, most recently added (the default) or best verdicts first
   const order = (p) => (p.status === 'reviewed' ? 0 : p.status === 'visited' ? 1 : 2);
+  const addedAt = (p) => String(p.createdAt || p.created_at || '');
   const rowState = (p) => {
     if (src === 'journal') return inList.has(p.id) ? 'in' : null;
     const m = org.link ? org.link.journalFor(p) : journalMatch(journal, p);
@@ -10222,8 +10224,10 @@ function ListAddSheet({ list, user, col, org, onClose }) {
   };
   const sorted = shown.map((p, i) => [p, i]).sort((a, b) =>
     ((rowState(a[0]) === 'in') - (rowState(b[0]) === 'in')) ||
-    (order(a[0]) - order(b[0])) ||
-    ((b[0].overall || 0) - (a[0].overall || 0)) || (a[1] - b[1])).map(x => x[0]);
+    (sortBy === 'recent'
+      ? addedAt(b[0]).localeCompare(addedAt(a[0]))
+      : (order(a[0]) - order(b[0])) || ((b[0].overall || 0) - (a[0].overall || 0))) ||
+    (a[1] - b[1])).map(x => x[0]);
 
   const keyOf = (p) => (src === 'journal' ? 'j:' : 's:') + p.id;
   const toggle = (p) => setSel(prev => {
@@ -10303,7 +10307,17 @@ function ListAddSheet({ list, user, col, org, onClose }) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name, dish, area…" aria-label="Search places" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', minWidth: 0, fontFamily: '"Jost",sans-serif', fontSize: 15, color: 'var(--ink)' }} />
           {q && <button onClick={() => setQ('')} aria-label="Clear search" style={{ background: 'var(--paper-2)', border: 'none', cursor: 'pointer', width: 20, height: 20, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1 }}>×</span></button>}
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0 2px' }}>
+        <div role="group" aria-label="Sort places" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
+          <span className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', marginRight: 2 }}>Sort</span>
+          {[['recent', 'Recently added'], ['rated', 'Top rated']].map(([k, l]) => (
+            <button key={k} onClick={() => setSortBy(k)} aria-pressed={sortBy === k} className="sans" style={{
+              cursor: 'pointer', borderRadius: 999, padding: '5px 11px', fontSize: 12.5,
+              background: sortBy === k ? 'var(--paper-2)' : 'transparent', color: sortBy === k ? 'var(--ink)' : 'var(--ink-3)',
+              border: '1px solid ' + (sortBy === k ? 'var(--ink-3)' : 'var(--line)'), fontWeight: sortBy === k ? 600 : 400,
+            }}>{l}</button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0 2px' }}>
           <span className="serif it" style={{ fontSize: 14, color: 'var(--ink-3)' }}>{sorted.length} {sorted.length === 1 ? 'place' : 'places'}</span>
           {free.length > 0 && <button onClick={toggleAll} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', padding: '4px 0' }}>{allOn ? 'Clear these' : 'Select all'}</button>}
         </div>

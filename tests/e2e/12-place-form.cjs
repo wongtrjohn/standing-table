@@ -24,7 +24,7 @@ const { open } = require('./lib.cjs');
   check('G name is all there, nothing cut off', f.value === 'Tian Tian Hainanese Chicken Rice' && f.fits, f);
   check('G "The place" is a small label, well under the name', f.hSize && f.hSize <= 13 && f.hSize < f.nameSize / 1.5, f);
   check('G cuisine shows what Google gave', f.cuisine === 'Hawker', f.cuisine);
-  check('G says it was filled in from Google', await pg.getByRole('note').filter({ hasText: 'Filled in from Google' }).count() === 1);
+  check('G says it was filled in from Google', await pg.getByRole('note').filter({ hasText: 'Filled in from Google' }).count() === 1 && (await pg.getByRole('note').filter({ hasText: 'Filled in from Google' }).innerText()).trim() === 'Filled in from Google.');
   check('G address shows it is on the map', /On your map\./.test(await pg.locator('body').innerText()));
   await pg.locator('[aria-label="Place name"]').fill('Tian Tian\nChicken Rice');
   check('G a new line in the name becomes a space', await pg.locator('[aria-label="Place name"]').inputValue() === 'Tian Tian Chicken Rice');
