@@ -8917,11 +8917,20 @@ function IntakeOrderSwitch({ order, onOrder }) {
   const opt = (k, l) => <button key={k} role="radio" aria-checked={cur === k} onClick={() => onOrder(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: cur === k ? WM.card : 'transparent', color: cur === k ? WM.ink : WM.ink2, fontSize: 11.5, fontWeight: 600, boxShadow: cur === k ? '0 1px 3px rgba(60,40,20,0.15)' : 'none' }}>{l}</button>;
   return <div role="radiogroup" aria-label="Order of the goals: yours, or as on a US or Singapore food label" style={{ display: 'inline-flex', padding: 2, borderRadius: 17, background: 'rgba(62,107,79,0.12)', flexShrink: 0 }}>{opt('set', 'Yours')}{opt('us', 'US label')}{opt('sg', 'SG label')}</div>;
 }
-// a food's picture in a summary, or a food icon where it has none
-function IntakeFoodIcon({ src, slot, size = 34 }) {
+// a meal photo's full-size file sits beside its thumbnail (…/<id>-t.webp → …/<id>-f.webp)
+function photoFullFromThumb(t) { return typeof t === 'string' && /\/meals\/[^/]+-t\.(webp|jpg)$/.test(t) ? t.replace(/-t\.(webp|jpg)$/, '-f.$1') : t; }
+// a food's picture in a summary (tap to see it big), or a food icon where it has none
+function IntakeFoodIcon({ src, slot, size = 34, onOpen, name }) {
   const sl = SLOT[slot] || null;
+  const box = { width: size, height: size, borderRadius: 10, flexShrink: 0, overflow: 'hidden', background: sl ? sl.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' };
+  if (src && onOpen) return (
+    <button type="button" onClick={onOpen} aria-label={'View photo of ' + (name || 'this food')} title="Tap to enlarge" style={{ ...wBtn, ...box, padding: 0, cursor: 'zoom-in' }}>
+      <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+      <span aria-hidden="true" style={{ position: 'absolute', right: 2, bottom: 2, width: 14, height: 14, borderRadius: 7, background: 'rgba(30,22,14,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.expand} size={8} c="#fff" sw={2.4} /></span>
+    </button>
+  );
   return (
-    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 10, flexShrink: 0, overflow: 'hidden', background: sl ? sl.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <span aria-hidden="true" style={box}>
       {src ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
         : <Ic d={IP[sl ? sl.icon : 'bowl'] || IP.bowl} size={Math.round(size * 0.48)} c={sl ? sl.ink : WM.clay2} sw={1.6} />}
     </span>
@@ -8930,6 +8939,10 @@ function IntakeFoodIcon({ src, slot, size = 34 }) {
 function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
+  // every food with a picture, so the viewer can swipe through the day
+  const picOf = (it) => it.photo || (photoFor && photoFor(it.name)) || null;
+  const pics = s.items.map(it => ({ it, src: picOf(it) })).filter(x => x.src && !/^blob:/.test(x.src));
+  const openPic = (it) => viewPhotos(pics.map(x => ({ id: 'd:' + x.it.name, t: x.src, f: photoFullFromThumb(x.src), dish: x.it.name })), pics.findIndex(x => x.it === it));
   const mainMet = s.main.st.state === 'met';
   const goalRow = (x) => {
     const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
@@ -8953,7 +8966,7 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
           return (
             <div key={it.name + i} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <IntakeFoodIcon src={it.photo || (photoFor && photoFor(it.name)) || null} slot={it.slots[0]} />
+                <IntakeFoodIcon src={picOf(it)} slot={it.slots[0]} name={it.name} onOpen={pics.some(x => x.it === it) ? () => openPic(it) : null} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
                   <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
                   <span style={{ fontSize: 11.5, color: WM.ink3 }}>{it.slots.map(k => SLOT[k] ? SLOT[k].label : k).join(' · ')}</span>

@@ -40,7 +40,7 @@ while it's on. It goes one way, and stops if you no longer share a list.
 (what you eat each day and how your goals went, from all days or a day you pick) or your
 **Nutrition goals**, each until you stop it, for a week, a month or until a day you pick. The person
 sharing with you opens to their Daily summary, with a picture of each food that has one (its photo or its
-product's picture; a food icon otherwise), or their nutrition goals, says how long each is shared, and
+product’s picture; a food icon otherwise; tap a picture to see it big and swipe through the day), or their nutrition goals, says how long each is shared, and
 offers to share yours back. A notification that someone shared opens Intake with Social open on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
