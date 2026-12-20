@@ -2905,11 +2905,11 @@ function removeMealPhotoFiles(list) {
   const paths = mealPhotoPaths(list);
   if (paths.length) Promise.resolve(sb.storage.from('photos').remove(paths)).catch(() => {});
 }
-// whether supabase/meal_photos.sql has run: asked once, remembered on window.__photosReady
+// whether supabase/meal_photos.sql and item_photos.sql have run: asked once, remembered on window.__photosReady
 let mealPhotosAsk = null;
 function mealPhotosReady() {
   if (!mealPhotosAsk) {
-    mealPhotosAsk = Promise.all([sb.from('visits').select('photos').limit(1), sb.from('intake_photos').select('id').limit(1)])
+    mealPhotosAsk = Promise.all([sb.from('visits').select('photos').limit(1), sb.from('intake_entries').select('photos').limit(1)])
       .then(([a, b]) => { window.__photosReady = !a.error && !b.error; return window.__photosReady; })
       .catch(() => { mealPhotosAsk = null; return false; });
   }
@@ -5715,7 +5715,9 @@ function useIntake(user) {
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
       place_id: m.place_id || null, visit_id: m.visit_id || null,
       ...(window.__linksReady ? { place_name: m.place_name || null, shared_place_id: m.shared_place_id || null } : {}),
+      ...(window.__photosReady && it.photos && it.photos.length ? { photos: cleanMealPhotos(it.photos) } : {}),
     }));
+    keepPhotos(items);
     const { data, error } = await sb.from('intake_entries').insert(rows).select();
     if (error) { fail('Could not add to your day', error); throw error; }
     setEntries(prev => (prev || []).concat(data || []));
@@ -5723,6 +5725,7 @@ function useIntake(user) {
   };
   const removeEntries = async (ids) => {
     if (!ids || !ids.length) return;
+    dropLater((entriesNow.current || []).filter(r => ids.includes(r.id)));
     setEntries(prev => (prev || []).filter(r => !ids.includes(r.id)));
     const { error } = await sb.from('intake_entries').delete().in('id', ids);
     if (error) { fail('Could not remove that', error); load(); }
@@ -5833,46 +5836,35 @@ function useIntake(user) {
 
   // entries logged before a drink had its ml (or before ml was tracked) pick it up from the matching product
   const entriesOut = React.useMemo(() => intakeFillFluid(entries, intakeProducts({ products, friendProducts, settings })), [entries, products, friendProducts, settings]);
-  // meal photos (supabase/meal_photos.sql): 'day|slot' -> photos. Uploads still under
-  // way live here too, so closing a meal card doesn't lose them; a meal is saved once
-  // all its photos are up.
-  const [mealPhotos, setMealPhotosState] = React.useState({});
-  const mpRef = React.useRef({}), mpSaved = React.useRef({});
+  // item photos (supabase/item_photos.sql): kept on each logged item, in intake_entries.photos.
+  // Uploads still under way are kept here by item id, so closing a sheet doesn't lose them;
+  // an item is saved once all its photos are up.
   const [photosOk, setPhotosOk] = React.useState(window.__photosReady || false);
-  React.useEffect(() => {
-    let on = true;
-    (async () => {
-      if (!(await mealPhotosReady()) || !on) return;
-      setPhotosOk(true);
-      const { data, error } = await sb.from('intake_photos').select('*').eq('owner', user.id);
-      if (error || !on) return;
-      const m = {};
-      (data || []).forEach(r => { if (r.photos && r.photos.length) m[String(r.day).slice(0, 10) + '|' + r.slot] = r.photos; });
-      mpSaved.current = { ...m };
-      mpRef.current = { ...m, ...mpRef.current };
-      setMealPhotosState(mpRef.current);
-    })();
-    return () => { on = false; };
-  }, [user.id]);
+  React.useEffect(() => { let on = true; mealPhotosReady().then(v => { if (on && v) setPhotosOk(true); }); return () => { on = false; }; }, [user.id]);
+  const entriesNow = React.useRef(null); entriesNow.current = entries;
+  const [upPh, setUpPh] = React.useState({});
+  const upRef = React.useRef({});
   const NO_PHOTOS = React.useMemo(() => [], []);
-  const mealPhotosFor = (day, slot) => mealPhotos[day + '|' + slot] || NO_PHOTOS;
-  const setMealPhotos = (day, slot, fn) => {
-    const k = day + '|' + slot;
-    const next = fn(mpRef.current[k] || []);
-    mpRef.current = { ...mpRef.current, [k]: next };
-    setMealPhotosState(mpRef.current);
-    if (next.some(p => p._busy)) return;
+  const entryPhotos = (r) => (r && (upPh[r.id] || r.photos)) || NO_PHOTOS;
+  const setEntryPhotos = (id, fn) => {
+    const row = (entriesNow.current || []).find(r => r.id === id);
+    const next = fn(upRef.current[id] || (row && row.photos) || []);
+    if (next.some(p => p._busy)) { upRef.current = { ...upRef.current, [id]: next }; setUpPh(upRef.current); return; }
+    const rest = { ...upRef.current }; delete rest[id]; upRef.current = rest; setUpPh(rest);
+    if (!row) { removeMealPhotoFiles(cleanMealPhotos(next).filter(p => !cleanMealPhotos(row && row.photos).some(x => x.id === p.id))); return; } // the item went meanwhile
     const clean = cleanMealPhotos(next);
-    if (JSON.stringify(clean) === JSON.stringify(mpSaved.current[k] || [])) return;
-    mpSaved.current = { ...mpSaved.current, [k]: clean };
-    (async () => {
-      const r = clean.length
-        ? await sb.from('intake_photos').upsert({ owner: user.id, day, slot, photos: clean }, { onConflict: 'owner,day,slot' })
-        : await sb.from('intake_photos').delete().eq('owner', user.id).eq('day', day).eq('slot', slot);
-      if (r.error) setError('Could not save the photo — ' + r.error.message);
-    })();
+    if (JSON.stringify(clean) === JSON.stringify(cleanMealPhotos(row.photos))) return;
+    updateEntry(id, { photos: clean });
   };
-  return { uid: user.id, photosOk, mealPhotosFor, setMealPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  // a removed item's photo files go a little later, so Undo can bring them back
+  const phTimers = React.useRef({});
+  const dropLater = (rows) => (rows || []).forEach(r => cleanMealPhotos(r.photos).forEach(p => {
+    clearTimeout(phTimers.current[p.id]);
+    phTimers.current[p.id] = setTimeout(() => { delete phTimers.current[p.id]; removeMealPhotoFiles([p]); }, 20000);
+  }));
+  const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
+  React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
+  return { uid: user.id, photosOk, entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -6156,7 +6148,7 @@ function chipSt(bg, fg) { return { minHeight: 28, padding: '0 10px', borderRadiu
 
 // ── the Intake tab ─────────────────────────────────────────────────────────
 // ── change or remove one logged item ─────────────────────────────────────
-function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
+function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRemoved }) {
   const q0 = Number(row.qty) || 1;
   const base0 = row.base && Object.keys(row.base).length ? row.base : scaleN(row.n || {}, 1 / q0);
   const totalsFor = (q) => { const n = scaleN(base0, q), o = {}; Object.keys(n).forEach(k => { o[k] = String(Math.round(n[k] * 10) / 10); }); return o; };
@@ -6189,6 +6181,16 @@ function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
     <WSheet onClose={onClose} title="Change this item" fixed>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <WInput value={name} onChange={setName} placeholder="What was it?" label="Name" />
+        {intake.photosOk && (() => {
+          const live = (intake.entries || []).find(r => r.id === row.id) || row;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: WM.ink2 }}><Ic d={IP.camera} size={15} c={WM.clay2} />Photos of this</span>
+              {reviewPhotos && reviewPhotos.length > 0 && <MealPhotoStrip photos={reviewPhotos} size={64} label={'From your review' + (reviewName ? ' of ' + reviewName : '')} />}
+              <MealPhotoPicker photos={intake.entryPhotos(live)} setPhotos={fn => intake.setEntryPhotos(row.id, fn)} uid={intake.uid} max={4} size={72} keepAfterLeaving onRemove={ph => removeMealPhotoFiles([ph])} addLabel={'Add a photo of ' + (row.name || 'this')} pill />
+            </div>
+          );
+        })()}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 13.5, color: WM.ink2, flex: 1 }}>Amount (servings)</span>
           <WRound onClick={() => step(-0.5)} label="Less" size={44}><span style={{ fontSize: 20 }}>−</span></WRound>
@@ -6219,7 +6221,7 @@ function IntakeEntrySheet({ intake, row, onClose, onRemoved }) {
 // A photo is { id, t: thumbnail url, f: full url, dish }. While it's being shrunk and
 // uploaded it also has _busy, and _local (the thumbnail on the phone, shown at once).
 function cleanMealPhotos(list) {
-  return (list || []).filter(p => p && !p._busy && p.t && p.f).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null }));
+  return (list || []).filter(p => p && !p._busy && p.t && p.f).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null, ...(p.review != null ? { review: !!p.review } : {}) }));
 }
 function MealPhotoThumb({ p, size, radius, onClick, label }) {
   const src = p._local || p.t;
@@ -6266,69 +6268,87 @@ function MealPhotoStrip({ photos, size, label }) {
     </div>
   );
 }
-// pick, shrink and upload photos. setPhotos takes a function of the current list.
+// shrink and upload picked files into a photo list. setPhotos takes a function of the
+// current list; each new photo shows at once (busy) and is swapped for the uploaded one.
+// alive() false = the screen closed; keep false = then nobody will save it, so its files go.
+async function mealPhotoAdd(files, { uid, setPhotos, alive, keep, fields, onError }) {
+  if (!files.length) return;
+  const temps = files.map(() => ({ id: 'up-' + Math.random().toString(36).slice(2), _busy: true, ...(fields || {}) }));
+  setPhotos(ps => ps.concat(temps));
+  await Promise.all(files.map(async (file, i) => {
+    const tmp = temps[i].id;
+    try {
+      const sh = await window.shrinkMealPhoto(file);
+      const local = URL.createObjectURL(sh.thumb);
+      setPhotos(ps => ps.map(x => x.id === tmp ? { ...x, _local: local } : x));
+      const up = await window.uploadMealPhoto(uid, sh);
+      if (alive && !alive() && !keep) { window.removeMealPhotoFiles([up]); return; }
+      setPhotos(ps => ps.map(x => x.id === tmp ? { ...x, id: up.id, t: up.t, f: up.f, _busy: false } : x));
+    } catch (err) {
+      setPhotos(ps => ps.filter(x => x.id !== tmp));
+      if (onError && (!alive || alive())) onError((err && err.message) || 'That photo didn’t work. Try another.');
+    }
+  }));
+}
+// pick, shrink and upload photos, with a thumbnail for each.
 // dishes: names to tag a photo with. onRemove(photo): the owner decides when its files go.
-function MealPhotoPicker({ photos, setPhotos, uid, dishes, max, onRemove, keepAfterLeaving }) {
-  const cap = max || 6;
+// fields: added to each new photo. below(photo): shown under each one (e.g. a review toggle).
+function MealPhotoPicker({ photos, setPhotos, uid, dishes, max, onRemove, keepAfterLeaving, fields, below, size, addLabel, pill }) {
+  const cap = max == null ? 6 : max;
+  const sz = size || 84;
   const list = photos || [];
   const [view, setView] = React.useState(null);
   const [msg, setMsg] = React.useState(null);
   const inp = React.useRef(null);
   const here = React.useRef(true);
   React.useEffect(() => () => { here.current = false; }, []);
-  const pick = async (e) => {
+  const pick = (e) => {
     const files = Array.from(e.target.files || []).slice(0, Math.max(0, cap - list.length));
     e.target.value = '';
-    if (!files.length) return;
     setMsg(null);
-    const temps = files.map(() => ({ id: 'up-' + Math.random().toString(36).slice(2), _busy: true }));
-    setPhotos(ps => ps.concat(temps));
-    await Promise.all(files.map(async (file, i) => {
-      const tmp = temps[i].id;
-      try {
-        const sh = await window.shrinkMealPhoto(file);
-        const local = URL.createObjectURL(sh.thumb);
-        setPhotos(ps => ps.map(x => x.id === tmp ? { ...x, _local: local } : x));
-        const up = await window.uploadMealPhoto(uid, sh);
-        // left the screen before it finished, and nobody will save it: don't keep the files
-        if (!here.current && !keepAfterLeaving) { window.removeMealPhotoFiles([up]); return; }
-        setPhotos(ps => ps.map(x => x.id === tmp ? { id: up.id, t: up.t, f: up.f, dish: x.dish || null, _local: local } : x));
-      } catch (err) {
-        setPhotos(ps => ps.filter(x => x.id !== tmp));
-        if (here.current) setMsg((err && err.message) || 'That photo didn’t work. Try another.');
-      }
-    }));
+    mealPhotoAdd(files, { uid, setPhotos, alive: () => here.current, keep: keepAfterLeaving, fields, onError: setMsg });
   };
   const remove = (p) => { setPhotos(ps => ps.filter(x => x.id !== p.id)); if (onRemove) onRemove(p); };
   const tag = (p, dish) => setPhotos(ps => ps.map(x => x.id === p.id ? { ...x, dish: dish || null } : x));
   const dishNames = Array.from(new Set((dishes || []).map(d => String(d || '').trim()).filter(Boolean)));
+  const shown = list.filter(p => !p._busy);
+  const input = <input ref={inp} type="file" accept="image/*" multiple onChange={pick} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />;
+  // pill: with no photos yet, a small "Add a photo" button rather than a big tile
+  if (pill && !list.length) return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+      <button type="button" onClick={() => inp.current && inp.current.click()} aria-label={addLabel || 'Add photos'} style={{ ...wBtn, minHeight: 34, padding: '0 12px 0 10px', borderRadius: 17, background: WM.peach4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}><Ic d={IP.camera} size={15} c={WM.clay2} />{pill === true ? 'Add a photo' : pill}</button>
+      {input}
+      {msg && <span role="alert" style={{ fontSize: 12.5, color: WM.rose }}>{msg}</span>}
+    </div>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-        {list.map((p, i) => (
-          <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, width: 84 }}>
+        {list.map(p => (
+          <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 4, width: sz }}>
             <div style={{ position: 'relative' }}>
-              <MealPhotoThumb p={p} size={84} onClick={p._busy ? null : () => setView(i)} />
+              <MealPhotoThumb p={p} size={sz} onClick={p._busy ? null : () => setView(shown.indexOf(p))} />
               {p._busy && <span style={{ position: 'absolute', inset: 0, borderRadius: 12, background: 'rgba(255,248,240,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, fontWeight: 600, color: WM.clay2 }}>{p._local ? 'Uploading…' : 'Shrinking…'}</span>}
               {!p._busy && <button type="button" onClick={() => remove(p)} aria-label={'Remove photo' + (p.dish ? ' of ' + p.dish : '')} style={{ ...wBtn, position: 'absolute', top: -6, right: -6, width: 26, height: 26, borderRadius: 13, background: WM.card, boxShadow: '0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, lineHeight: 1, color: WM.ink2 }}>×</button>}
             </div>
             {dishNames.length > 0 && !p._busy && (
-              <select value={p.dish || ''} onChange={e => tag(p, e.target.value)} aria-label="Which dish is this?" style={{ width: 84, fontFamily: WM_SANS, fontSize: 11.5, color: p.dish ? WM.ink : WM.ink3, background: WM.card, border: '1px solid ' + WM.line, borderRadius: 8, minHeight: 28, padding: '0 4px' }}>
+              <select value={p.dish || ''} onChange={e => tag(p, e.target.value)} aria-label="Which dish is this?" style={{ width: sz, fontFamily: WM_SANS, fontSize: 11.5, color: p.dish ? WM.ink : WM.ink3, background: WM.card, border: '1px solid ' + WM.line, borderRadius: 8, minHeight: 28, padding: '0 4px' }}>
                 <option value="">Which dish?</option>
                 {dishNames.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             )}
+            {below && !p._busy && below(p)}
           </div>
         ))}
         {list.length < cap && (
-          <button type="button" onClick={() => inp.current && inp.current.click()} aria-label={list.length ? 'Add more photos' : 'Add photos'} style={{ ...wBtn, width: 84, height: 84, borderRadius: 12, boxShadow: 'inset 0 0 0 1.5px ' + WM.track, background: WM.cream, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, color: WM.clay2, fontSize: 12, fontWeight: 600 }}>
+          <button type="button" onClick={() => inp.current && inp.current.click()} aria-label={addLabel || (list.length ? 'Add more photos' : 'Add photos')} style={{ ...wBtn, width: sz, height: sz, borderRadius: 12, boxShadow: 'inset 0 0 0 1.5px ' + WM.track, background: WM.cream, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4, color: WM.clay2, fontSize: 12, fontWeight: 600 }}>
             <Ic d={IP.camera} size={20} c={WM.clay2} />{list.length ? 'More' : 'Photo'}
           </button>
         )}
-        <input ref={inp} type="file" accept="image/*" multiple onChange={pick} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
+        {input}
       </div>
       {msg && <span role="alert" style={{ fontSize: 12.5, color: WM.rose }}>{msg}</span>}
-      {view != null && <MealPhotoViewer photos={list.filter(p => !p._busy)} index={Math.min(view, list.filter(p => !p._busy).length - 1)} onClose={() => setView(null)} />}
+      {view != null && shown.length > 0 && <MealPhotoViewer photos={shown} index={Math.max(0, Math.min(view, shown.length - 1))} onClose={() => setView(null)} />}
     </div>
   );
 }
@@ -6372,6 +6392,19 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   const [adding, setAdding] = React.useState(null);
   const [tapOpen, setTapOpen] = React.useState(null); // which meal's one-tap list is open
   const [flashK, flash] = useFlFlash(); // the meal card that just got food glows once
+  // a logged item's photos from its review: the visit's photos of the dish with the same
+  // name (any not tagged to a dish sit on the visit's first item)
+  const reviewPhotosFor = (r, slotRows) => {
+    if (!r.visit_id) return [];
+    const v = (visits || []).find(x => x.id === r.visit_id);
+    const list = (v && v.photos) || [];
+    if (!list.length) return [];
+    const nm = (x) => String(x || '').trim().toLowerCase();
+    const dishes = (v.dishes || []).map(d => nm(d.name));
+    const first = (slotRows || []).find(x => x.visit_id === r.visit_id);
+    return list.filter(p => p.dish && dishes.includes(nm(p.dish)) ? nm(p.dish) === nm(r.name) : !!first && first.id === r.id);
+  };
+  const itemPhotos = (r, slotRows) => intake.entryPhotos(r).filter(p => p.t || p._local).concat(reviewPhotosFor(r, slotRows));
   const logUsual = async (slotK, u) => {
     if (adding) return;
     setAdding(u.key + slotK);
@@ -6391,7 +6424,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     u.rows.forEach(r => { const key = String(r.day).slice(0, 10) + '|' + r.slot; (groups[key] = groups[key] || []).push(r); });
     for (const key of Object.keys(groups)) {
       const rs = groups[key];
-      try { await intake.addItems(String(rs[0].day).slice(0, 10), rs[0].slot, rs.map(r => ({ name: r.name, qty: r.qty, base: r.base, src: r.src })), { place_id: rs[0].place_id || null, visit_id: rs[0].visit_id || null, place_name: rs[0].place_name || null, shared_place_id: rs[0].shared_place_id || null }); } catch (e) {}
+      try { await intake.addItems(String(rs[0].day).slice(0, 10), rs[0].slot, rs.map(r => ({ name: r.name, qty: r.qty, base: r.base, src: r.src, photos: r.photos })), { place_id: rs[0].place_id || null, visit_id: rs[0].visit_id || null, place_name: rs[0].place_name || null, shared_place_id: rs[0].shared_place_id || null }); } catch (e) {}
     }
   };
 
@@ -6556,11 +6589,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
             : (sharedId && onOpenShared ? () => onOpenShared(sharedId) : null));
           const sub = rows.length ? (placeName ? placeName : rows.slice(0, 2).map(r => r.name).join(' · ') + (rows.length > 2 ? ' +' + (rows.length - 2) : '')) : s.empty;
           const usuals = rows.length ? [] : intakeUsuals(intake, s.k, { max: 3 });
-          // photos: the meal's own, and the review's when it was logged from a visit
-          const ownPh = intake.photosOk ? intake.mealPhotosFor(viewDay, s.k) : [];
-          const visitIds = rows.map(r => r.visit_id).filter(Boolean);
-          const visitPh = intake.photosOk && visitIds.length ? (visits || []).filter(v => visitIds.includes(v.id)).reduce((a, v) => a.concat(v.photos || []), []) : [];
-          const coverPh = rows.length ? (ownPh.find(p => p.t || p._local) || visitPh[0]) : null;
+          // photos: each item's own, and its dish's from the review when it was logged from a visit
+          const coverPh = intake.photosOk ? rows.reduce((a, r) => a || itemPhotos(r, rows)[0], null) : null;
           return (
             <div key={s.k} className={flashK === s.k ? 'fl-glow' : undefined} style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden', boxShadow: open ? '0 6px 18px -12px rgba(90,60,30,0.35)' : '0 0 0 0 rgba(90,60,30,0)', transition: 'box-shadow .3s ease, border-color .3s ease' }}>
               <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -6606,11 +6636,13 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                   <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column' }}>
                     {rows.map((r, i) => {
                       const q = Number(r.qty) || 1;
+                      const ph = intake.photosOk ? itemPhotos(r, rows) : [];
                       return (
-                        <button key={r.id} onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 2px 6px 54px', textAlign: 'left', width: '100%', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+                        <button key={r.id} onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name + (ph.length ? ', ' + ph.length + (ph.length === 1 ? ' photo' : ' photos') : '')} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 2px 6px 4px', textAlign: 'left', width: '100%', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+                          <span style={{ width: 40, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>{ph.length ? <MealPhotoThumb p={ph[0]} size={40} radius={10} /> : null}</span>
                           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                            <span style={{ fontSize: 12, color: WM.ink3 }}>{(q === 1 ? '1 serving' : fracLabel(q) + ' servings') + (r.src ? ' · ' + r.src : '')}</span>
+                            <span style={{ fontSize: 12, color: WM.ink3 }}>{(q === 1 ? '1 serving' : fracLabel(q) + ' servings') + (r.src ? ' · ' + r.src : '') + (ph.length > 1 ? ' · ' + ph.length + ' photos' : '')}</span>
                           </span>
                           <IntakeAmt base={r.n} k={mk} size={13} />
                           <Ic d={IP.chev} size={13} c={WM.faint} />
@@ -6621,12 +6653,6 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                   {fromPlace && (openFrom
                     ? <button onClick={openFrom} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 36, paddingLeft: 54 }}>From your {placeName || 'visit'} →</button>
                     : <div style={{ fontSize: 12.5, color: WM.ink3, minHeight: 36, paddingLeft: 54, display: 'flex', alignItems: 'center' }}>{'From ' + (placeName || 'a visit')}</div>)}
-                  {intake.photosOk && (
-                    <div style={{ padding: '8px 0 2px 54px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      {visitPh.length > 0 && <MealPhotoStrip photos={visitPh} size={64} label={'From your review' + (placeName ? ' of ' + placeName : '')} />}
-                      <MealPhotoPicker photos={ownPh} setPhotos={fn => intake.setMealPhotos(viewDay, s.k, fn)} uid={intake.uid} keepAfterLeaving onRemove={ph => removeMealPhotoFiles([ph])} />
-                    </div>
-                  )}
                   {saving === s.k ? (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, paddingTop: 10, borderTop: '1px solid ' + WM.line2 }}>
                       <WInput value={saveName} onChange={setSaveName} placeholder={'Name it, e.g. “Usual ' + s.label.toLowerCase() + '”'} autoFocus onEnter={() => saveSlot(s.k)} />
@@ -6663,7 +6689,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
-      {editRow && <IntakeEntrySheet intake={intake} row={editRow} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
+      {editRow && <IntakeEntrySheet intake={intake} row={editRow} reviewPhotos={intake.photosOk ? reviewPhotosFor(editRow, dayRows.filter(r => r.slot === editRow.slot)) : []} reviewName={(((places || []).find(p => p.id === editRow.place_id)) || {}).name || editRow.place_name || (editRow.place_id && window.placeNameOf(editRow.place_id)) || null} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
       {undo && (
         <div key={undo.label + (undo.ids ? undo.ids.join() : '')} role="status" className="fl-toast" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '8px 8px 8px 16px', borderRadius: 24, background: WM.ink, color: WM.cream, display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, zIndex: 20 }}>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{undo.label}</span>
@@ -6776,7 +6802,22 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
   const [tab, setTab] = React.useState(initialTab === 'search' ? 'recent' : (initialTab || (intake.saved.length ? 'saved' : 'recent')));
   const [q, setQ] = React.useState('');
   const [dbRun, setDbRun] = React.useState(0);
-  const [basket, setBasket] = React.useState(prefill || []);
+  const [basket, setBasket] = React.useState(() => (prefill || []).map(it => ({ ...it, key: it.key || Math.random().toString(36).slice(2) })));
+  // a photo of an item: picked here, shrunk and uploaded at once, saved with the item when it's added
+  // (if you close without adding, the files go)
+  const basketRef = React.useRef(basket); basketRef.current = basket;
+  const here = React.useRef(true), committed = React.useRef(false);
+  const phInp = React.useRef(null), phKey = React.useRef(null);
+  React.useEffect(() => () => {
+    here.current = false;
+    if (!committed.current) removeMealPhotoFiles(basketRef.current.reduce((a, b) => a.concat(cleanMealPhotos(b.photos)), []));
+  }, []);
+  const itemPhotoSetter = (key) => (fn) => setBasket(bs => bs.map(b => b.key === key ? { ...b, photos: fn(b.photos || []) } : b));
+  const pickItemPhoto = (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 4); e.target.value = '';
+    if (phKey.current) mealPhotoAdd(files, { uid: intake.uid, setPhotos: itemPhotoSetter(phKey.current), alive: () => here.current, onError: setMsg });
+  };
+  const photosBusy = basket.some(b => (b.photos || []).some(p => p._busy));
   const [fromSaved, setFromSaved] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [naming, setNaming] = React.useState(false);
@@ -6795,13 +6836,17 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
   const commit = async () => {
     if (!basket.length) return;
     setBusy(true);
+    // photos still uploading: wait for them (up to a minute) so they're saved with their items
+    for (let i = 0; i < 300 && basketRef.current.some(b => (b.photos || []).some(p => p._busy)); i++) await new Promise(r => setTimeout(r, 200));
+    const items = basketRef.current;
     try {
-      await intake.addItems(day, slot, basket.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src })));
+      committed.current = true;
+      await intake.addItems(day, slot, items.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src, photos: b.photos })));
       intakeBumpUsage(Array.from(new Set(basket.map(b => b.origin).concat(fromSaved ? ['m:' + fromSaved] : []))));
       flHaptic('success');
       if (onAdded) onAdded(slot); else onClose();
     }
-    catch (e) { setBusy(false); }
+    catch (e) { committed.current = false; setBusy(false); }
   };
   const saveAsMeal = async () => {
     if (!basket.length) return;
@@ -6897,7 +6942,9 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
         {basket.length === 0 ? (
           <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', padding: '6px 0' }}>Pick a saved meal, a product, a recent food or a hawker dish, or search — it lands here.</span>
         ) : basket.map((b, i) => (
-          <div key={b.key || i} className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div key={b.key || i} className="fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {intake.photosOk && !(b.photos || []).length && <button onClick={() => { phKey.current = b.key; phInp.current && phInp.current.click(); }} aria-label={'Add a photo of ' + b.name} title="Add a photo" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.camera} size={15} c={WM.clay2} /></button>}
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: Math.max(0.25, Math.round((x.qty - 0.5) * 4) / 4 || 0.25) } : x))} aria-label={'Less ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>−</button>
@@ -6905,9 +6952,16 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
               <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: x.qty < 1 ? 1 : x.qty + 0.5 } : x))} aria-label={'More ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>+</button>
             </span>
             <span style={{ minWidth: 56, textAlign: 'right' }}><IntakeAmt base={b.base} mult={b.qty} size={12} /></span>
-            <button onClick={() => setBasket(bs => bs.filter((_, j) => j !== i))} aria-label={'Remove ' + b.name} style={{ ...wBtn, width: 28, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+            <button onClick={() => { removeMealPhotoFiles(cleanMealPhotos(b.photos)); setBasket(bs => bs.filter((_, j) => j !== i)); }} aria-label={'Remove ' + b.name} style={{ ...wBtn, width: 28, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+          </div>
+          {intake.photosOk && (b.photos || []).length > 0 && (
+            <div style={{ paddingLeft: 40 }}>
+              <MealPhotoPicker photos={b.photos} setPhotos={itemPhotoSetter(b.key)} uid={intake.uid} max={4} size={52} onRemove={ph => removeMealPhotoFiles([ph])} addLabel={'Add another photo of ' + b.name} />
+            </div>
+          )}
           </div>
         ))}
+        <input ref={phInp} type="file" accept="image/*" multiple onChange={pickItemPhoto} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
         {basket.length > 0 && (naming ? (
           <div style={{ display: 'flex', gap: 8 }}>
             <WInput value={mealName} onChange={setMealName} placeholder="Name this meal" autoFocus onEnter={saveAsMeal} />
@@ -6916,7 +6970,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
         ) : (
           <div style={{ display: 'flex', gap: 8 }}>
             <WPill kind="ghost" onClick={() => setNaming(true)} style={{ flex: '0 0 auto', fontSize: 14 }} label="Save these as a meal"><Ic d={IP.bookmark} size={16} c={WM.ink2} />Save</WPill>
-            <WPill onClick={commit} disabled={busy} style={{ flex: 1 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to {SLOT[slot].label.toLowerCase()} · {fmtInt(total.kcal || 0)} kcal</WPill>
+            <WPill onClick={commit} disabled={busy} style={{ flex: 1 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />{busy && photosBusy ? 'Saving photos…' : <>Add to {SLOT[slot].label.toLowerCase()} · {fmtInt(total.kcal || 0)} kcal</>}</WPill>
           </div>
         ))}
       </div>
@@ -9244,6 +9298,9 @@ function useVisits(user) {
   };
   return { visits, loaded, latest: () => ref.current, missing, error, clearError: () => setError(null), saveVisit, deleteVisit, reload: load };
 }
+// the photos a visit shows in your review: those you chose to include (older ones, from
+// before the choice existed, are in)
+function reviewPhotos(v) { return ((v && v.photos) || []).filter(p => p && p.review !== false && (p.t || p._local)); }
 function visitsFor(vs, placeId) { return (vs && vs.visits ? vs.visits : []).filter(v => v.place_id === placeId); }
 // the place's headline numbers from its visits: scores averaged, latest verdict
 function placePatchFromVisits(place, list) {
@@ -9277,7 +9334,7 @@ function PlaceVisits({ place, list, onOpen, onNew }) {
           const logged = v.meals && v.meals.logged && v.meals.logged.length;
           return (
             <button key={v.id} onClick={() => onOpen(v)} style={{ ...wBtn, minHeight: 60, padding: '10px 12px', borderRadius: 18, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
-              {v.photos && v.photos.length ? <MealPhotoThumb p={v.photos[0]} size={38} radius={19} /> : <span style={{ width: 38, height: 38, borderRadius: 19, background: s ? s.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s ? s.icon : 'cal']} size={18} c={s ? s.ink : WM.ink2} sw={1.6} /></span>}
+              {reviewPhotos(v).length ? <MealPhotoThumb p={reviewPhotos(v)[0]} size={38} radius={19} /> : <span style={{ width: 38, height: 38, borderRadius: 19, background: s ? s.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s ? s.icon : 'cal']} size={18} c={s ? s.ink : WM.ink2} sw={1.6} /></span>}
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <span style={{ fontSize: 14.5, fontWeight: 600 }}>{v.legacy && !v.day ? 'Before visits were tracked' : (v.day ? dayLabel(v.day) + ' ' + dateOf(v.day).getFullYear() : 'Undated')}{s ? ' · ' + s.label : ''}</span>
                 <span style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: WM.ink3, flexWrap: 'wrap' }}>
@@ -9338,13 +9395,35 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
   const photosOk = usePhotosReady();
   const vRef = React.useRef(v); vRef.current = v;
   const savedPh = React.useRef(cleanMealPhotos(v.photos));
-  const setPhotos = (fn) => setV(x => ({ ...x, photos: fn(x.photos || []) }));
   const dropPhoto = (ph) => { if (!savedPh.current.some(x => x.id === ph.id)) removeMealPhotoFiles([ph]); };
   React.useEffect(() => () => {
     const kept = savedPh.current.map(x => x.id);
     removeMealPhotoFiles(cleanMealPhotos(vRef.current.photos).filter(x => !kept.includes(x.id)));
   }, []);
   const photosBusy = (v.photos || []).some(x => x._busy);
+  // each dish's photos; any whose dish isn't on the list (or was never tagged) wait in "other photos"
+  const dishNamesNow = v.dishes.map(d => d.name);
+  const dishPhotos = (name) => (v.photos || []).filter(p => p.dish === name);
+  const otherPhotos = (v.photos || []).filter(p => !p.dish || !dishNamesNow.includes(p.dish));
+  const dishPhotoSetter = (name) => (fn) => setV(x => {
+    const all = x.photos || [];
+    const mine = all.filter(p => p.dish === name);
+    return { ...x, photos: all.filter(p => p.dish !== name).concat(fn(mine)) };
+  });
+  const otherPhotoSetter = (fn) => setV(x => {
+    const all = x.photos || [], names = x.dishes.map(d => d.name);
+    const isOther = (p) => !p.dish || !names.includes(p.dish);
+    return { ...x, photos: all.filter(p => !isOther(p)).concat(fn(all.filter(isOther))) };
+  });
+  const reviewToggle = (setter) => (p) => {
+    const on = p.review !== false;
+    return (
+      <button type="button" role="checkbox" aria-checked={on} onClick={() => setter(ps => ps.map(x => x.id === p.id ? { ...x, review: !on } : x))} aria-label={'Include photo' + (p.dish ? ' of ' + p.dish : '') + ' in review?'} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 5, minHeight: 30, padding: '2px 0', textAlign: 'left', fontSize: 11, lineHeight: 1.2, color: on ? WM.olive2 : WM.ink2, fontWeight: 600 }}>
+        <span style={{ width: 16, height: 16, borderRadius: 5, flexShrink: 0, background: on ? WM.olive : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 1.5px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <Ic d={IP.check} size={11} c={WM.cream} sw={2.6} />}</span>
+        Include in review?
+      </button>
+    );
+  };
   const [dishSheet, setDishSheet] = React.useState(null); // {index} | {index:-1}
   const [renaming, setRenaming] = React.useState(null);
   const [nameDraft, setNameDraft] = React.useState('');
@@ -9475,20 +9554,19 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
                   {(d.eaters || []).length > 1 && <span style={{ fontSize: 11.5, color: WM.ink3, marginLeft: 'auto' }}>{'1/' + d.eaters.length + ' each'}</span>}
                 </div>
               )}
+              {photosOk && <MealPhotoPicker photos={dishPhotos(d.name)} setPhotos={dishPhotoSetter(d.name)} uid={intake && intake.uid} max={4} size={76} onRemove={dropPhoto} fields={{ dish: d.name, review: false }} below={reviewToggle(dishPhotoSetter(d.name))} addLabel={'Add a photo of ' + d.name} pill />}
             </div>
           ))}
           <DishAdder onAdd={(name) => set({ dishes: v.dishes.concat([{ name, base: null, src: null, eaters: v.people.map((_, i) => i) }]) })} onSearch={(name) => setDishSheet({ index: -1, name })} />
           {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
+          {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. Photos are made small on your phone, and location details are taken off.</span>}
+          {photosOk && otherPhotos.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.ink2 }}><Ic d={IP.camera} size={15} c={WM.clay2} />{v.dishes.length ? 'Photos not on a dish yet — pick which dish' : 'Photos — add a dish to put them on'}</span>
+              <MealPhotoPicker photos={otherPhotos} setPhotos={otherPhotoSetter} uid={intake && intake.uid} max={otherPhotos.length} size={76} dishes={dishNamesNow} onRemove={dropPhoto} below={reviewToggle(otherPhotoSetter)} />
+            </div>
+          )}
         </section>
-
-        {/* photos */}
-        {photosOk && (
-          <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.camera} size={17} c={WM.clay2} />Photos</span>
-            <MealPhotoPicker photos={v.photos} setPhotos={setPhotos} uid={intake && intake.uid} dishes={v.dishes.map(d => d.name)} onRemove={dropPhoto} />
-            <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Up to 6. Each is made small on your phone before it’s saved, and location details are taken off.</span>
-          </section>
-        )}
 
         {/* each person's meal */}
         {v.dishes.length > 0 && (
