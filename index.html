@@ -551,7 +551,11 @@ function PhotoLightbox() {
   );
 }
 window.PhotoLightbox = PhotoLightbox;
-window.openPhoto = (src) => { if (src) window.dispatchEvent(new CustomEvent('fl-photo-open', { detail: src })); };
+window.openPhoto = (src, list) => {
+  if (!src) return;
+  if (window.viewPhotos) { const l = (list && list.length ? list : [src]); window.viewPhotos(l.map(u => window.urlPhoto(u)), Math.max(0, l.indexOf(src))); return; }
+  window.dispatchEvent(new CustomEvent('fl-photo-open', { detail: src }));
+};
 
 // ── 7B: rating-weight defaults + weighted-overall helper (used from 7C) ───
 window.DEFAULT_WEIGHTS = { food: 25, value: 25, vibe: 25, service: 25 };
@@ -2000,10 +2004,11 @@ function DetailTopBar({ onBack, onToggleFav, fav, favCount, onMore }) {
   );
 }
 
-function DetailHero({ photo }) {
+function DetailHero({ photo, photos }) {
   if (!photo) return <div style={{ height: 66 }} />;
+  const open = () => photos && photos.length && window.viewPhotos ? window.viewPhotos(photos, 0) : window.openPhoto(photo);
   return (
-    <div onClick={() => window.openPhoto(photo)} style={{
+    <div onClick={open} role="button" aria-label="See the display photo big" style={{
       cursor: 'zoom-in', height: 300, position: 'relative',
       backgroundImage: 'url(' + photo + ')', backgroundSize: 'cover', backgroundPosition: 'center', backgroundColor: 'var(--paper-2)',
     }}>
@@ -2184,9 +2189,10 @@ function DetailMenu({ items, onClose }) {
 
 Object.assign(window, { DetailTopBar, DetailHero, DetailTitle, DetailScore, DetailPending, DetailDish, DetailNote, DetailFacts, DetailPhotos, DetailPrimary, DetailMenu });
 
-function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit }) {
+function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit, onPhotos }) {
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
+  const gallery = onPhotos && window.placeGalleryPhotos ? window.placeGalleryPhotos(p, visits || []) : null;
   const day = window.niceDay(p.date);
   const line = p.status === 'reviewed' ? (day ? 'Visited ' + day : 'Reviewed')
     : p.status === 'visited' ? 'Visited' + (day ? ' ' + day : '') + ' — review pending'
@@ -2213,8 +2219,9 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
       <DetailTopBar onBack={onBack} onToggleFav={onToggleFav} fav={p.fav} favCount={p.favCount} onMore={() => setMenu(true)} />
       <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 32 }}>
-        <DetailHero photo={photo} />
+        <DetailHero photo={photo} photos={gallery ? gallery.all : null} />
         <DetailTitle kicker={[p.cuisine, p.hood].filter(Boolean).join(' · ')} name={p.name} line={line} />
+        {gallery && <window.PlaceGallery place={p} visits={visits || []} onPhotos={onPhotos} />}
         {p.s && overall != null ? (
           <DetailScore value={overall} verdict={p.again}>
             <window.ScoreGrid s={p.s} gap={12} avgScores={avgScores} accent="var(--ink)" />
@@ -2228,7 +2235,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
         <DetailDish dish={p.dish} />
         <DetailNote note={p.note} />
         {onOpenVisit && p.status !== 'want' && <window.PlaceVisits place={p} list={visits || []} onOpen={onOpenVisit} onNew={onNewVisit} />}
-        <DetailPhotos photos={p.photos} />
+        {!gallery && <DetailPhotos photos={p.photos} />}
         <DetailFacts p={p} extra={extra} />
         <BackToTop />
       </div>
@@ -2908,7 +2915,14 @@ function removeMealPhotoFiles(list) {
 // A photo can be shown in more than one place without copying it: an item logged from a
 // saved meal, a product's picture taken from an item, a meal saved from a visit. So a
 // saved photo's files go only once nothing of yours shows it any more.
-async function photoInUse(id) {
+async function photoInUse(id, ph) {
+  // a visit photo can be a place's display photo (its url in place.photos, or a shared list's copy)
+  if (ph && window.__placePhotoPathsInUse) {
+    try {
+      const used = await window.__placePhotoPathsInUse();
+      if (mealPhotoPaths([ph]).some(x => used.has(x))) return true;
+    } catch (e) { return true; } // couldn't check: keep it
+  }
   const ask = (q) => Promise.resolve(q.limit(1)).then(r => r.error ? null : !!(r.data && r.data.length)).catch(() => null);
   const res = await Promise.all([
     ask(sb.from('intake_entries').select('id').contains('photos', [{ id }])),
@@ -2926,7 +2940,7 @@ function releasePhotos(list, delay) {
   const ps = (list || []).filter(p => p && p.id && (p.t || p.f));
   if (!ps.length) return;
   setTimeout(async () => {
-    for (const p of ps) { try { if (!(await photoInUse(p.id))) removeMealPhotoFiles([p]); } catch (e) {} }
+    for (const p of ps) { try { if (!(await photoInUse(p.id, p))) removeMealPhotoFiles([p]); } catch (e) {} }
   }, delay == null ? 3000 : delay);
 }
 // whether supabase/meal_photos.sql and item_photos.sql have run: asked once, remembered on window.__photosReady
@@ -3044,6 +3058,7 @@ function useCloudCollection(user) {
     }
     return used;
   };
+  window.__placePhotoPathsInUse = photoPathsInUse;
 
   const fail = (what, e) => setSaveError(what + ' — ' + (e && e.message ? e.message : 'unknown error'));
 
@@ -5194,6 +5209,8 @@ const IP = {
   dot: 'M10 9.4a.6.6 0 1 0 0 1.2a.6.6 0 1 0 0-1.2',
   barcode: 'M3.5 5v10M6 5v10M7.8 5v10M10.5 5v10M12.5 5v10M15 5v10M16.8 5v10',
   camera: 'M3 7h3l1.5-2h5L14 7h3v9H3zM10 9a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2',
+  expand: 'M12 3h5v5M17 3l-5.5 5.5M8 17H3v-5M3 17l5.5-5.5',
+  star2: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
   paste: 'M7.5 3.5h5v2.5h-5zM7.5 5H5v12h10V5h-2.5M8 10h4M8 13h4',
   box: 'M3.5 6.5L10 3.5l6.5 3v7.5L10 17l-6.5-3zM3.5 6.5L10 9.5l6.5-3M10 9.5V17',
 };
@@ -6249,6 +6266,17 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: WM.ink2 }}><Ic d={IP.camera} size={15} c={WM.clay2} />Photos of this</span>
               {reviewPhotos && reviewPhotos.length > 0 && <MealPhotoStrip photos={reviewPhotos} size={64} label={'From your review' + (reviewName ? ' of ' + reviewName : '')} />}
+              {(() => {
+                // a product's picture shows on every item of it; your own photo of this one goes first
+                const pic = intakeProductPhotos(intake)[String(live.name || '').trim().toLowerCase()];
+                if (!pic || cleanMealPhotos(intake.entryPhotos(live)).length) return null;
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <PhotoPeek p={{ ...pic, caption: live.name }} size={72} label={'View the picture of ' + live.name} />
+                    <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>The product’s picture. Tap it to see it big; add a photo below to use your own for this one.</span>
+                  </div>
+                );
+              })()}
               <MealPhotoPicker photos={intake.entryPhotos(live)} setPhotos={fn => intake.setEntryPhotos(row.id, fn)} uid={intake.uid} max={4} size={72} keepAfterLeaving onRemove={ph => releasePhotos([ph])} addLabel={'Add a photo of ' + (row.name || 'this')} pill />
             </div>
           );
@@ -6295,30 +6323,63 @@ function MealPhotoThumb({ p, size, radius, onClick, label }) {
   const box = { width: size, height: size, borderRadius: radius == null ? 12 : radius, flexShrink: 0, overflow: 'hidden', background: WM.peach2, display: 'block', position: 'relative' };
   const img = src ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null;
   if (!onClick) return <span style={box} aria-hidden="true">{img}</span>;
-  return <button type="button" onClick={onClick} aria-label={label || 'Open photo' + (p.dish ? ' of ' + p.dish : '')} style={{ ...wBtn, ...box, padding: 0 }}>{img}</button>;
+  const badge = size >= 56 ? <span aria-hidden="true" style={{ position: 'absolute', right: 5, bottom: 5, width: 22, height: 22, borderRadius: 11, background: 'rgba(30,22,14,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.expand} size={12} c="#fff" sw={2} /></span> : null;
+  return <button type="button" onClick={onClick} aria-label={label || 'Open photo' + (p.dish ? ' of ' + p.dish : '')} title="Tap to enlarge" style={{ ...wBtn, ...box, padding: 0, cursor: 'zoom-in' }}>{img}{badge}</button>;
 }
-function MealPhotoViewer({ photos, index, onClose }) {
+function MealPhotoViewer({ photos, index, onClose, actions }) {
   const [i, setI] = React.useState(index || 0);
   const list = photos || [];
-  const p = list[Math.min(i, list.length - 1)];
+  const p = list[Math.max(0, Math.min(i, list.length - 1))];
+  const go = (d) => setI(x => Math.max(0, Math.min(list.length - 1, x + d)));
   React.useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); if (e.key === 'ArrowRight') setI(x => Math.min(list.length - 1, x + 1)); if (e.key === 'ArrowLeft') setI(x => Math.max(0, x - 1)); };
+    const k = (e) => { if (e.key === 'Escape') onClose(); if (e.key === 'ArrowRight') go(1); if (e.key === 'ArrowLeft') go(-1); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, [list.length]);
+  // swipe left or right to move between photos
+  const touch = React.useRef(null);
+  const onTouchStart = (e) => { const t = e.touches && e.touches[0]; touch.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null; };
+  const onTouchEnd = (e) => {
+    const a = touch.current, t = e.changedTouches && e.changedTouches[0]; touch.current = null;
+    if (!a || !t) return;
+    const dx = t.clientX - a.x, dy = t.clientY - a.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { e.preventDefault(); go(dx < 0 ? 1 : -1); }
+  };
   if (!p) return null;
-  const nav = (d, lbl, ic) => <button type="button" onClick={() => setI(x => Math.max(0, Math.min(list.length - 1, x + d)))} aria-label={lbl} style={{ ...wBtn, width: 48, height: 48, borderRadius: 24, background: 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 22 }}>{ic}</button>;
+  const cap = p.caption || p.dish || 'Photo';
+  const nav = (d, lbl, ic) => <button type="button" onClick={() => go(d)} disabled={d < 0 ? i <= 0 : i >= list.length - 1} aria-label={lbl} style={{ ...wBtn, width: 48, height: 48, borderRadius: 24, background: 'rgba(255,255,255,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 24, opacity: (d < 0 ? i <= 0 : i >= list.length - 1) ? 0.35 : 1 }}>{ic}</button>;
+  const extra = actions ? actions(p, i) : null;
   return (
-    <div role="dialog" aria-modal="true" aria-label="Meal photo" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(22,16,10,0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '56px 12px calc(20px + env(safe-area-inset-bottom))' }}>
+    <div role="dialog" aria-modal="true" aria-label="Photo viewer" onClick={onClose} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(22,16,10,0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 'calc(56px + env(safe-area-inset-top)) 12px calc(20px + env(safe-area-inset-bottom))' }}>
       <button type="button" onClick={onClose} aria-label="Close photo" style={{ ...wBtn, position: 'absolute', top: 'calc(10px + env(safe-area-inset-top))', right: 12, width: 44, height: 44, borderRadius: 22, background: 'rgba(255,255,255,0.14)', color: '#fff', fontSize: 22 }}>×</button>
-      <img key={p.id} src={p.f || p._local || p.t} alt={p.dish || 'Meal photo'} decoding="async" onClick={e => e.stopPropagation()}
-        style={{ maxWidth: '100%', maxHeight: '78vh', objectFit: 'contain', borderRadius: 10, background: 'center / cover no-repeat url(' + JSON.stringify(p._local || p.t || '') + ')' }} />
+      {list.length > 1 && <span style={{ position: 'absolute', top: 'calc(22px + env(safe-area-inset-top))', left: 16, color: 'rgba(255,255,255,0.75)', fontFamily: WM_SANS, fontSize: 13 }}>{(i + 1) + ' of ' + list.length}</span>}
+      <img key={p.id} src={p.f || p._local || p.t} alt={cap} decoding="async" onClick={e => e.stopPropagation()}
+        style={{ maxWidth: '100%', maxHeight: extra ? '66vh' : '74vh', objectFit: 'contain', borderRadius: 10, background: 'center / cover no-repeat url(' + JSON.stringify(p._local || p.t || '') + ')' }} />
       <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 14, color: '#fff', fontFamily: WM_SANS, fontSize: 14 }}>
         {list.length > 1 && nav(-1, 'Previous photo', '‹')}
-        <span style={{ minWidth: 90, textAlign: 'center' }}>{p.dish ? p.dish : 'Photo'}{list.length > 1 ? ' · ' + (i + 1) + ' of ' + list.length : ''}</span>
+        <span style={{ minWidth: 110, maxWidth: 220, textAlign: 'center', lineHeight: 1.35 }}>{cap}{p.sub ? <span style={{ display: 'block', fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>{p.sub}</span> : null}</span>
         {list.length > 1 && nav(1, 'Next photo', '›')}
       </div>
+      {extra && <div onClick={e => e.stopPropagation()} style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap', justifyContent: 'center' }}>{extra}</div>}
+      {list.length > 1 && <span style={{ marginTop: 10, fontSize: 11.5, color: 'rgba(255,255,255,0.5)', fontFamily: WM_SANS }}>Swipe for more</span>}
     </div>
   );
+}
+// one viewer for the whole app: viewPhotos(list, index) opens it from anywhere
+function PhotoViewerHost() {
+  const [st, setSt] = React.useState(null);
+  React.useEffect(() => { const h = (e) => setSt(e.detail || null); window.addEventListener('fl-view-photos', h); return () => window.removeEventListener('fl-view-photos', h); }, []);
+  if (!st || !(st.list || []).length) return null;
+  return <MealPhotoViewer key={st.key} photos={st.list} index={st.index || 0} actions={st.actions} onClose={() => setSt(null)} />;
+}
+function viewPhotos(list, index, actions) {
+  const l = (list || []).filter(p => p && (p.f || p.t || p._local));
+  if (l.length) window.dispatchEvent(new CustomEvent('fl-view-photos', { detail: { list: l, index: Math.max(0, Math.min(index || 0, l.length - 1)), actions, key: Date.now() } }));
+}
+// a place photo is a plain url; the viewer wants { id, t, f }
+const urlPhoto = (u, extra) => ({ id: 'u:' + u, t: u, f: u, ...(extra || {}) });
+// a small thumbnail that opens the viewer, for rows whose own tap does something else
+function PhotoPeek({ p, list, index, size, radius, label }) {
+  return <MealPhotoThumb p={p} size={size} radius={radius} label={label} onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); viewPhotos(list || [p], index || 0); }} />;
 }
 // a row of thumbnails that open the viewer
 function MealPhotoStrip({ photos, size, label }) {
@@ -6738,8 +6799,9 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                       const q = Number(r.qty) || 1;
                       const ph = intake.photosOk ? itemPhotos(r, rows) : [];
                       return (
-                        <button key={r.id} onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name + (ph.length ? ', ' + ph.length + (ph.length === 1 ? ' photo' : ' photos') : '')} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 2px 6px 4px', textAlign: 'left', width: '100%', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
-                          <span style={{ width: 40, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>{ph.length ? <MealPhotoThumb p={ph[0]} size={40} radius={10} /> : null}</span>
+                        <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 2px 6px 4px', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+                          {ph.length ? <PhotoPeek p={ph[0]} list={ph} size={40} radius={10} label={'View photo of ' + r.name} /> : <span style={{ width: 40, flexShrink: 0 }} />}
+                        <button onClick={() => setEditRow(r)} aria-label={'Change or remove ' + r.name + (ph.length ? ', ' + ph.length + (ph.length === 1 ? ' photo' : ' photos') : '')} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, textAlign: 'left' }}>
                           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                             <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
                             <span style={{ fontSize: 12, color: WM.ink3 }}>{(q === 1 ? '1 serving' : fracLabel(q) + ' servings') + (r.src ? ' · ' + r.src : '') + (ph.length > 1 ? ' · ' + ph.length + ' photos' : '')}</span>
@@ -6747,6 +6809,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                           <IntakeAmt base={r.n} k={mk} size={13} />
                           <Ic d={IP.chev} size={13} c={WM.faint} />
                         </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -7052,7 +7115,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
         ) : basket.map((b, i) => (
           <div key={b.key || i} className="fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {intake.photosOk && !(b.photos || []).length && basketProdPh[String(b.name || '').trim().toLowerCase()] && <MealPhotoThumb p={basketProdPh[String(b.name || '').trim().toLowerCase()]} size={32} radius={16} />}
+            {intake.photosOk && !(b.photos || []).length && basketProdPh[String(b.name || '').trim().toLowerCase()] && <PhotoPeek p={{ ...basketProdPh[String(b.name || '').trim().toLowerCase()], caption: b.name }} size={32} radius={16} label={'View picture of ' + b.name} />}
             {intake.photosOk && !(b.photos || []).length && !basketProdPh[String(b.name || '').trim().toLowerCase()] && <button onClick={() => { phKey.current = b.key; phInp.current && phInp.current.click(); }} aria-label={'Add a photo of ' + b.name} title="Add a photo" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.camera} size={15} c={WM.clay2} /></button>}
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + b.src}</span> : null}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -7602,9 +7665,9 @@ function ProductsList({ intake, onAdd, onEdit, onNew }) {
         <WPill onClick={onNew} style={{ flex: '0 0 auto', minHeight: 44, fontSize: 14, padding: '0 16px' }}><Ic d={IP.plus} size={15} c={WM.cream} sw={2.2} />New</WPill>
       </div>
       {list.map(p => (
-        <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
-          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '8px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
-            {p.photo && (p.photo.t || p.photo.f) && <MealPhotoThumb p={p.photo} size={40} radius={10} />}
+        <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6, position: 'relative' }}>
+          {p.photo && (p.photo.t || p.photo.f) && <span style={{ position: 'absolute', left: 8, top: 0, bottom: 0, display: 'flex', alignItems: 'center', zIndex: 1 }}><PhotoPeek p={{ ...p.photo, caption: p.name }} size={40} radius={10} label={'View picture of ' + p.name} /></span>}
+          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && !p.core && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productSub(p)}</span>
@@ -7639,8 +7702,9 @@ function SavedMealsList({ intake, onUse, activeId }) {
           <div key={m.id} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 ' + (activeId === m.id ? '2px ' + WM.clay : '1px ' + WM.line), padding: '10px 10px 10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
             {(() => {
               const pp = intakeProductPhotos(intake);
-              const pic = (m.items || []).reduce((a, it) => a || (it.photos || []).find(x => x && x.t) || pp[String(it.name || '').trim().toLowerCase()], null);
-              return pic ? <MealPhotoThumb p={pic} size={38} radius={19} /> : <span style={{ width: 38, height: 38, borderRadius: 19, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bookmark} size={17} c={s.ink} /></span>;
+              const all = [];
+              (m.items || []).forEach(it => { const own = (it.photos || []).filter(x => x && x.t); const pr = pp[String(it.name || '').trim().toLowerCase()]; (own.length ? own : pr ? [pr] : []).forEach(x => { if (!all.some(y => y.id === x.id)) all.push({ ...x, caption: it.name }); }); });
+              return all.length ? <PhotoPeek p={all[0]} list={all} size={38} radius={19} label={'View photos of ' + m.name} /> : <span style={{ width: 38, height: 38, borderRadius: 19, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bookmark} size={17} c={s.ink} /></span>;
             })()}
             {edit === m.id ? (
               <div style={{ flex: 1, display: 'flex', gap: 6 }}>
@@ -9496,6 +9560,100 @@ function PlaceVisits({ place, list, onOpen, onNew }) {
   );
 }
 
+// ── every photo of a place, and which one is its display photo ─────────────
+// The display photo is the place's first photo (place.photos[0]): it's what lists, the map
+// and the top of the place show. It can be one of the place's own photos or a photo from
+// any visit; a visit photo stays with its visit and is only pointed to from the place.
+const PLACE_PHOTO_MAX = 6;
+const isMealPhotoUrl = (u) => /\/meals\//.test(String(u || ''));
+function placeGalleryPhotos(place, visits) {
+  const own = (place.photos || []).filter(u => typeof u === 'string' && u);
+  const fromVisits = [];
+  (visits || []).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || ''))).forEach(v => {
+    cleanMealPhotos(v.photos).forEach(ph => { if (!fromVisits.some(x => x.id === ph.id)) fromVisits.push({ ...ph, caption: ph.dish || 'Other photo', sub: (v.day ? dayLabel(v.day) + ' visit' : 'A visit'), kind: 'visit', visitId: v.id }); });
+  });
+  const placeOwn = own.filter(u => !fromVisits.some(x => x.f === u || x.t === u)).map(u => urlPhoto(u, { caption: 'Place photo', kind: 'place', url: u, busy: u.startsWith('data:') }));
+  const display = own[0] || null;
+  const all = placeOwn.concat(fromVisits);
+  const di = all.findIndex(x => display && (x.f === display || x.t === display || x.url === display));
+  if (di > 0) all.unshift(all.splice(di, 1)[0]);
+  return { all, own, display, isDisplay: (x) => !!display && (x.f === display || x.t === display || x.url === display) };
+}
+function PlaceGallery({ place, visits, onPhotos }) {
+  const { all, own, display, isDisplay } = placeGalleryPhotos(place, visits);
+  const [view, setView] = React.useState(null);
+  const [confirmRm, setConfirmRm] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState(null);
+  const inp = React.useRef(null);
+  const uploading = own.some(u => u.startsWith('data:'));
+  const ownCount = own.filter(u => !isMealPhotoUrl(u)).length;
+  const canAdd = !!onPhotos && ownCount < PLACE_PHOTO_MAX && !uploading && !busy;
+  const makeDisplay = (x) => {
+    const url = x.kind === 'visit' ? x.f : (x.url || x.f);
+    // the old display photo, if it was a visit's, stays with that visit
+    const oldStillOnVisit = display && isMealPhotoUrl(display) && all.some(y => y.kind === 'visit' && (y.f === display || y.t === display));
+    onPhotos([url].concat(own.filter(u => u !== url && !(oldStillOnVisit && u === display))));
+    flHaptic && flHaptic('success');
+  };
+  const removeOwn = (x) => {
+    const next = own.filter(u => u !== x.url);
+    onPhotos(next);
+    setConfirmRm(null);
+    const left = placeGalleryPhotos({ ...place, photos: next }, visits).all;
+    if (!left.length) setView(null); else setView(i => Math.min(i, left.length - 1));
+  };
+  const pick = async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, PLACE_PHOTO_MAX - ownCount);
+    e.target.value = '';
+    if (!files.length) return;
+    setBusy(true); setMsg(null);
+    try {
+      const added = [];
+      for (const f of files) added.push(await window.compressPhoto(f));
+      onPhotos(own.concat(added));
+      setMsg(added.length === 1 ? 'Photo added.' : added.length + ' photos added.');
+    } catch (err) { setMsg('That photo didn’t work. Try another.'); }
+    setBusy(false);
+  };
+  const pillSt = (bg, col) => ({ ...wBtn, minHeight: 42, padding: '0 16px', borderRadius: 21, background: bg, color: col, fontFamily: WM_SANS, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 7 });
+  const actions = (x) => {
+    if (!onPhotos) return null;
+    const out = [];
+    if (isDisplay(x)) out.push(<span key="d" style={{ ...pillSt('rgba(255,255,255,0.16)', '#fff'), cursor: 'default' }}><Ic d={IP.star2} size={15} c="#f3c56b" fill="#f3c56b" sw={1.2} />Display photo</span>);
+    else out.push(<button key="d" type="button" disabled={uploading} onClick={() => makeDisplay(x)} style={pillSt(WM.clay, WM.cream)}><Ic d={IP.star2} size={15} c={WM.cream} sw={1.5} />Make display photo</button>);
+    if (x.kind === 'place' && !x.busy) out.push(<button key="r" type="button" disabled={uploading} onClick={() => confirmRm === x.id ? removeOwn(x) : setConfirmRm(x.id)} style={pillSt(confirmRm === x.id ? WM.rose : 'rgba(255,255,255,0.14)', '#fff')}><Ic d={IP.trash} size={15} c="#fff" />{confirmRm === x.id ? 'Tap again to remove' : 'Remove'}</button>);
+    return out;
+  };
+  return (
+    <section aria-label="Photos of this place" style={{ margin: '24px 22px 0', fontFamily: WM_SANS }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: WM_SERIF, fontSize: 22, fontWeight: 600, color: WM.ink }}><Ic d={IP.camera} size={18} c={WM.clay2} />Photos{all.length ? <span style={{ fontFamily: WM_SANS, fontSize: 13, color: WM.ink3, fontWeight: 400 }}>{all.length}</span> : null}</span>
+        {canAdd && <button type="button" onClick={() => inp.current && inp.current.click()} aria-label="Add photos of this place" style={{ ...wBtn, minHeight: 36, padding: '0 12px 0 10px', borderRadius: 18, background: WM.peach4, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.clay2 }}><Ic d={IP.plus} size={14} c={WM.clay2} sw={2.2} />Add</button>}
+      </div>
+      {all.length ? (
+        <div className="hscroll" style={{ display: 'flex', gap: 10, overflowX: 'auto', margin: '0 -22px', padding: '2px 22px 4px' }}>
+          {all.map((x, i) => (
+            <div key={x.id} style={{ position: 'relative', flexShrink: 0 }}>
+              <MealPhotoThumb p={x} size={96} radius={14} onClick={() => { setConfirmRm(null); setView(i); }} label={'Open ' + (isDisplay(x) ? 'the display photo' : 'photo') + ': ' + x.caption + (x.sub ? ', ' + x.sub : '')} />
+              {isDisplay(x) && <span style={{ position: 'absolute', left: 6, top: 6, display: 'flex', alignItems: 'center', gap: 3, padding: '2px 7px 2px 5px', borderRadius: 10, background: 'rgba(30,22,14,0.62)', color: '#fff', fontSize: 10.5, fontWeight: 600, pointerEvents: 'none' }}><Ic d={IP.star2} size={11} c="#f3c56b" fill="#f3c56b" sw={1} />Display</span>}
+              {x.busy && <span style={{ position: 'absolute', inset: 0, borderRadius: 14, background: 'rgba(255,248,240,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11.5, fontWeight: 600, color: WM.clay2, pointerEvents: 'none' }}>Saving…</span>}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <button type="button" onClick={() => canAdd && inp.current && inp.current.click()} disabled={!canAdd} style={{ ...wBtn, width: '100%', minHeight: 72, borderRadius: 16, boxShadow: 'inset 0 0 0 1.5px ' + WM.track, background: WM.cream, color: WM.clay2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><Ic d={IP.camera} size={18} c={WM.clay2} />{busy ? 'Adding…' : 'Add photos of this place'}</button>
+      )}
+      <span style={{ display: 'block', marginTop: 6, fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>
+        {!all.length ? 'Photos you add on a visit show here too.' : display ? 'The display photo shows on your lists, the map and the top of this page. Tap any photo to see it big or change it.' : 'Tap a photo to see it big, then “Make display photo” to show it on your lists and the map.'}
+      </span>
+      {msg && <span role="status" style={{ display: 'block', marginTop: 6, fontSize: 12.5, color: WM.olive2 }}>{msg}</span>}
+      <input ref={inp} type="file" accept="image/*" multiple onChange={pick} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
+      {view != null && all.length > 0 && <MealPhotoViewer key={'g' + Math.min(view, all.length - 1)} photos={all} index={Math.min(view, all.length - 1)} actions={actions} onClose={() => { setView(null); setConfirmRm(null); }} />}
+    </section>
+  );
+}
+
 // small score stepper, ten taps like the review form
 function WScoreRow({ label, value, onChange, weight }) {
   return (
@@ -9515,7 +9673,7 @@ function WScoreRow({ label, value, onChange, weight }) {
 }
 
 // one visit: when, who, what was eaten, the score, and each person's meal
-function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
+function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, onClose }) {
   const today = isoOf(new Date());
   const isNew = !visit || !visit.id || visit.legacy;
   const [v, setV] = React.useState(() => {
@@ -9578,11 +9736,21 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
   const mealKcal = (pi) => mealFor(pi).reduce((s, it) => s + ((it.base.kcal || 0) * it.qty), 0);
   const mealTitle = (pi) => (v.meals.titles && v.meals.titles[pi]) || (v.people[pi].me && /^(me|you)$/i.test(v.people[pi].name) ? 'My meal' : v.people[pi].name + '’s meal');
 
-  const addPerson = () => {
+  // adding someone: people on a shared list with you and people you've eaten with first, or any name
+  const [adding, setAdding] = React.useState(false);
+  const [addName, setAddName] = React.useState('');
+  const addPerson = (person) => {
     const n = v.people.length;
-    set({ people: v.people.concat([{ name: 'Guest ' + n }]), dishes: v.dishes.map(d => d.eaters && d.eaters.length === n ? { ...d, eaters: d.eaters.concat([n]) } : d) });
-    setRenaming(n); setNameDraft('Guest ' + n);
+    const nm = String((person && person.name) || '').trim() || 'Guest ' + n;
+    set({ people: v.people.concat([{ name: nm, ...(person && person.uid ? { uid: person.uid } : {}) }]), dishes: v.dishes.map(d => d.eaters && d.eaters.length === n ? { ...d, eaters: d.eaters.concat([n]) } : d) });
+    setAddName(''); setAdding(false); setRenaming(null);
   };
+  const openAdding = () => { setRenaming(null); setAdding(x => !x); if (intake && intake.listMates == null && intake.loadListMates) intake.loadListMates(); };
+  const here = new Set(v.people.map(p => String(p.name || '').trim().toLowerCase()));
+  const hereIds = new Set(v.people.map(p => p.uid).filter(Boolean));
+  const mates = ((intake && intake.listMates) || []).filter(m => !hereIds.has(m.id) && !here.has(String(m.name || '').trim().toLowerCase())).map(m => ({ name: m.name, uid: m.id, mate: true }));
+  const before = (pastPeople || []).filter(p => !here.has(p.name.toLowerCase()) && !(p.uid && hereIds.has(p.uid)) && !mates.some(m => m.name.toLowerCase() === p.name.toLowerCase()));
+  const suggestions = mates.concat(before);
   const removePerson = (pi) => {
     if (v.people[pi].me) return;
     const remap = (i) => (i > pi ? i - 1 : i);
@@ -9679,10 +9847,32 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
               </div>
             ))}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 58 }}>
-              <WRound onClick={addPerson} label="Add someone" size={44} bg={WM.cream}><Ic d={IP.plus} size={16} c={WM.clay2} sw={2.2} /></WRound>
-              <span style={{ fontSize: 11.5, color: WM.ink3 }}>Add</span>
+              <WRound onClick={openAdding} label="Add someone" size={44} bg={adding ? WM.peach2 : WM.cream}><Ic d={adding ? IP.x : IP.plus} size={16} c={WM.clay2} sw={2.2} /></WRound>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{adding ? 'Close' : 'Add'}</span>
             </div>
           </div>
+          {adding && (
+            <div role="group" aria-label="Who else came?" style={{ display: 'flex', flexDirection: 'column', gap: 10, background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '12px 12px 12px' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink2 }}>Who else came?</span>
+              {intake && intake.listMates == null && <span style={{ fontSize: 12, color: WM.ink3 }}>Finding your people…</span>}
+              {suggestions.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {suggestions.map((sg, k) => (
+                    <button key={(sg.uid || '') + sg.name} type="button" onClick={() => addPerson(sg)} aria-label={'Add ' + sg.name + (sg.mate ? ', on a list with you' : ', came before')} style={{ ...wBtn, minHeight: 40, padding: '0 12px 0 4px', borderRadius: 20, background: sg.mate ? WM.oliveT : WM.peach4, display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 600, color: WM.ink }}>
+                      <WAvatar name={sg.name} i={v.people.length + k} size={30} />{sg.name}
+                      <Ic d={IP.plus} size={13} c={sg.mate ? WM.olive2 : WM.clay2} sw={2.2} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {suggestions.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: -4 }}>{mates.length ? 'Green: on a shared list with you. ' : ''}{before.length ? 'Peach: came with you before.' : ''}</span>}
+              {intake && intake.listMates && !suggestions.length && <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>People on a shared list with you show here. Type a name for anyone else.</span>}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <WInput value={addName} onChange={setAddName} label="Someone else’s name" placeholder="Or type a name" onEnter={() => addPerson({ name: addName })} />
+                <WRound onClick={() => addPerson({ name: addName })} label={addName.trim() ? 'Add ' + addName.trim() : 'Add a guest'} bg={WM.clay}><Ic d={IP.plus} size={15} c={WM.cream} sw={2.2} /></WRound>
+              </div>
+            </div>
+          )}
           {renaming != null && v.people[renaming] && (
             <div style={{ display: 'flex', gap: 8 }}>
               <WInput value={nameDraft} onChange={setNameDraft} label="Name" autoFocus onEnter={() => { set({ people: v.people.map((p, i) => i === renaming ? { ...p, name: nameDraft.trim() || p.name } : p) }); setRenaming(null); }} />
@@ -9718,12 +9908,6 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
           <DishAdder onAdd={(name) => set({ dishes: v.dishes.concat([{ name, base: null, src: null, eaters: v.people.map((_, i) => i) }]) })} onSearch={(name) => setDishSheet({ index: -1, name })} />
           {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
           {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. Photos are made small on your phone, and location details are taken off.</span>}
-          {photosOk && otherPhotos.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.ink2 }}><Ic d={IP.camera} size={15} c={WM.clay2} />{v.dishes.length ? 'Photos not on a dish yet — pick which dish' : 'Photos — add a dish to put them on'}</span>
-              <MealPhotoPicker photos={otherPhotos} setPhotos={otherPhotoSetter} uid={intake && intake.uid} max={otherPhotos.length} size={76} dishes={dishNamesNow} onRemove={dropPhoto} below={reviewToggle(otherPhotoSetter)} />
-            </div>
-          )}
         </section>
 
         {/* each person's meal */}
@@ -9797,6 +9981,15 @@ function VisitScreen({ place, visit, me, intake, onSave, onDelete, onClose }) {
           {v.s && !AXIS_ORDER.every(k => v.s[k] != null) && <span style={{ fontSize: 12, color: WM.clay2, marginTop: 6 }}>Rate all four to count this visit in the average.</span>}
         </section>
 
+        {/* everything else: the place, the menu, the table */}
+        {photosOk && (
+          <section aria-label="Other Photos" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.camera} size={17} c={WM.clay2} />Other Photos</span>
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>The place, the menu, the table — anything that isn’t one dish.{v.dishes.length ? ' You can still put one on a dish with “Which dish?”.' : ''}</span>
+            <MealPhotoPicker photos={otherPhotos} setPhotos={otherPhotoSetter} uid={intake && intake.uid} max={12} size={84} dishes={dishNamesNow} onRemove={dropPhoto} fields={{ dish: null, review: false }} below={reviewToggle(otherPhotoSetter)} addLabel="Add other photos" />
+          </section>
+        )}
+
         {!isNew && onDelete && (
           <button onClick={() => { if (confirmDel) onDelete(v); else setConfirmDel(true); }} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, fontSize: 13, color: WM.rose, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.trash} size={14} c={WM.rose} />{confirmDel ? 'Tap again to delete this visit' : 'Delete this visit'}</button>
         )}
@@ -9846,7 +10039,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
@@ -10661,6 +10854,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         visit={view.visit}
         me={greetName || 'Me'}
         intake={intake}
+        pastPeople={(() => { const seen = {}; (vs.latest ? vs.latest() : vs.visits || []).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || ''))).forEach(x => (x.people || []).forEach(pp => { const n = String(pp.name || '').trim(); if (n && !pp.me && !/^guest \d+$/i.test(n) && !seen[n.toLowerCase()]) seen[n.toLowerCase()] = { name: n, uid: pp.uid || null }; })); return Object.values(seen).slice(0, 12); })()}
         onClose={() => go('detail', { placeId: place.id })}
         onSave={async (v, fromLegacy) => {
           let list = vs.latest().filter(x => x.place_id === place.id && x.id !== v.id);
@@ -10709,6 +10903,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onAddTo={org ? () => go('organize', { placeId: place.id }) : null}
         onRemoveFromList={listFilter ? () => { org.removeFromList(listFilter.id, place.id); go('pipeline'); } : null}
         onToggleFav={() => col.updatePlace(place.id, { fav: !place.fav })}
+        onPhotos={(photos) => col.updatePlace(place.id, { photos })}
         visits={vs ? visitsFor(vs, place.id) : null}
         onOpenVisit={vs && !vs.missing ? (v) => go('visit', { placeId: place.id, visit: v, visitKey: v.id || 'legacy' }) : null}
         onNewVisit={vs && !vs.missing ? () => go('visit', { placeId: place.id, visit: null, visitKey: 'new' + Date.now() }) : null}
@@ -12490,7 +12685,7 @@ function App() {
 function Stage() {
   return (
     <div className="app-stage">
-      <div className="app-col" data-screen-label="Food Logger App"><App /><window.PhotoLightbox /></div>
+      <div className="app-col" data-screen-label="Food Logger App"><App /><window.PhotoLightbox /><window.PhotoViewerHost /></div>
     </div>
   );
 }

@@ -59,7 +59,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   const bf = pg.getByRole('button', { name: /^Breakfast/ }).first();
   check('M6 meal header shows the item’s photo', await bf.locator('img').count() === 1);
   if (await bf.getAttribute('aria-expanded') !== 'true') { await bf.click(); await W(600); }
-  check('M7 the item row shows its photo', await pg.getByRole('button', { name: /Change or remove MyProtein Clear Whey \(Peach Tea\), 1 photo/ }).locator('img').count() === 1);
+  check('M7 the item row shows its photo', await pg.getByRole('button', { name: /Change or remove MyProtein Clear Whey \(Peach Tea\), 1 photo/ }).count() === 1 && await pg.getByRole('button', { name: /View photo of MyProtein Clear Whey/ }).locator('img').count() === 1);
 
   // remove the item, then Undo: its photo comes back and its files stay
   await pg.getByRole('button', { name: /Change or remove MyProtein/ }).click(); await W(500);
@@ -73,7 +73,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   const lunch = pg.getByRole('button', { name: /^Lunch/ }).first();
   if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(600); }
   const laksaRow = pg.getByRole('button', { name: /Change or remove Laksa, 1 photo/ });
-  check('M9 Laksa (from the visit) shows its review photo; Otah’s photo isn’t on it', await laksaRow.count() === 1 && await laksaRow.locator('img').getAttribute('src').then(s => /old1-t/.test(s)));
+  check('M9 Laksa (from the visit) shows its review photo; Otah’s photo isn’t on it', await laksaRow.count() === 1 && await pg.getByRole('button', { name: 'View photo of Laksa' }).locator('img').getAttribute('src').then(s => /old1-t/.test(s)));
   await laksaRow.click(); await W(600);
   check('M10 its sheet shows the review photo', await pg.getByText('From your review of Candlenut').count() === 1);
   const before = (await ups()).length;
