@@ -31,6 +31,7 @@
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
+    if (window.__noPhotos && (this.name === 'intake_photos' || (this.name === 'visits' && /photos/.test(this.cols || '')))) return { data: null, error: { message: 'column "photos" does not exist' } };
     (window.__calls = window.__calls || []).push(this.op + ' ' + this.name);
     if (this.op === 'insert') { out = [].concat(this.payload).map(fill); out.forEach(r => t.push(r)); }
     if (this.op === 'upsert') {
@@ -65,7 +66,7 @@
   Q.prototype.then = function (res, rej) { return Promise.resolve().then(() => this.run()).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
-    storage: { from: () => ({ upload: async () => ({ error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
+    storage: { from: () => ({ upload: async (path, blob, o) => { (window.__uploads = window.__uploads || []).push({ path, size: blob && blob.size, type: blob && blob.type, contentType: o && o.contentType, cacheControl: o && o.cacheControl }); return { error: null }; }, remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
     rpc: async (fn, args) => {
       // the share-link lookup in supabase/food_shares.sql

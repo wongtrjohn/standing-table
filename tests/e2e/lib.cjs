@@ -7,6 +7,13 @@ const SHOTS = path.join(ROOT, 'tests', 'e2e', 'shots'); fs.mkdirSync(SHOTS, { re
 exports.open = async function (opts = {}) {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 1 });
+  // The seed's day (seed.js) is 19 Dec 2026: the page's clock starts there at 4 pm (no meal open) and runs on,
+  // so tests written against it don't drift with the real date.
+  if (!opts.realClock) await ctx.addInitScript(() => {
+    const R = Date, off = new R(2026, 11, 19, 16, 0, 0).getTime() - R.now();
+    class D extends R { constructor(...a) { super(...(a.length ? a : [R.now() + off])); } static now() { return R.now() + off; } }
+    window.Date = D;
+  });
   const pg = await ctx.newPage();
   const errs = [];
   pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
