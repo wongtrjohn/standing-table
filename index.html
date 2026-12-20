@@ -6925,10 +6925,11 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
 }
 // ── products: packaged foods you save once and log by the serving ─────────
 // Stored in intake_settings.settings.products (no extra table needed).
-// Values are per ONE serving, in the units NUT uses.
+// Values are per ONE serving, in the units NUT uses. `core` ones are built in for
+// everyone and shown without the "sample" tag.
 const PRODUCT_SAMPLES = [
   {
-    id: 'sample-ensure-plus', sample: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
+    id: 'sample-ensure-plus', sample: true, core: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
     n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
     note: 'From the Singapore pack label (per 237 ml). Vitamin A is 692 IU retinol + 692 IU beta-carotene, counted as 277 µg RE. Fibre isn’t listed on the pack.',
   },
@@ -6943,8 +6944,9 @@ const PRODUCT_SAMPLES = [
     note: 'Nestlé Singapore and Malaysia panel (200 ml). Calcium, potassium, magnesium and zinc aren’t declared, so they stay blank rather than zero.',
   },
   {
-    id: 'sample-clear-whey', sample: true, name: 'Clear Whey Isolate (Peach Tea)', brand: 'Myprotein', serving: '1 scoop · 25 g (in ~400 ml water)',
-    aliases: ['Clear Whey Isolate'], // its earlier name: food logged under it still gets ml
+    id: 'sample-clear-whey', sample: true, core: true, name: 'MyProtein Clear Whey (Peach Tea)', brand: 'MyProtein', serving: '1 scoop · 25 g (in ~400 ml water)',
+    // its earlier names: food logged under them still gets ml (supabase/rename_clear_whey.sql renames it)
+    aliases: ['Clear Whey Isolate (Peach Tea)', 'Clear Whey Isolate'],
     n: { kcal: 85, fluid: 400, protein: 20, fat: 0, satfat: 0, carbs: 1.6, sugar: 0, sodium: 12 },
     note: 'From the Myprotein Peach Tea label (per 25 g serving). Fat (<0.5 g), saturates (<0.1 g) and sugars (<0.5 g) are counted as 0. Sodium is worked out from 0.03 g salt. Fluid counts the ~400 ml of water it’s mixed with.',
   },
@@ -7382,9 +7384,9 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare }) {
   );
   return (
     <div className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={p0.by ? 'Shared product' : p0.id && !p0.sample ? 'Edit product' : p0.sample ? 'Sample product' : 'New product'} backLabel="Back to log" />
+      <WTop onBack={onClose} title={p0.by ? 'Shared product' : p0.id && !p0.sample ? 'Edit product' : p0.sample ? (p0.core ? 'Built-in product' : 'Sample product') : 'New product'} backLabel="Back to log" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {p0.sample && <div style={{ fontSize: 12.5, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>A sample. Saving it makes it yours, so you can correct it from your own pack.</div>}
+        {p0.sample && <div style={{ fontSize: 12.5, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{p0.core ? 'Built in. Saving it makes it yours' : 'A sample. Saving it makes it yours'}, so you can correct it from your own pack.</div>}
         {p0.by && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{'Shared by ' + p0.by + '. Saving makes your own copy; theirs stays as it is.'}</div>}
 
         {p0.id ? <>{formCard}{fastFill}</> : <>{fastFill}{formCard}</>}
@@ -7414,7 +7416,7 @@ function ProductsList({ intake, onAdd, onEdit, onNew }) {
         <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6 }}>
           <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Product', origin: 'p:' + p.id })} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
+              <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && !p.core && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productSub(p)}</span>
             </span>
             <IntakeAmt base={p.n} />
