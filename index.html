@@ -1949,6 +1949,7 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
           <div style={{ display: 'flex', gap: 8, position: 'relative' }}>
             <window.HeadIconBtn label="Home layout" active={layoutOpen} onClick={() => setLayoutOpen(o => !o)}><LayoutGlyph /></window.HeadIconBtn>
             {layoutOpen && <HomeLayoutMenu mode={mode} onPick={pickMode} onClose={() => setLayoutOpen(false)} />}
+            {window.NotifBell && <window.NotifBell />}
             <window.HeadIconBtn label="Search your places" onClick={onSearch}><window.SearchGlyph /></window.HeadIconBtn>
             <window.HeadIconBtn label="Add a place" filled tour="log" onClick={onLog}><window.PlusGlyph /></window.HeadIconBtn>
           </div>
@@ -4810,8 +4811,9 @@ function TableChips({ tables, active, onPick, onNew }) {
 }
 
 // ── table meta row: members + join code ───────────────────────────────────
-function TableMeta({ table, members }) {
+function TableMeta({ table, members, uid }) {
   const [copied, setCopied] = React.useState(false);
+  const [inviting, setInviting] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const copy = () => {
     const url = window.location.origin + window.location.pathname + '?join=' + table.code;
@@ -4857,13 +4859,23 @@ function TableMeta({ table, members }) {
               </div>
         </PopLayer>
       </div>
-      <button onClick={copy} className="sans" title={'Invite code ' + table.code} style={{
+      <div style={{ position: 'relative', flexShrink: 0 }}>
+      <button onClick={() => (window.__notifyOk && uid ? setInviting(o => !o) : copy())} aria-expanded={window.__notifyOk && uid ? inviting : undefined} className="sans" title={'Invite code ' + table.code} style={{
         flexShrink: 0, background: 'none', border: '1px solid var(--line)', borderRadius: 999,
         padding: '7px 14px', cursor: 'pointer', color: 'var(--ink)', fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6,
       }}>
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="6" cy="5.4" r="2.4" stroke="currentColor" strokeWidth="1.2" /><path d="M1.8 13.2c0-2.4 1.9-3.9 4.2-3.9s4.2 1.5 4.2 3.9M12.5 5v5M10 7.5h5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>
         {copied ? 'Copied' : 'Invite'}
       </button>
+      <PopLayer open={inviting} onClose={() => setInviting(false)} align="right" label="Invite" className="sans fl-menu" style={{
+            background: 'var(--paper)', border: '1px solid var(--line)', borderRadius: 12,
+            boxShadow: '0 8px 28px rgba(28,24,21,0.16)', padding: '12px 12px',
+            width: 260, maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12,
+          }}>
+        {inviting && <window.ListInvitePicker table={table} members={members} uid={uid} />}
+        <button type="button" onClick={copy} className="sans" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 999, padding: '8px 12px', cursor: 'pointer', color: 'var(--ink)', fontSize: 13 }}>{copied ? 'Link copied' : 'Or share an invite link'}</button>
+      </PopLayer>
+      </div>
     </div>
   );
 }
@@ -5720,6 +5732,7 @@ function useIntake(user) {
     const { data, error } = await sb.from('intake_viewers').insert(row).select().single();
     if (error) { if (intakeMissingTable(error)) setViewersMissing(true); else setError('Could not share with them — ' + (/row-level security/i.test(error.message || '') ? 'you need to be on a shared list together.' : error.message)); throw error; }
     setViewers(prev => (prev || []).concat([data]));
+    if (window.flNotify) window.flNotify(p.viewer, 'food_share', { goals: !!p.goals, from_day: p.from_day || null }).catch(() => {});
     return data;
   };
   const updateViewer = async (viewer, patch) => {
@@ -5883,6 +5896,13 @@ function useIntake(user) {
     setFriendSets(rows.map(r => ({ ...r, by: nm[r.owner] || 'a friend' })));
   };
   const publishSet = async (x) => {
+    // the first time a set is shared, the people on your lists get a ping
+    if (window.__notifyOk && window.flNotify) (async () => {
+      const prev = await sb.from('notifications').select('data').eq('sender', user.id).eq('kind', 'goal_set');
+      if (prev.error || (prev.data || []).some(r => r.data && r.data.set_id === x.id)) return;
+      const mates = await fetchListMates(user.id);
+      for (const m of mates.slice(0, 30)) await window.flNotify(m.id, 'goal_set', { set_id: x.id, name: x.name });
+    })().catch(() => {});
     const { error } = await sb.from('shared_goal_sets').upsert({ owner: user.id, set_id: x.id, name: x.name, data: setForShare(x), updated_at: new Date().toISOString() }, { onConflict: 'owner,set_id' });
     if (error) setError(intakeMissingTable(error) ? 'Sharing sets with friends needs a one-time database step: run supabase/shared_sets.sql in Supabase.' : 'Could not share "' + x.name + '" with friends — ' + error.message);
   };
@@ -9560,6 +9580,361 @@ function PlaceVisits({ place, list, onOpen, onNew }) {
   );
 }
 
+// ── Notifications (supabase/notifications.sql) ──────────────────────────────
+// A ping from one person to another on a shared list with them: added to a visit,
+// invited to a list, a food log or goals shared with them. New ones show as a
+// banner while the app is open, a count on the bell, and in the inbox.
+async function fetchListMates(uid) {
+  const mem = await sb.from('shared_table_members').select('table_id').eq('user_id', uid);
+  if (mem.error) return [];
+  const ids = (mem.data || []).map(m => m.table_id);
+  if (!ids.length) return [];
+  const all = await sb.from('shared_table_members').select('table_id,user_id').in('table_id', ids);
+  const others = Array.from(new Set((all.data || []).map(m => m.user_id).filter(id => id && id !== uid)));
+  if (!others.length) return [];
+  const pf = await sb.from('profiles').select('id,name').in('id', others);
+  const nm = {}; (pf.data || []).forEach(x => { nm[x.id] = x.name; });
+  return others.map(id => ({ id, name: nm[id] || 'Someone', tables: (all.data || []).filter(m => m.user_id === id).map(m => m.table_id) })).sort((a, b) => a.name.localeCompare(b.name));
+}
+const NOTIF_ACT = { visit_tag: true, list_invite: true };
+const notifOpen = (n) => NOTIF_ACT[n.kind] && !n.answer;
+function notifView(n, who) {
+  const d = n.data || {}, by = who || d.by || 'Someone';
+  const others = (d.people || []).filter((p, i) => i !== d.you && p.uid !== n.sender).map(p => p.name).filter(Boolean);
+  const withWho = [by].concat(others);
+  const withTxt = withWho.length > 2 ? withWho.slice(0, -1).join(', ') + ' and ' + withWho[withWho.length - 1] : withWho.join(' and ');
+  if (n.kind === 'visit_tag') return { icon: 'bowl', title: 'Did you eat at ' + ((d.place && d.place.name) || 'a place') + ' with ' + withTxt + '?', body: (d.day ? dayLabel(d.day) : '') + (d.slot && SLOT[d.slot] ? ' · ' + SLOT[d.slot].label : '') + ' — ' + by + ' added you to their visit.', cta: 'See the visit' };
+  if (n.kind === 'list_invite') return { icon: 'people', title: by + ' invited you to “' + (d.name || 'a list') + '”', body: 'A shared list of places to eat. Join to see it and add to it.', cta: 'Join the list' };
+  if (n.kind === 'food_share') return { icon: 'bowl', title: by + ' is sharing their food log with you', body: (d.goals ? 'Their meals and nutrition goals' : 'Their meals') + (d.from_day ? ' from ' + dayLabel(d.from_day) : '') + ' — find them in Intake.', cta: 'See it' };
+  if (n.kind === 'goal_set') return { icon: 'star', title: by + ' shared nutrition goals: “' + (d.name || 'a set') + '”', body: 'You can use them as your own goals.', cta: 'See the goals' };
+  return { icon: 'bell', title: by + ' sent you something', body: '', cta: 'Open' };
+}
+function notifAgo(t) {
+  const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000);
+  if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  const dd = Math.floor(s / 86400); return dd === 1 ? 'yesterday' : dd < 7 ? dd + ' days ago' : dayLabel(String(t).slice(0, 10));
+}
+function useNotifications(user, myName) {
+  const [items, setItems] = React.useState(null);
+  const [missing, setMissing] = React.useState(false);
+  const [names, setNames] = React.useState({});
+  const [ping, setPing] = React.useState(null);
+  const known = React.useRef(null);
+  const nameRef = React.useRef({}); nameRef.current = names;
+  const load = React.useCallback(async () => {
+    const { data, error } = await sb.from('notifications').select('*').eq('recipient', user.id).order('created_at', { ascending: false }).limit(60);
+    if (error) { window.__notifyOk = false; if (intakeMissingTable(error)) setMissing(true); setItems(x => x || []); return; }
+    window.__notifyOk = true; setMissing(false);
+    const rows = data || [];
+    const need = Array.from(new Set(rows.map(r => r.sender))).filter(id => id && !nameRef.current[id]);
+    if (need.length) {
+      const pf = await sb.from('profiles').select('id,name').in('id', need);
+      if (!pf.error) setNames(prev => { const n = { ...prev }; (pf.data || []).forEach(x => { n[x.id] = x.name; }); return n; });
+    }
+    // anything new since the last look pings
+    if (known.current) {
+      const fresh = rows.filter(r => !known.current.has(r.id) && !r.read_at);
+      if (fresh.length) {
+        setPing(fresh[0]);
+        try {
+          if (document.hidden && window.Notification && Notification.permission === 'granted') {
+            const v = notifView(fresh[0], nameRef.current[fresh[0].sender]);
+            new Notification(v.title, { body: v.body, tag: fresh[0].id, icon: '/icon-192.png' });
+          }
+        } catch (e) {}
+      }
+    }
+    known.current = new Set(rows.map(r => r.id));
+    setItems(rows);
+  }, [user.id]);
+  React.useEffect(() => {
+    load();
+    const t = setInterval(() => { if (!document.hidden) load(); }, 60000);
+    const vis = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('focus', vis);
+    // straight away while the app is open, where realtime is on
+    let ch = null;
+    try {
+      if (sb.channel) ch = sb.channel('notif-' + user.id).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'recipient=eq.' + user.id }, () => load()).subscribe();
+    } catch (e) { ch = null; }
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('focus', vis); try { if (ch && sb.removeChannel) sb.removeChannel(ch); } catch (e) {} };
+  }, [load]);
+  const send = React.useCallback(async (recipient, kind, data) => {
+    if (!recipient || recipient === user.id || window.__notifyOk === false) return false;
+    const { error } = await sb.from('notifications').insert({ recipient, sender: user.id, kind, data: { by: myName || undefined, ...(data || {}) } });
+    return !error;
+  }, [user.id, myName]);
+  React.useEffect(() => { window.flNotify = send; return () => { if (window.flNotify === send) window.flNotify = null; }; }, [send]);
+  const patch = async (ids, p) => {
+    if (!ids.length) return;
+    setItems(prev => (prev || []).map(r => ids.includes(r.id) ? { ...r, ...p } : r));
+    await sb.from('notifications').update(p).in('id', ids);
+  };
+  const markRead = (ids) => patch(ids, { read_at: new Date().toISOString() });
+  const answer = (id, ans) => { const now = new Date().toISOString(); return patch([id], { answer: ans, answered_at: now, read_at: now }); };
+  const remove = async (id) => { setItems(prev => (prev || []).filter(r => r.id !== id)); await sb.from('notifications').delete().eq('id', id); };
+  const count = (items || []).filter(r => !r.read_at || notifOpen(r)).length;
+  React.useEffect(() => { window.__notifCount = count; window.__notifOn = !missing && items !== null; window.dispatchEvent(new Event('fl-notif-count')); }, [count, missing, items]);
+  return { items, missing, names, count, ping, clearPing: () => setPing(null), load, send, markRead, answer, remove };
+}
+// the count on the bell, from anywhere
+function useNotifCount() {
+  const [c, setC] = React.useState(() => ({ n: window.__notifCount || 0, on: !!window.__notifOn }));
+  React.useEffect(() => { const h = () => setC({ n: window.__notifCount || 0, on: !!window.__notifOn }); window.addEventListener('fl-notif-count', h); h(); return () => window.removeEventListener('fl-notif-count', h); }, []);
+  return c;
+}
+function BellGlyph({ color = 'var(--ink-2)' }) {
+  return <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5 14.5V9a5 5 0 0 1 10 0v5.5l1.3 1.5H3.7zM8.3 18a1.9 1.9 0 0 0 3.4 0" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" /></svg>;
+}
+// the bell for a header: opens the inbox, shows how many need a look
+function NotifBell() {
+  const c = useNotifCount();
+  if (!c.on) return null;
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <window.HeadIconBtn label={'Notifications' + (c.n ? ', ' + c.n + ' new' : '')} onClick={() => window.dispatchEvent(new Event('fl-open-inbox'))}><BellGlyph /></window.HeadIconBtn>
+      {c.n > 0 && <span aria-hidden="true" style={{ position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, padding: '0 5px', boxSizing: 'border-box', background: 'var(--spot)', color: '#fff', fontFamily: WM_SANS, fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1.5px solid var(--paper)', pointerEvents: 'none' }}>{c.n > 9 ? '9+' : c.n}</span>}
+    </span>
+  );
+}
+// a new one while the app is open: a banner for a few seconds
+function NotifPing({ n, who, onOpen, onClose }) {
+  React.useEffect(() => { const t = setTimeout(onClose, 7000); return () => clearTimeout(t); }, [n && n.id]);
+  if (!n) return null;
+  const v = notifView(n, who);
+  return (
+    <div role="status" className="fade-up" style={{ position: 'fixed', top: 'calc(10px + env(safe-area-inset-top))', left: 10, right: 10, zIndex: 8500, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+      <div style={{ pointerEvents: 'auto', maxWidth: 460, width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: WM.ink, color: WM.cream, borderRadius: 18, padding: '10px 10px 10px 14px', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontFamily: WM_SANS }}>
+        <BellGlyph color={WM.cream} />
+        <button type="button" onClick={onOpen} style={{ ...wBtn, flex: 1, minWidth: 0, textAlign: 'left', color: WM.cream, fontSize: 13.5, fontWeight: 600, lineHeight: 1.35 }}>{v.title}<span style={{ display: 'block', fontSize: 12, fontWeight: 400, opacity: 0.75 }}>Tap to open</span></button>
+        <button type="button" onClick={onClose} aria-label="Dismiss" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, color: WM.cream, fontSize: 18, background: 'rgba(255,255,255,0.12)' }}>×</button>
+      </div>
+    </div>
+  );
+}
+function NotifInbox({ notif, onClose, onAct }) {
+  const items = notif.items || [];
+  const [joining, setJoining] = React.useState(null);
+  const [msg, setMsg] = React.useState(null);
+  const [perm, setPerm] = React.useState(() => (window.Notification ? Notification.permission : 'unsupported'));
+  // looking at the inbox reads everything in it; ones that need an answer still ask
+  React.useEffect(() => { const ids = items.filter(r => !r.read_at).map(r => r.id); if (ids.length) notif.markRead(ids); }, [items.length]);
+  const join = async (n) => {
+    setJoining(n.id); setMsg(null);
+    try { await onAct('join', n); await notif.answer(n.id, 'yes'); }
+    catch (e) { setMsg((e && e.message) || 'Couldn’t join — the code may have changed. Ask for a new invite.'); }
+    setJoining(null);
+  };
+  return (
+    <div className="fl" role="dialog" aria-label="Notifications" style={{ position: 'fixed', inset: 0, zIndex: 60, background: WM.bg, color: WM.ink, fontFamily: WM_SANS, display: 'flex', flexDirection: 'column' }}>
+      <WTop onBack={onClose} title="Notifications" backLabel="Close notifications" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 28px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {msg && <span role="alert" style={{ fontSize: 13, color: WM.rose, background: WM.roseT, borderRadius: 12, padding: '8px 10px' }}>{msg}</span>}
+        {!items.length && <div style={{ textAlign: 'center', padding: '40px 20px', color: WM.ink3, fontSize: 14, lineHeight: 1.55 }}>Nothing yet. When someone adds you to a visit, invites you to a list or shares their food log or goals with you, it shows here.</div>}
+        {items.map(n => {
+          const v = notifView(n, notif.names[n.sender]);
+          const open = notifOpen(n);
+          return (
+            <div key={n.id} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 ' + (open ? '1.5px ' + WM.clay : '1px ' + WM.line), padding: '12px 12px 12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <span style={{ width: 36, height: 36, borderRadius: 18, background: open ? WM.peach : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[v.icon] || IP.bowl} size={17} c={WM.clay2} /></span>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 600, lineHeight: 1.35 }}>{v.title}</span>
+                  <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>{v.body}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{notifAgo(n.created_at)}{n.answer === 'yes' ? (n.kind === 'list_invite' ? ' · Joined' : ' · Added to your reviews') : n.answer === 'no' ? ' · You said no' : ''}</span>
+                </span>
+                <button type="button" onClick={() => notif.remove(n.id)} aria-label="Delete this notification" style={{ ...wBtn, width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
+              </div>
+              {n.kind === 'list_invite' && open ? (
+                <div style={{ display: 'flex', gap: 8, paddingLeft: 46 }}>
+                  <WPill onClick={() => join(n)} disabled={joining === n.id} style={{ minHeight: 40, fontSize: 13.5, padding: '0 16px' }}>{joining === n.id ? 'Joining…' : 'Join'}</WPill>
+                  <button type="button" onClick={() => notif.answer(n.id, 'no')} style={{ ...wBtn, minHeight: 40, padding: '0 14px', borderRadius: 20, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, fontSize: 13.5, fontWeight: 600, color: WM.ink2 }}>Not now</button>
+                </div>
+              ) : n.kind !== 'list_invite' && (
+                <div style={{ paddingLeft: 46 }}>
+                  <button type="button" onClick={() => onAct(n.kind === 'visit_tag' ? 'visit' : n.kind === 'goal_set' ? 'goals' : 'intake', n)} aria-label={v.cta + ': ' + v.title} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, background: open ? WM.clay : WM.peach2, color: open ? WM.cream : WM.ink2, fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{v.cta}<Ic d={IP.chev} size={12} c={open ? WM.cream : WM.ink2} /></button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {perm === 'default' && (
+          <button type="button" onClick={() => Notification.requestPermission().then(setPerm).catch(() => {})} style={{ ...wBtn, marginTop: 6, alignSelf: 'center', minHeight: 40, padding: '0 14px', borderRadius: 20, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, fontSize: 13, color: WM.ink2, fontWeight: 600 }}>Also alert me when the app is in the background</button>
+        )}
+      </div>
+    </div>
+  );
+}
+// what someone added to your visit needs to answer, copied into their ping
+// (they can't read your visit itself)
+function visitInviteData(v, place, toUid, myUid, myName) {
+  const you = v.people.findIndex(p => p.uid === toUid);
+  return {
+    visit_id: v.id || null, day: v.day, slot: v.slot,
+    place: { name: place.name, cuisine: place.cuisine || null, hood: place.hood || '', address: place.address || '', lat: place.lat == null ? null : place.lat, lng: place.lng == null ? null : place.lng, website: place.website || null, price: place.price || 2 },
+    people: v.people.map(p => (p.me ? { name: myName || p.name || 'Me', uid: myUid } : { name: p.name, uid: p.uid || null })),
+    you,
+    dishes: (v.dishes || []).slice(0, 40).map(d => ({ name: d.name, base: d.base || null, src: d.src || null, eaters: d.eaters || [] })),
+    s: v.s && AXIS_ORDER.every(k => v.s[k] != null) ? v.s : null, again: v.again == null ? null : v.again, note: String(v.note || '').slice(0, 400),
+    photos: cleanMealPhotos(v.photos).filter(p => p.review !== false).slice(0, 8).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null })),
+  };
+}
+// "Did you eat at … with …?": see the visit, put your share of the food in your log,
+// then yes (it goes in your reviews, under Visited, food filled in, no score yet) or no
+function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onOpenPlace }) {
+  const d = n.data || {};
+  const pl = d.place || {};
+  const people = d.people || [];
+  const you = d.you != null && d.you >= 0 ? d.you : -1;
+  const dishes = d.dishes || [];
+  const mine = dishes.map((x, i) => ({ ...x, i })).filter(x => (x.eaters || []).includes(you));
+  const [pick, setPick] = React.useState(() => Object.fromEntries(mine.map(x => [x.i, true])));
+  const [logged, setLogged] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState(null);
+  const done = n.answer;
+  const share = (x) => Math.round(1 / Math.max(1, (x.eaters || []).length) * 100) / 100;
+  const items = mine.filter(x => pick[x.i]).map(x => ({ name: x.name, qty: share(x), base: x.base || {}, src: x.src || null }));
+  const kcal = items.reduce((s, it) => s + ((it.base.kcal || 0) * it.qty), 0);
+  const slot = SLOT[d.slot] ? d.slot : 'lunch';
+  const v = notifView(n, who);
+  const w = window.AXIS_WEIGHTS || AXIS_WEIGHTS;
+  const overall = d.s ? calcWeighted(d.s, w) : null;
+  const addFood = async () => {
+    if (!items.length || !intake) return;
+    setBusy(true); setErr(null);
+    try { const ids = await intake.addItems(String(d.day).slice(0, 10), slot, items, { place_name: pl.name || null }); setLogged(ids || []); flHaptic('success'); }
+    catch (e) { setErr('Couldn’t add it to your food log. Try again.'); }
+    setBusy(false);
+  };
+  const yes = async () => {
+    setBusy(true); setErr(null);
+    try {
+      // your place for it: the one already in your journal, or a new one
+      const match = (window.journalMatch || (() => null))(col.latest ? col.latest() : col.places, pl);
+      const placeId = match ? match.id : await col.addPlaceAwait({ name: pl.name || 'A place', cuisine: pl.cuisine || 'Other', hood: pl.hood || '', address: pl.address || '', lat: pl.lat, lng: pl.lng, website: pl.website || null, price: pl.price || 2, status: 'visited', date: String(d.day).slice(0, 10), photos: [], tags: [], meal: [], occasion: [], dish: '', note: '' });
+      const place = match || (col.latest ? col.latest() : col.places).find(p => p.id === placeId) || { id: placeId, status: 'visited' };
+      // you first, then everyone else in the order they were added
+      const order = [you].concat(people.map((_, i) => i).filter(i => i !== you));
+      const map = {}; order.forEach((oi, ni) => { map[oi] = ni; });
+      const newPeople = order.map(oi => oi === you ? { name: me || 'Me', me: true } : { name: people[oi].name, ...(people[oi].uid ? { uid: people[oi].uid } : {}) });
+      const visit = {
+        place_id: placeId, day: String(d.day).slice(0, 10), slot, spent: null, party: newPeople.length, people: newPeople,
+        s: null, again: null, note: '', photos: [],
+        dishes: dishes.map(x => ({ name: x.name, base: x.base || null, src: x.src || null, eaters: (x.eaters || []).map(e => map[e]).filter(e => e != null).sort() })),
+        meals: { ...(logged && logged.length ? { logged } : {}), from: { notification: n.id, by: n.sender } },
+      };
+      const saved = await vs.saveVisit(visit);
+      if (logged && logged.length && intake) for (const id of logged) await intake.updateEntry(id, { place_id: placeId, visit_id: saved.id });
+      const all = vs.latest().filter(x => x.place_id === placeId);
+      col.updatePlace(placeId, placePatchFromVisits(place, all.length ? all : [saved]));
+      await onAnswer('yes');
+      flHaptic('success');
+      onOpenPlace(placeId);
+    } catch (e) { setErr('Couldn’t add it to your reviews — ' + ((e && e.message) || 'try again') + '.'); setBusy(false); }
+  };
+  const no = async () => { await onAnswer('no'); onClose(); };
+  return (
+    <div className="fl" role="dialog" aria-label="Visit invite" style={{ position: 'fixed', inset: 0, zIndex: 61, background: WM.bg, color: WM.ink, fontFamily: WM_SANS, display: 'flex', flexDirection: 'column' }}>
+      <WTop onBack={onClose} title={pl.name || 'A visit'} backLabel="Back to notifications" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <section style={{ background: WM.peach, borderRadius: 22, padding: '16px 16px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ fontFamily: WM_SERIF, fontSize: 24, fontWeight: 600, lineHeight: 1.15 }}>{v.title}</span>
+          <span style={{ fontSize: 13, color: WM.ink2 }}>{[d.day ? dayLabel(String(d.day).slice(0, 10)) + ' ' + dateOf(String(d.day).slice(0, 10)).getFullYear() : null, SLOT[slot].label, [pl.cuisine, pl.hood].filter(Boolean).join(' · ')].filter(Boolean).join(' · ')}</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+            {people.map((p, i) => <span key={i} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: WM.ink2 }}><WAvatar name={p.name} i={i} size={24} />{i === you ? 'You' : p.name}</span>)}
+          </div>
+        </section>
+
+        {/* their review */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.star} size={17} c={WM.clay2} />{(who || d.by || 'Their') + '’s review'}</span>
+          {d.s ? (
+            <div style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 13, color: WM.ink2 }}>{d.again === true ? 'Would go again' : d.again === false ? 'Once was enough' : 'Overall'}</span>
+                <span className="score" style={{ fontSize: 28, color: 'var(--spot)' }}>{overall.toFixed(1)}</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
+                {AXIS_ORDER.map(k => <span key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, background: WM.peach4, borderRadius: 10, padding: '6px 0' }}><span style={{ fontSize: 11, color: WM.ink3 }}>{window.fmt ? window.fmt.axis(k) : k}</span><span style={{ fontFamily: WM_MONO, fontSize: 14 }}>{Number(d.s[k]).toFixed(1)}</span></span>)}
+              </div>
+              {d.note && <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15.5, color: WM.ink2, marginTop: 4 }}>“{d.note}”</span>}
+            </div>
+          ) : <span style={{ fontSize: 13, color: WM.ink3 }}>{(who || d.by || 'They') + ' hasn’t scored it yet.'}</span>}
+          {(d.photos || []).length > 0 && <MealPhotoStrip photos={(d.photos || []).map(p => ({ ...p, caption: p.dish || 'Photo' }))} size={76} />}
+        </section>
+
+        {/* what you had */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}><Ic d={IP.bowl} size={17} c={WM.clay2} />What you had</span>
+          {!mine.length && <span style={{ fontSize: 13, color: WM.ink3 }}>No dishes were put down for you. You can add them yourself after.</span>}
+          {mine.map(x => {
+            const on = !!pick[x.i], q = share(x);
+            return (
+              <button key={x.i} type="button" role="checkbox" aria-checked={on} disabled={!!logged} onClick={() => setPick(p => ({ ...p, [x.i]: !on }))} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '8px 12px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, textAlign: 'left', opacity: logged && !on ? 0.5 : 1 }}>
+                <span style={{ width: 22, height: 22, borderRadius: 7, flexShrink: 0, background: on ? WM.olive : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 1.5px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}</span>
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  <span style={{ fontSize: 14.5, fontWeight: 600 }}>{(q < 1 ? fracLabel(q) + ' × ' : '') + x.name}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{(x.eaters || []).length > 1 ? 'Shared by ' + x.eaters.length : 'Just you'}{x.base && x.base.kcal != null ? ' · ' + fmtInt(x.base.kcal * q) + ' kcal' : ''}</span>
+                </span>
+              </button>
+            );
+          })}
+          {mine.length > 0 && intake && !intake.missing && (logged ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 14px', borderRadius: 23, background: WM.olive, color: WM.cream, fontSize: 14, fontWeight: 600 }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />{'In your ' + SLOT[slot].label.toLowerCase() + ', ' + dayLabel(String(d.day).slice(0, 10))}</div>
+          ) : (
+            <button type="button" onClick={addFood} disabled={busy || !items.length} style={{ ...wBtn, minHeight: 46, borderRadius: 23, boxShadow: 'inset 0 0 0 1.5px ' + WM.clay, color: WM.clay2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: items.length ? 1 : 0.5 }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} />{'Add to my food log · ' + fmtInt(kcal) + ' kcal'}</button>
+          ))}
+          {dishes.length > mine.length && <span style={{ fontSize: 12, color: WM.ink3 }}>{'Also on the table: ' + dishes.filter(x => !(x.eaters || []).includes(you)).map(x => x.name).join(', ')}</span>}
+        </section>
+        {err && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{err}</span>}
+      </div>
+      <div style={{ padding: '10px 16px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid ' + WM.line, background: WM.card, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {done ? (
+          <span style={{ textAlign: 'center', fontSize: 13.5, color: WM.ink2, padding: '8px 0' }}>{done === 'yes' ? 'It’s in your reviews.' : 'You said this wasn’t you.'}</span>
+        ) : (
+          <>
+            <span style={{ fontSize: 12.5, color: WM.ink3, textAlign: 'center' }}>Were you there?</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" onClick={no} disabled={busy} style={{ ...wBtn, flex: 1, minHeight: 50, borderRadius: 25, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, fontSize: 14.5, fontWeight: 600, color: WM.ink2 }}>No</button>
+              <WPill onClick={yes} disabled={busy} style={{ flex: 2, minHeight: 50 }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />{busy ? 'Adding…' : 'Yes — add to my reviews'}</WPill>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+// "Invite" on a shared list: send it in the app to people you already share a list with
+function ListInvitePicker({ table, members, uid, onClose }) {
+  const [mates, setMates] = React.useState(null);
+  const [sent, setSent] = React.useState({});
+  const [msg, setMsg] = React.useState(null);
+  React.useEffect(() => { fetchListMates(uid).then(setMates).catch(() => setMates([])); }, [uid]);
+  const inIt = new Set((members || []).map(m => m.id));
+  const list = (mates || []).filter(m => !inIt.has(m.id));
+  const send = async (m) => {
+    setMsg(null);
+    const ok = window.flNotify ? await window.flNotify(m.id, 'list_invite', { table_id: table.id, name: table.name, code: table.code }) : false;
+    if (ok) setSent(s => ({ ...s, [m.id]: true })); else setMsg('Couldn’t send it. Share the link instead.');
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontFamily: WM_SANS }}>
+      <span className="kl" style={{ color: 'var(--ink-3)' }}>Invite in the app</span>
+      {mates == null && <span style={{ fontSize: 13, color: 'var(--ink-3)' }}>Finding your people…</span>}
+      {mates && !list.length && <span style={{ fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.45 }}>Everyone you share a list with is already here. Share the link to invite someone new.</span>}
+      {list.map(m => (
+        <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: 'var(--ink)' }}>{m.name}</span>
+          <button type="button" onClick={() => !sent[m.id] && send(m)} disabled={!!sent[m.id]} aria-label={sent[m.id] ? 'Invite sent to ' + m.name : 'Invite ' + m.name} style={{ ...wBtn, minHeight: 32, padding: '0 12px', borderRadius: 16, background: sent[m.id] ? WM.oliveT : 'var(--ink)', color: sent[m.id] ? WM.olive2 : 'var(--paper)', fontSize: 12.5, fontWeight: 600 }}>{sent[m.id] ? 'Sent ✓' : 'Invite'}</button>
+        </div>
+      ))}
+      {msg && <span role="alert" style={{ fontSize: 12.5, color: WM.rose }}>{msg}</span>}
+    </div>
+  );
+}
+
 // ── every photo of a place, and which one is its display photo ─────────────
 // The display photo is the place's first photo (place.photos[0]): it's what lists, the map
 // and the top of the place show. It can be one of the place's own photos or a photo from
@@ -9762,8 +10137,19 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     // photos still uploading: wait for them (up to a minute) so they're saved too
     for (let i = 0; i < 300 && (vRef.current.photos || []).some(x => x._busy); i++) await new Promise(r => setTimeout(r, 200));
     const cur = vRef.current;
-    const out = { ...cur, ...(extra || {}), party: cur.people.length };
+    // people added from a shared list get a ping the first time the visit is saved with them
+    const myUid = intake && intake.uid;
+    const tagged0 = (cur.meals && cur.meals.tagged) || [];
+    const toPing = window.__notifyOk && window.flNotify ? Array.from(new Set(cur.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
+    const meals = toPing.length ? { ...(cur.meals || {}), tagged: tagged0.concat(toPing) } : cur.meals;
+    const out = { ...cur, meals, ...(extra || {}), party: cur.people.length };
     const saved = await onSave(out, visit && visit.legacy);
+    if (toPing.length) {
+      vRef.current = { ...vRef.current, id: saved && saved.id || vRef.current.id, meals: { ...(vRef.current.meals || {}), tagged: meals.tagged } };
+      setV(x => ({ ...x, meals: { ...(x.meals || {}), tagged: meals.tagged } }));
+      const sent = { ...out, id: (saved && saved.id) || out.id };
+      toPing.forEach(uid => { window.flNotify(uid, 'visit_tag', visitInviteData(sent, place, uid, myUid, me)).catch(() => {}); });
+    }
     const now = cleanMealPhotos(out.photos);
     releasePhotos(savedPh.current.filter(x => !now.some(y => y.id === x.id)));
     savedPh.current = now;
@@ -9779,7 +10165,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
       if (!saved) { saved = await persist(); set({ id: saved.id }); }
       const ids = await intake.addItems(v.day, v.slot, items, { place_id: place.id, visit_id: saved.id, place_name: place.name });
       setLogged(ids);
-      const meals = { ...v.meals, logged: ids };
+      const meals = { ...(vRef.current.meals || v.meals), logged: ids };
       set({ meals, id: saved.id });
       await onSave({ ...v, id: saved.id, meals, party: v.people.length });
     } catch (e) {}
@@ -9789,7 +10175,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     if (!logged) return;
     await intake.removeEntries(logged);
     setLogged(null);
-    const meals = { ...v.meals, logged: null };
+    const meals = { ...(vRef.current.meals || v.meals), logged: null };
     set({ meals });
     if (v.id) await onSave({ ...v, meals, party: v.people.length });
   };
@@ -10039,7 +10425,7 @@ function DishNumbers({ intake, initial, current, onPick }) {
   );
 }
 
-Object.assign(window, { PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
@@ -11055,7 +11441,7 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
         switcher={
           <React.Fragment>
             {switcher}
-            <window.TableMeta table={tbl.data.table} members={tbl.data.members} />
+            <window.TableMeta table={tbl.data.table} members={tbl.data.members} uid={user.id} />
           </React.Fragment>
         }
         onOpenPlace={(id) => go('detail', { placeId: id })}
@@ -11120,14 +11506,14 @@ function BottomTabs({ active, onPick, alert }) {
       {items.map(([k, label]) => {
         const on = active === k;
         return (
-          <button key={k} onClick={() => onPick(k)} data-tour={'tab-' + k} aria-label={label + (alert === k ? ' (new activity)' : '')} aria-current={on ? 'page' : undefined} style={{
+          <button key={k} onClick={() => onPick(k)} data-tour={'tab-' + k} aria-label={label + ([].concat(alert || []).includes(k) ? ' (new activity)' : '')} aria-current={on ? 'page' : undefined} style={{
             flex: 1, background: 'none', border: 'none', cursor: 'pointer',
             display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '9px 0 8px',
           }}>
             <span style={{ position: 'relative', display: 'inline-flex' }}>
               <span className="fl-navind" data-on={on ? '1' : '0'} />
               <span key={on ? 'on' : 'off'} className={on ? 'fl-pop' : undefined} style={{ position: 'relative', display: 'inline-flex' }}><TabIcon tab={k} on={on} /></span>
-              {alert === k && (
+              {[].concat(alert || []).includes(k) && (
                 <span style={{ position: 'absolute', top: -2, right: -5, width: 8, height: 8, borderRadius: '50%', background: 'var(--spot)', border: '1.5px solid var(--paper)' }} />
               )}
             </span>
@@ -12429,6 +12815,11 @@ function SignedApp({ user }) {
   const col = window.useCloudCollection(user);
   const intake = useIntake(user);
   const vs = useVisits(user);
+  const [profileName, setProfileName] = React.useState('');
+  const notif = useNotifications(user, profileName);
+  const [inbox, setInbox] = React.useState(false);
+  const [invite, setInvite] = React.useState(null);  // a visit_tag notification being answered
+  React.useEffect(() => { const h = () => setInbox(true); window.addEventListener('fl-open-inbox', h); return () => window.removeEventListener('fl-open-inbox', h); }, []);
   window.useShrinkOldPhotos(user.id); // older, bigger photos get shrunk once, in the background
   const [intakeLog, setIntakeLog] = React.useState(null);  // open the Intake log sheet on arrival
   const [profile, setProfile] = React.useState(null);
@@ -12606,6 +12997,15 @@ function SignedApp({ user }) {
   // greet by the profile name, unless it is just the email's local part
   const emailLocal = ((user && user.email) || '').split('@')[0];
   const greetName = profile && profile.name && profile.name !== emailLocal ? profile.name : '';
+  if ((profile && profile.name || '') !== profileName) setTimeout(() => setProfileName((profile && profile.name) || ''), 0);
+  // what a notification's button does
+  const notifAct = async (what, n) => {
+    if (what === 'visit') { setInvite(n); return; }
+    if (what === 'join') { const r = await window.socialApi.joinTable(n.data.code); await refreshTables(); setInbox(false); openTable((r && r.id) || n.data.table_id); return; }
+    setInbox(false);
+    if (what === 'goals') { setIntakeLog('goals'); selectTab('intake'); return; }
+    selectTab('intake');
+  };
   let body;
   if (tab === 'overview') {
     body = <JournalSpace user={user} col={col} switcher={null} org={org} onChrome={setChrome} onSettings={() => selectTab('account')} openId={pendingPlace} onConsumed={() => setPendingPlace(null)} openLog={pendingLog} onConsumedLog={() => setPendingLog(false)} onTour={startTour} resume={resume} onResume={resumeTo} onDismissResume={() => setResume(null)} homeNonce={homeNonce} greetName={greetName} intake={intake} vs={vs} intakeCard={<IntakeHomeCard intake={intake} onOpen={() => selectTab('intake')} onGoals={() => { setIntakeLog('goals'); selectTab('intake'); }} />} homeLists={{ lists, tables, onOpenList: openList, onOpenTable: (id) => openTable(id), onOpenLists: () => selectTab('tables') }} />;
@@ -12633,7 +13033,11 @@ function SignedApp({ user }) {
         <div key={tab} className="fl-tabin" style={{ flex: 1, minHeight: 0, position: 'relative' }}>{body}</div>
         {tab === 'overview' && <UndoBar info={col.undo} onUndo={col.undoDelete} />}
       </div>
-      {chrome && <BottomTabs active={tab} onPick={goTab} alert={fresh.length > 0 ? 'tables' : null} />}
+      {chrome && <BottomTabs active={tab} onPick={goTab} alert={[fresh.length > 0 ? 'tables' : null, notif.count > 0 ? 'overview' : null].filter(Boolean)} />}
+      {notif.ping && !inbox && !invite && <NotifPing n={notif.ping} who={notif.names[notif.ping.sender]} onClose={notif.clearPing} onOpen={() => { const p = notif.ping; notif.clearPing(); if (p.kind === 'visit_tag') setInvite(p); else setInbox(true); }} />}
+      {inbox && <NotifInbox notif={notif} onClose={() => setInbox(false)} onAct={notifAct} />}
+      {invite && <VisitInviteScreen key={invite.id} n={(notif.items || []).find(x => x.id === invite.id) || invite} who={notif.names[invite.sender]} col={col} vs={vs} intake={intake} me={greetName || 'Me'}
+        onAnswer={(a) => notif.answer(invite.id, a)} onClose={() => setInvite(null)} onOpenPlace={(id) => { setInvite(null); setInbox(false); openPlace(id); }} />}
       {tourStep && (
         <TourOverlay
           step={tourStep} index={tour} count={TOUR_STEPS.length}
