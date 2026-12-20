@@ -14,7 +14,7 @@ const { open } = require('./lib.cjs');
     db.intake_entries = [
       e('m1', 'me', iso(0), 'lunch', 'Chicken rice', { kcal: 600, protein: 30 }),
       e('f1a', 'f1', iso(0), 'breakfast', 'Kaya toast', { kcal: 300, protein: 8 }),
-      e('f1b', 'f1', iso(0), 'lunch', 'Yong tau foo', { kcal: 450, protein: 25 }, [{ id: 'ph1', t: 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', f: 'x' }]),
+      e('f1b', 'f1', iso(0), 'lunch', 'Yong tau foo', { kcal: 450, protein: 25 }, [{ id: 'ph1', t: 'https://photos.test/storage/v1/object/public/photos/f1/meals/ph1-t.webp', f: 'https://photos.test/storage/v1/object/public/photos/f1/meals/ph1-f.webp' }]),
       e('f1e', 'f1', iso(0), 'dinner', 'Teh peng', { kcal: 120 }),
       e('f1c', 'f1', iso(10), 'dinner', 'Bak kut teh', { kcal: 550, protein: 35 }),
       e('f1d', 'f1', iso(80), 'lunch', 'Hokkien mee', { kcal: 620, protein: 22 }),
@@ -45,8 +45,14 @@ const { open } = require('./lib.cjs');
   await pg.getByRole('button', { name: /: main goal met/ }).first().click(); await W();
   txt = await body();
   check('F4 a day opens, biggest first', txt.indexOf('Yong tau foo') > 0 && txt.indexOf('Yong tau foo') < txt.indexOf('Kaya toast'), txt.slice(0, 700));
-  const pics = await pg.evaluate(() => [...document.querySelectorAll('img')].filter(i => /^data:image\/gif/.test(i.src)).length);
+  const pics = await pg.evaluate(() => [...document.querySelectorAll('img')].filter(i => /^data:image\/gif|ph1-t\.webp$/.test(i.src)).length);
   check('F5 foods show their picture: their photo, or their product’s picture', pics === 2, pics);
+  await pg.getByRole('button', { name: 'View photo of Yong tau foo' }).click(); await W(400);
+  const viewer = pg.getByRole('dialog', { name: 'Photo viewer' });
+  check('F5b tapping a food’s picture opens it big (the full-size photo)', await viewer.count() === 1 && /ph1-f\.webp$/.test(await viewer.locator('img').getAttribute('src')));
+  check('F5c …and you can go on to the day’s other pictures', /1 of 2|1 \/ 2/.test(await viewer.innerText()) || await viewer.getByRole('button', { name: /Next/ }).count() === 1, await viewer.innerText());
+  await viewer.getByRole('button', { name: 'Close photo' }).click(); await W(300);
+  check('F5d the product’s picture opens too', await pg.getByRole('button', { name: 'View photo of Kaya toast' }).count() === 1 && await pg.getByRole('button', { name: 'View photo of Teh peng' }).count() === 0);
   check('F6 …and a food icon where there is none', await pg.evaluate(() => { const row = [...document.querySelectorAll('span')].find(s => s.textContent === 'Teh peng'); const box = row && row.parentElement.parentElement.querySelector('span[aria-hidden="true"] svg'); return !!box; }));
   await t.shot('101-friend-summary');
   await pg.getByRole('button', { name: 'Show earlier days' }).click(); await W(800);
