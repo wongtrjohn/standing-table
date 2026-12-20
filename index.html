@@ -6310,6 +6310,46 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
     </WSheet>
   );
 }
+// a food in someone else's log: the same numbers as your own item's sheet, to look at only
+function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
+  const [more, setMore] = React.useState(false);
+  const n = it.n || {};
+  const main = ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
+  const keys = more ? NUTS.map(x => x.k) : main.concat(Object.keys(n).filter(k => NUT[k] && !main.includes(k)));
+  const val = (k) => n[k] == null || !isFinite(Number(n[k])) ? '—' : fmtAmt(Number(n[k]), k);
+  const box = { width: 76, minHeight: 40, borderRadius: 10, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, color: WM.ink, boxSizing: 'border-box' };
+  return (
+    <WSheet onClose={onClose} title={it.name} fixed>
+      <div role="group" aria-label={'Nutrition of ' + it.name} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {src && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <IntakeFoodIcon src={src} slot={it.slots && it.slots[0]} size={72} name={it.name} onOpen={onPhoto} />
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>Tap the picture to see it big.</span>
+          </div>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
+          <span style={{ fontSize: 13.5, color: WM.ink2, flex: 1 }}>Amount (servings)</span>
+          <span style={{ ...box, width: 70, justifyContent: 'center' }}>{fracLabel(Number(it.qty) || 1)}</span>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {(it.slots || []).filter(k => SLOT[k]).map(k => <span key={k} style={{ minHeight: 32, padding: '0 12px', borderRadius: 16, fontSize: 12.5, fontWeight: 600, background: WM.ink, color: WM.cream, display: 'inline-flex', alignItems: 'center' }}>{SLOT[k].label}</span>)}
+        </div>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />{'Totals for this amount, as ' + (who || 'they') + ' logged it. Only ' + (who || 'they') + ' can change it.'}</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+          {keys.map(k => (
+            <div key={k} role="group" aria-label={NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
+              <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
+              <span style={box}>{val(k)}</span>
+              <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
+            </div>
+          ))}
+        </div>
+        {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+        <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
+      </div>
+    </WSheet>
+  );
+}
 // ── Meal photos: thumbnails, a full-screen viewer, and the picker ──────────
 // A photo is { id, t: thumbnail url, f: full url, dish }. While it's being shrunk and
 // uploaded it also has _busy, and _local (the thumbnail on the phone, shown at once).
@@ -8936,7 +8976,8 @@ function IntakeFoodIcon({ src, slot, size = 34, onOpen, name }) {
     </span>
   );
 }
-function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
+function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who }) {
+  const [info, setInfo] = React.useState(null); // a food in someone else's log, opened to read
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
   // every food with a picture, so the viewer can swipe through the day
@@ -8967,11 +9008,20 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
             <div key={it.name + i} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <IntakeFoodIcon src={picOf(it)} slot={it.slots[0]} name={it.name} onOpen={pics.some(x => x.it === it) ? () => openPic(it) : null} />
-                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
-                  <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
-                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{it.slots.map(k => SLOT[k] ? SLOT[k].label : k).join(' · ')}</span>
-                </span>
-                <IntakeAmt base={it.n} k={mk} size={13} />
+                {(() => {
+                  const inner = (
+                    <React.Fragment>
+                      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(it.qty !== 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>
+                        <span style={{ fontSize: 11.5, color: WM.ink3 }}>{it.slots.map(k => SLOT[k] ? SLOT[k].label : k).join(' · ')}</span>
+                      </span>
+                      <IntakeAmt base={it.n} k={mk} size={13} />
+                    </React.Fragment>
+                  );
+                  return who
+                    ? <button type="button" onClick={() => setInfo(it)} aria-label={'See the nutrition of ' + it.name} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', minHeight: 40, color: WM.ink }}>{inner}<Ic d={IP.chev} size={12} c={WM.faint} /></button>
+                    : inner;
+                })()}
               </div>
               {v != null && top > 0 && <div style={{ paddingLeft: 44 }}><WBar frac={v / top} color={WM.clay} track={WM.peach2} h={4} /></div>}
             </div>
@@ -8992,6 +9042,7 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor }) {
         </div>
       )}
       {children}
+      {info && <IntakeFoodInfoSheet it={info} who={who} src={picOf(info)} onClose={() => setInfo(null)} onPhoto={pics.some(x => x.it === info) ? () => openPic(info) : null} />}
     </div>
   );
 }
@@ -9296,7 +9347,7 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore, embedded
         return (
           <section key={day} style={{ margin: '0 16px 10px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
             <IntakeFoldHead title={day === today ? 'Today' : dayLabel(day)} sub={intakeMainAmt(s.t[mk] || 0, mk) + ' · goal ' + (met ? 'met' : 'not met')} open={on} onClick={() => setOpen(on ? null : day)} label={dayLabel(day) + ': main goal ' + (met ? 'met' : 'not met') + '. ' + (on ? 'Hide' : 'Show')} />
-            <FlCollapse open={on}><IntakeDayBody s={s} order={order} onOrder={setOrder} photoFor={(nm) => { const pp = data.goals && data.goals.pp; return pp && typeof pp === 'object' ? pp[String(nm || '').trim().toLowerCase()] || null : null; }} /></FlCollapse>
+            <FlCollapse open={on}><IntakeDayBody s={s} order={order} onOrder={setOrder} who={first || 'They'} photoFor={(nm) => { const pp = data.goals && data.goals.pp; return pp && typeof pp === 'object' ? pp[String(nm || '').trim().toLowerCase()] || null : null; }} /></FlCollapse>
           </section>
         );
       })}
