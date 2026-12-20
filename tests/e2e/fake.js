@@ -35,6 +35,7 @@
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
+    if (window.__noProductsTable && this.name === 'products') return { data: null, error: { message: 'relation "public.products" does not exist' } };
     if ((window.__noPhotos || window.__noProductPhotos) && this.name === 'products' && /photo/.test(this.cols || '')) return { data: null, error: { message: 'column "photo" does not exist' } };
     if (window.__noPhotos && (this.name === 'visits' || this.name === 'intake_entries') && /photos/.test(this.cols || '')) return { data: null, error: { message: 'column "photos" does not exist' } };
     (window.__calls = window.__calls || []).push(this.op + ' ' + this.name);

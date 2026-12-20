@@ -120,4 +120,23 @@ const seed = `(() => {
   t2.check('P19 without the SQL: no picture button on products', await t2.pg.getByRole('button', { name: 'Add a picture of this product' }).count() === 0);
   t2.check('no page errors (no SQL)', t2.errs.length === 0, t2.errs);
   await t2.b.close();
+
+  // ── no products table (products.sql never run): products live in your settings, with pictures ──
+  const t3 = await open({ seed, pre: 'window.__noProductsTable = true;' }); const p3 = t3.pg;
+  await p3.locator('[data-tour=tab-intake]').click(); await p3.waitForTimeout(2500);
+  let s3 = await t3.db(() => ({ prods: (window.__db.intake_settings[0].settings.products || []), eC: window.__db.intake_entries.find(e => e.id === 'eC'), eE: window.__db.intake_entries.find(e => e.id === 'eE') }));
+  const qc = s3.prods.find(p => p.fromSample === 'sample-clear-whey'), qe = s3.prods.find(p => p.fromSample === 'sample-ensure-plus');
+  t3.check('P20 no products table: the two pictures go on your products in settings', qc && qe && qc.photo.id === 'cw1' && qe.photo.id === 'en1' && s3.eC.photos.length === 0 && s3.eE.photos.length === 0, s3);
+  const bf3 = p3.getByRole('button', { name: /^Breakfast/ }).first();
+  if (await bf3.getAttribute('aria-expanded') !== 'true') { await bf3.click(); await p3.waitForTimeout(600); }
+  t3.check('P21 …and the items show them', /cw1-t/.test(await p3.getByRole('button', { name: /Change or remove MyProtein Clear Whey/ }).locator('img').getAttribute('src')));
+  await p3.evaluate((U) => { window.releasePhotos([{ id: 'cw1', t: U + 'cw1-t.webp', f: U + 'cw1-f.webp' }, { id: 'gone', t: U + 'gone-t.webp', f: U + 'gone-f.webp' }], 0); }, U);
+  await p3.waitForTimeout(1500);
+  const rm3 = await p3.evaluate(() => window.__removed || []);
+  t3.check('P22 a picture on a product in settings keeps its files; an unused photo’s go', !rm3.some(x => /cw1/.test(x)) && rm3.some(x => /gone-t/.test(x)), rm3);
+  await p3.getByRole('button', { name: 'Add to Snack' }).click(); await p3.waitForTimeout(800);
+  await p3.getByRole('tab', { name: 'Products' }).click(); await p3.waitForTimeout(400);
+  t3.check('P23 Products shows the picture', /cw1-t/.test(await p3.locator('button', { hasText: CW }).first().locator('img').getAttribute('src')));
+  t3.check('no page errors (no products table)', t3.errs.length === 0, t3.errs);
+  await t3.b.close();
 })();

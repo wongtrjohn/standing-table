@@ -2915,6 +2915,8 @@ async function photoInUse(id) {
     ask(sb.from('visits').select('id').contains('photos', [{ id }])),
     ask(sb.from('saved_meals').select('id').contains('items', [{ photos: [{ id }] }])),
     ask(sb.from('products').select('id').contains('photo', { id })),
+    // products kept in your settings (before products.sql, or without it)
+    ask(sb.from('intake_settings').select('owner').contains('settings', { products: [{ photo: { id } }] })),
   ]);
   if (res.every(x => x === null)) return true; // couldn't ask (offline): keep it
   return res.some(x => x === true);
@@ -5814,12 +5816,14 @@ function useIntake(user) {
   const hideSample = (sid) => saveSettings({ hiddenSamples: (settings.hiddenSamples || []).filter(x => x !== sid).concat([sid]) });
   // returns the saved product, or null when the 300 limit stops it
   const saveProduct = async (prod) => {
-    const isNew = !products.some(x => x.id === prod.id);
-    const old = products.find(x => x.id === prod.id);
+    // in settings, read the latest list: two saves in a row must not overwrite each other
+    const now = tableMode ? products : (settingsRef.current.products || []);
+    const isNew = !now.some(x => x.id === prod.id);
+    const old = now.find(x => x.id === prod.id);
     if (old && old.photo && (!prod.photo || prod.photo.id !== old.photo.id)) releasePhotos([old.photo]);
-    if (isNew && products.length >= INTAKE_MAX_PRODUCTS) return null;
+    if (isNew && now.length >= INTAKE_MAX_PRODUCTS) return null;
     if (!tableMode) {
-      const list = products.slice();
+      const list = now.slice();
       const i = list.findIndex(x => x.id === prod.id);
       if (i >= 0) list[i] = prod; else list.unshift(prod);
       saveSettings({ products: list });
@@ -5838,7 +5842,7 @@ function useIntake(user) {
     if (prod.sample) { hideSample(prod.id); return; }
     if (prod.photo) releasePhotos([prod.photo]);
     if (!tableMode) {
-      const next = { products: products.filter(x => x.id !== prod.id) };
+      const next = { products: (settingsRef.current.products || []).filter(x => x.id !== prod.id) };
       if (sid) next.hiddenSamples = (settings.hiddenSamples || []).filter(x => x !== sid).concat([sid]);
       saveSettings(next);
       return;
