@@ -35,6 +35,17 @@ update storage.buckets
  where id = 'photos';
 
 -- Your own folder only: photos/<your user id>/...
+-- (reading the list and replacing a file are for the app's "Check photo sizes",
+-- which shrinks older photos under the same name; anyone can still view a photo by its link)
+drop policy if exists "photos: owner lists" on storage.objects;
+create policy "photos: owner lists" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "photos: owner replaces" on storage.objects;
+create policy "photos: owner replaces" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
 drop policy if exists "photos: owner uploads" on storage.objects;
 create policy "photos: owner uploads" on storage.objects
   for insert to authenticated

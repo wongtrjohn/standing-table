@@ -66,7 +66,17 @@
   Q.prototype.then = function (res, rej) { return Promise.resolve().then(() => this.run()).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
-    storage: { from: () => ({ upload: async (path, blob, o) => { (window.__uploads = window.__uploads || []).push({ path, size: blob && blob.size, type: blob && blob.type, contentType: o && o.contentType, cacheControl: o && o.cacheControl }); return { error: null }; }, remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
+    // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
+    storage: { from: () => ({ upload: async (path, blob, o) => {
+      (window.__uploads = window.__uploads || []).push({ path, size: blob && blob.size, type: blob && blob.type, contentType: o && o.contentType, cacheControl: o && o.cacheControl, upsert: !!(o && o.upsert) });
+      const fs = (window.__files = window.__files || []), i = fs.findIndex(f => f.path === path);
+      if (i >= 0 && !(o && o.upsert)) return { error: { message: 'The resource already exists' } };
+      const f = { path, size: blob ? blob.size : 0, type: (o && o.contentType) || (blob && blob.type) || '' };
+      if (i >= 0) fs[i] = f; else fs.push(f);
+      return { error: null };
+    },
+    list: async (dir) => ({ data: (window.__files || []).filter(f => f.path.slice(0, f.path.lastIndexOf('/')) === dir)
+      .map(f => ({ id: 'id-' + f.path, name: f.path.slice(f.path.lastIndexOf('/') + 1), metadata: { size: f.size, mimetype: f.type } })), error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
     rpc: async (fn, args) => {
       // the share-link lookup in supabase/food_shares.sql

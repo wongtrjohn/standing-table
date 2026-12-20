@@ -1224,7 +1224,7 @@ function useCollection() {
   };
 }
 
-Object.assign(window, { useCollection, compressPhoto, shrinkMealPhoto, photoEnsureSmall, PHOTO_PLACE, PHOTO_FULL, dbExport, dbImportFile, newId, fmtDay, todayISO });
+Object.assign(window, { useCollection, compressPhoto, shrinkMealPhoto, photoEnsureSmall, PHOTO_PLACE, PHOTO_FULL, PHOTO_THUMB, dbExport, dbImportFile, newId, fmtDay, todayISO });
 
 </script>
 <script type="text/babel">
@@ -2865,7 +2865,8 @@ function placeToRow(p, uid) {
 }
 
 // ── photo upload: data-URLs → storage bucket public URLs ──────────────────
-// files never change once stored (each has its own random name), so phones may keep them a year
+// each file has its own random name, so phones may keep it a year (the one exception,
+// shrinkStoredPhotos below, only ever makes an older photo smaller)
 const PHOTO_CACHE = '31536000';
 async function cloudUploadPhotos(uid, photos) {
   const out = [];
@@ -2919,6 +2920,66 @@ function usePhotosReady() {
   React.useEffect(() => { let on = true; mealPhotosReady().then(v => { if (on) setOk(v); }); return () => { on = false; }; }, []);
   return ok;
 }
+
+// ── Photos already stored: check each file's size, and shrink any that are too big ──
+// Older place photos (before every photo was shrunk) can be bigger than they need to be.
+// Lists your own folder (photos/<user id>/ and its meals/), and redraws any file over its
+// budget or not WebP/JPEG, saving it back under the same name so every place, visit and
+// shared list showing it keeps working. Needs supabase/meal_photos.sql (to list and replace).
+function photoSpecFor(path) {
+  return /\/meals\/[^/]*-t\.[a-z]+$/.test(path) ? window.PHOTO_THUMB : /\/meals\//.test(path) ? window.PHOTO_FULL : window.PHOTO_PLACE;
+}
+async function photoListOwn(uid) {
+  const out = [];
+  for (const dir of [uid, uid + '/meals']) {
+    for (let off = 0; ; off += 1000) {
+      const { data, error } = await sb.storage.from('photos').list(dir, { limit: 1000, offset: off });
+      if (error) throw error;
+      (data || []).forEach(o => { if (o && o.id) out.push({ path: dir + '/' + o.name, size: +((o.metadata && o.metadata.size) || 0), type: String((o.metadata && o.metadata.mimetype) || '') }); });
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return out;
+}
+const photoTooBig = (f) => !(f.size > 0 && f.size <= photoSpecFor(f.path).bytes && /^image\/(jpeg|webp)$/.test(f.type));
+// → { files, bytes (now), shrunk, saved (bytes), largest, failed, lastErr }
+async function shrinkStoredPhotos(uid, onProgress) {
+  const files = await photoListOwn(uid);
+  const r = { files: files.length, bytes: 0, shrunk: 0, saved: 0, largest: 0, failed: 0, lastErr: '', checked: 0, big: files.filter(photoTooBig).length };
+  for (const f of files) {
+    let size = f.size;
+    if (photoTooBig(f)) {
+      try {
+        const res = await fetch(SUPA_URL + '/storage/v1/object/public/photos/' + f.path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-store' });
+        if (!res.ok) throw new Error('couldn’t download it (' + res.status + ')');
+        const blob = await res.blob();
+        const small = await window.photoEnsureSmall(blob, photoSpecFor(f.path));
+        if (small !== blob && small.size < blob.size) {
+          const { error } = await sb.storage.from('photos').upload(f.path, small, { contentType: small.type, cacheControl: PHOTO_CACHE, upsert: true });
+          if (error) throw error;
+          r.shrunk++; r.saved += blob.size - small.size; size = small.size;
+        }
+      } catch (e) { r.failed++; r.lastErr = (e && e.message) || 'unknown error'; }
+    }
+    r.bytes += size; r.largest = Math.max(r.largest, size); r.checked++;
+    onProgress && onProgress(r);
+  }
+  return r;
+}
+// once per phone: shrink older photos quietly in the background, a little after the app opens
+function useShrinkOldPhotos(uid) {
+  React.useEffect(() => {
+    if (!uid) return;
+    const key = 'st-photos-shrunk-v1:' + uid;
+    try { if (localStorage.getItem(key)) return; } catch (e) { return; }
+    const t = setTimeout(async () => {
+      if (!(await mealPhotosReady())) return;
+      try { const r = await shrinkStoredPhotos(uid); if (!r.failed) localStorage.setItem(key, String(Date.now())); } catch (e) {}
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [uid]);
+}
+function fmtBytes(n) { return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB'; }
 
 function cloudPhotoPath(url) {
   const parts = String(url).split('/object/public/photos/');
@@ -3096,7 +3157,7 @@ function useCloudCollection(user) {
   return { places, latest: () => placesRef.current || [], saveError, addPlace, addPlaceAwait, updatePlace, deletePlace, deletePlaces, undo, undoDelete, importPlaces, refetch };
 }
 
-Object.assign(window, { sb, useCloudCollection, cloudSamplePlaces, cloudUploadPhotos, cloudRowToPlace: rowToPlace, uploadMealPhoto, removeMealPhotoFiles, mealPhotosReady, usePhotosReady, cloudPhotoPath });
+Object.assign(window, { sb, useCloudCollection, cloudSamplePlaces, cloudUploadPhotos, cloudRowToPlace: rowToPlace, uploadMealPhoto, removeMealPhotoFiles, mealPhotosReady, usePhotosReady, cloudPhotoPath, shrinkStoredPhotos, useShrinkOldPhotos, fmtBytes });
 
 
 </script>
@@ -3442,7 +3503,7 @@ function GlobalWeightsCard({ profile, onSaveProfile }) {
 }
 
 // ── account + data settings ───────────────────────────────────────────────
-function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, onImport, onLoadSamples, onClearSamples, onRepairPhotos, onRepairHours, onRepairWebsites, onSignOut, hideBack, onStartTour }) {
+function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, onImport, onLoadSamples, onClearSamples, onRepairPhotos, onRepairHours, onRepairWebsites, onShrinkPhotos, onSignOut, hideBack, onStartTour }) {
   const importRef = React.useRef(null);
   const csvRef = React.useRef(null);
   const [msg, setMsg] = React.useState(null);
@@ -3491,6 +3552,7 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
   const name = (profile && profile.name) || (userEmail || '').split('@')[0];
   const nRev = (places || []).filter(p => p.status === 'reviewed').length;
   const nWant = (places || []).filter(p => p.status === 'want').length;
+  const photosOk = window.usePhotosReady();
   const runTask = async (start, fn) => {
     if (busy) return;
     setBusy(true); setMsg(start);
@@ -3535,6 +3597,19 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
           <SettingsRow title="Import from a spreadsheet" desc="A CSV with Name, Category, Notes, Address — matched on Google Maps." disabled={busy} onClick={() => csvRef.current && csvRef.current.click()} />
           <input ref={csvRef} type="file" accept=".csv,text/csv" onChange={pickCSV} style={{ display: 'none' }} />
         </SettingsSection>
+
+        {onShrinkPhotos && photosOk && (
+          <SettingsSection title="Photo storage" blurb="Every new photo is made small on your phone before it’s saved. Older ones are checked and shrunk too.">
+            <SettingsRow title="Check photo sizes" desc="See how much space your photos use, and shrink any that are too big." disabled={busy} onClick={() => runTask('Checking your photos…', async () => {
+              const B = window.fmtBytes;
+              const r = await onShrinkPhotos((x) => setMsg('Checking photos… ' + x.checked + ' / ' + x.files + (x.shrunk ? ' · ' + x.shrunk + ' shrunk' : '')));
+              if (!r.files) { setMsg('No photos stored yet.'); return; }
+              const all = r.files + ' photo file' + (r.files === 1 ? '' : 's') + ' use ' + B(r.bytes) + ' in all; the largest is ' + B(r.largest) + '.';
+              const did = r.shrunk ? 'Shrunk ' + r.shrunk + ', saving ' + B(r.saved) + '. ' : r.big ? '' : 'All small already. ';
+              setMsg(did + all + (r.failed ? ' ' + r.failed + ' couldn’t be shrunk (' + r.lastErr + ').' : ''));
+            })} />
+          </SettingsSection>
+        )}
 
         {window.GMAPS_KEY && (onRepairPhotos || onRepairHours || onRepairWebsites) && (
           <SettingsSection title="Tidy up" blurb="Fill gaps from Google for older places, in your journal and shared lists. Places Google can’t fill are skipped for 30 days.">
@@ -11751,6 +11826,7 @@ function AccountTab({ user, col, profile, setProfile, onStartTour }) {
       hideBack
       onStartTour={onStartTour}
       onRepairPhotos={repairPhotos}
+      onShrinkPhotos={(onProgress) => window.shrinkStoredPhotos(user.id, onProgress)}
       onRepairHours={repairHours}
       onRepairWebsites={repairWebsites}
       places={col.places}
@@ -11892,6 +11968,7 @@ function SignedApp({ user }) {
   const col = window.useCloudCollection(user);
   const intake = useIntake(user);
   const vs = useVisits(user);
+  window.useShrinkOldPhotos(user.id); // older, bigger photos get shrunk once, in the background
   const [intakeLog, setIntakeLog] = React.useState(null);  // open the Intake log sheet on arrival
   const [profile, setProfile] = React.useState(null);
   const [tables, setTables] = React.useState([]);
