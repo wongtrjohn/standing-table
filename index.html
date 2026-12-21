@@ -5178,6 +5178,11 @@ const IP = {
   paste: 'M7.5 3.5h5v2.5h-5zM7.5 5H5v12h10V5h-2.5M8 10h4M8 13h4',
   box: 'M3.5 6.5L10 3.5l6.5 3v7.5L10 17l-6.5-3zM3.5 6.5L10 9.5l6.5-3M10 9.5V17',
   sort: 'M6.5 16V4M3.5 7l3-3 3 3M13.5 4v12M10.5 13l3 3 3-3', totop: 'M4.5 3.5h11M10 17V7.5M6 11.5l4-4 4 4', grip: 'M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01',
+  // nutrients that used to share the drop or the leaf: fat, sugar, iron, vitamin C
+  avocado: 'M10 2.8c2.7 0 4.3 3.4 4.9 6.5.7 3.8-1.6 7.9-4.9 7.9s-5.6-4.1-4.9-7.9C5.7 6.2 7.3 2.8 10 2.8zM10 10.2a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4',
+  cube: 'M10 3.2l5.8 3.1v7.4L10 16.8l-5.8-3.1V6.3zM4.2 6.3L10 9.4l5.8-3.1M10 9.4v7.4',
+  magnet: 'M5 3.5V10a5 5 0 0 0 10 0V3.5h-3.2V10a1.8 1.8 0 0 1-3.6 0V3.5zM5 6.4h3.2M11.8 6.4H15',
+  citrus: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 5.3v9.4M5.9 7.65l8.2 4.7M5.9 12.35l8.2-4.7',
 };
 function Ic({ d, size = 18, c = WM.ink2, sw = 1.7, fill = 'none', style, label }) {
   return (
@@ -5195,21 +5200,21 @@ const NUTS = [
   { k: 'fluid', label: 'Fluid', short: 'Fluid', u: 'ml', type: 'min', goal: 2000, icon: 'drop' },
   { k: 'protein', label: 'Protein', short: 'Protein', u: 'g', type: 'min', goal: 90, icon: 'egg' },
   { k: 'carbs', label: 'Carbs', short: 'Carbs', u: 'g', type: 'max', goal: 260, icon: 'grain' },
-  { k: 'fat', label: 'Fat', short: 'Fat', u: 'g', type: 'max', goal: 70, icon: 'drop' },
+  { k: 'fat', label: 'Fat', short: 'Fat', u: 'g', type: 'max', goal: 70, icon: 'avocado' },
   { k: 'sodium', label: 'Sodium', short: 'Sodium', u: 'mg', type: 'max', goal: 2000, icon: 'salt' },
-  { k: 'sugar', label: 'Sugar', short: 'Sugar', u: 'g', type: 'max', goal: 50, icon: 'drop' },
+  { k: 'sugar', label: 'Sugar', short: 'Sugar', u: 'g', type: 'max', goal: 50, icon: 'cube' },
   { k: 'fiber', label: 'Fibre', short: 'Fibre', u: 'g', type: 'min', goal: 25, icon: 'leaf' },
   { k: 'satfat', label: 'Saturated fat', short: 'Sat fat', u: 'g', type: 'max', goal: 20, icon: 'drop' },
   { k: 'potassium', label: 'Potassium', short: 'Potassium', u: 'mg', type: 'min', goal: 3400, icon: 'leaf' },
   { k: 'calcium', label: 'Calcium', short: 'Ca', u: 'mg', type: 'min', goal: 1000, icon: 'bone' },
   { k: 'vitd', label: 'Vitamin D', short: 'D', u: 'µg', type: 'min', goal: 15, icon: 'sun' },
   { k: 'vitk', label: 'Vitamin K', short: 'K', u: 'µg', type: 'min', goal: 120, icon: 'leaf' },
-  { k: 'vitc', label: 'Vitamin C', short: 'VC', u: 'mg', type: 'min', goal: 90, icon: 'leaf' },
+  { k: 'vitc', label: 'Vitamin C', short: 'VC', u: 'mg', type: 'min', goal: 90, icon: 'citrus' },
   { k: 'b6', label: 'Vitamin B6', short: 'B6', u: 'mg', type: 'min', goal: 1.3, icon: 'leaf' },
   { k: 'folate', label: 'Folate (B9)', short: 'B9', u: 'µg', type: 'min', goal: 400, icon: 'leaf' },
   { k: 'b12', label: 'Vitamin B12', short: 'B12', u: 'µg', type: 'min', goal: 2.4, icon: 'leaf' },
   { k: 'magnesium', label: 'Magnesium', short: 'Mg', u: 'mg', type: 'min', goal: 400, icon: 'leaf' },
-  { k: 'iron', label: 'Iron', short: 'Fe', u: 'mg', type: 'min', goal: 8, icon: 'drop' },
+  { k: 'iron', label: 'Iron', short: 'Fe', u: 'mg', type: 'min', goal: 8, icon: 'magnet' },
   { k: 'phosphorus', label: 'Phosphorus', short: 'P', u: 'mg', type: 'min', goal: 700, icon: 'bone' },
   { k: 'zinc', label: 'Zinc', short: 'Zn', u: 'mg', type: 'min', goal: 11, icon: 'leaf' },
   { k: 'copper', label: 'Copper', short: 'Cu', u: 'mg', type: 'min', goal: 0.9, icon: 'leaf' },
@@ -5218,6 +5223,57 @@ const NUTS = [
 ];
 const NUT = {};
 NUTS.forEach(n => { NUT[n.k] = n; });
+// Each headline nutrient's own colour, kept warm and muted to sit with the rest of the app.
+// The Intake screen and the Daily summary colour goals by how they're going (met, over, on
+// the way) and use none of these; everywhere else a nutrient keeps its colour. mark: a bar
+// or ring; ink: its icon (5.4:1 or more on its tint); tint: the circle behind the icon.
+// None is red or olive-green, so a nutrient never reads as "over" or "met". Every pair that
+// sits side by side stays apart for red-weak and green-weak vision; names and icons always
+// come with the colour. Other nutrients stay warm grey.
+const NUT_TONE = {
+  kcal: { mark: '#C9572E', ink: '#A8401C', tint: '#FDEDE8' },
+  fluid: { mark: '#3E8DC6', ink: '#045483', tint: '#E7F3FD' },
+  protein: { mark: '#028C7B', ink: '#065D51', tint: '#E2F6F2' },
+  carbs: { mark: '#B28A1F', ink: '#654C04', tint: '#F8F0E1' },
+  fat: { mark: '#754384', ink: '#683976', tint: '#F8EDFB' },
+  sugar: { mark: '#B4668C', ink: '#7A3258', tint: '#FEEBF3' },
+  sodium: { mark: '#8980C4', ink: '#4F4583', tint: '#F0EFFD' },
+  calcium: { mark: '#33ACC4', ink: '#005A69', tint: '#E1F5FA' },
+  iron: { mark: '#30558C', ink: '#2A4F86', tint: '#EAF2FE' },
+  vitc: { mark: '#E89241', ink: '#754103', tint: '#FDEEE3' },
+};
+const NUT_TONE_OTHER = { mark: '#A3917F', ink: '#6B5A4C', tint: '#F3E9DE' };
+function nutTone(k) { return NUT_TONE[k] || NUT_TONE_OTHER; }
+// a nutrient's icon on a circle of its own colour
+function NutWell({ k, size = 22, style }) {
+  const t = nutTone(k);
+  return <span aria-hidden="true" style={{ width: size, height: size, borderRadius: size / 2, background: t.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, ...(style || {}) }}><Ic d={IP[(NUT[k] || {}).icon] || IP.leaf} size={Math.round(size * 0.6)} c={t.ink} sw={1.9} /></span>;
+}
+// Numbers for nutrients, two to a row: icon, name, box, unit. The rows share their columns,
+// so the boxes line up; on a narrow phone every box narrows alike before a name breaks. A
+// name never breaks inside a word except these long ones, at a syllable with a hyphen (not
+// every phone hyphenates by itself). box(k) is the input, or the number to read; group(k),
+// when given, names each row for a screen reader in place of the input's own label.
+const NUT_BREAK = { satfat: 'Satu\u00ADrated fat', potassium: 'Potas\u00ADsium', magnesium: 'Magne\u00ADsium', phosphorus: 'Phos\u00ADphorus', manganese: 'Manga\u00ADnese' };
+function NutNumGrid({ keys, box, group }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, auto minmax(min-content, 1fr) minmax(46px, 64px) 24px)', columnGap: 5, rowGap: 8, alignItems: 'center', fontSize: 12.5, color: WM.ink2 }}>
+      {keys.map((k, i) => {
+        const cells = (
+          <React.Fragment>
+            <NutWell k={k} style={i % 2 ? { marginLeft: 3 } : null} />
+            <span style={{ lineHeight: 1.2, hyphens: 'manual', WebkitHyphens: 'manual' }}>{NUT_BREAK[k] || NUT[k].label}</span>
+            {box(k)}
+            <span style={{ fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
+          </React.Fragment>
+        );
+        return group
+          ? <div key={k} role="group" aria-label={group(k)} style={{ display: 'contents' }}>{cells}</div>
+          : <label key={k} style={{ display: 'contents' }}>{cells}</label>;
+      })}
+    </div>
+  );
+}
 // ── Recommended amounts, with where they come from ──────────────────────────
 // Researched Dec 2026. Each nutrient says how guidelines express it:
 //   'kg'   = set per kg of body weight in the research (calories, protein, fluid)
@@ -6304,15 +6360,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
           {SLOTS.map(x => <button key={x.k} role="radio" aria-checked={slot === x.k} onClick={() => setSlot(x.k)} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, fontSize: 13, fontWeight: 600, background: slot === x.k ? WM.ink : WM.card, color: slot === x.k ? WM.cream : WM.ink2, boxShadow: slot === x.k ? 'none' : 'inset 0 0 0 1px ' + WM.line }}>{x.label}</button>)}
         </div>
         <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{touched ? 'Totals for the amount above, as you typed them.' : 'Totals for the amount above. Change any number to correct it.'}</span>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-          {keys.map(k => (
-            <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
-              <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
-              <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: 76 }} />
-              <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
-            </label>
-          ))}
-        </div>
+        <NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
         {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
         <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save changes</WPill>
         {onSaveProduct && <KeepChoices title="Keep it for next time" onProduct={() => {
@@ -6350,15 +6398,7 @@ function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
           {(it.slots || []).filter(k => SLOT[k]).map(k => <span key={k} style={{ minHeight: 32, padding: '0 12px', borderRadius: 16, fontSize: 12.5, fontWeight: 600, background: WM.ink, color: WM.cream, display: 'inline-flex', alignItems: 'center' }}>{SLOT[k].label}</span>)}
         </div>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />{'Totals for this amount, as ' + (who || 'they') + ' logged it. Only ' + (who || 'they') + ' can change it.'}</span>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-          {keys.map(k => (
-            <div key={k} role="group" aria-label={NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
-              <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
-              <span style={box}>{val(k)}</span>
-              <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
-            </div>
-          ))}
-        </div>
+        <NutNumGrid keys={keys} group={k => NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} box={k => <span style={{ ...box, width: '100%', minWidth: 0 }}>{val(k)}</span>} />
         {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
         <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
       </div>
@@ -6779,6 +6819,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       <section style={{ margin: '14px 16px 0', padding: '18px 16px 16px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
         <button onClick={() => setMetric(metric === mk ? null : mk)} aria-expanded={metric === mk} aria-label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk) + '. ' + (metric === mk ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, borderRadius: "50%", padding: 0, fontVariantNumeric: "lining-nums tabular-nums" }}>
           <WRing size={206} r={88} stroke={12} frac={eaten / target} color={overBad ? WM.clay2 : left <= 0 ? WM.olive : WM.clay} track={mk === 'fluid' ? WM.skyTrack : WM.track}>
+            <Ic d={IP[NUT[mk].icon] || IP.leaf} size={18} c={mk === 'fluid' ? WM.sky2 : WM.clay2} style={{ marginBottom: 4 }} />
             <span style={{ fontFamily: WM_SERIF, fontSize: 54, fontWeight: 500, lineHeight: 0.95, color: WM.ink }}><FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /></span>
             <span style={{ fontSize: 13, color: WM.ink3, textAlign: 'center', maxWidth: 150 }}>{left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}</span>
             <span style={{ fontFamily: WM_SERIF, fontStyle: 'italic', fontSize: 15, color: WM.ink3, marginTop: 6 }}><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</span>
@@ -6791,8 +6832,9 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
               const gs = goalStatus(t[m.k], m.g), on = metric === m.k;
               const col = gs.state === 'met' ? WM.olive : gs.state === 'over' ? WM.rose : m.color;
               return (
-                <button key={m.k} onClick={() => setMetric(on ? null : m.k)} aria-expanded={on} aria-label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, position: 'relative', minHeight: 104, padding: '10px 2px 8px', borderRadius: 20, background: on ? WM.card : WM.cream, boxShadow: on ? 'inset 0 0 0 2px ' + col + ', 0 6px 14px -10px rgba(90,60,30,0.45)' : 'inset 0 0 0 1px ' + WM.line2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: WM.ink, transition: 'box-shadow .25s ease, background-color .25s ease' }}>
-                  <WRing size={46} r={19} stroke={4} frac={m.frac} color={col} track={WM.peach2}><Ic d={gs.icon} size={13} c={gs.color} sw={2.4} /></WRing>
+                <button key={m.k} onClick={() => setMetric(on ? null : m.k)} aria-expanded={on} aria-label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + (gs.state === 'met' ? ', met' : gs.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, position: 'relative', minHeight: 104, padding: '10px 2px 8px', borderRadius: 20, background: on ? WM.card : WM.cream, boxShadow: on ? 'inset 0 0 0 2px ' + col + ', 0 6px 14px -10px rgba(90,60,30,0.45)' : 'inset 0 0 0 1px ' + WM.line2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, color: WM.ink, transition: 'box-shadow .25s ease, background-color .25s ease' }}>
+                  <WRing size={46} r={19} stroke={4} frac={m.frac} color={col} track={WM.peach2}><Ic d={IP[NUT[m.k].icon] || IP.leaf} size={16} c={gs.color} sw={1.8} /></WRing>
+                  {(gs.state === 'met' || gs.state === 'over') && <span aria-hidden="true" style={{ position: 'absolute', top: 6, right: 7, width: 16, height: 16, borderRadius: 8, background: gs.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={gs.icon} size={10} c={WM.cream} sw={3} /></span>}
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: WM.ink2 }}>{NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].short}</span>
                   <span style={{ fontSize: 14, fontWeight: 600, color: gs.state === 'over' ? WM.rose : WM.ink, whiteSpace: 'nowrap', lineHeight: 1.1 }}>{subAmt(m.v, m.g.goal, m.k)[0]}<span style={{ fontSize: 10.5, fontWeight: 500, color: WM.ink3 }}>{NUT[m.k].u === 'kcal' ? '' : ' ' + (NUT[m.k].u === 'mg' && m.g.goal >= 1000 ? 'g' : NUT[m.k].u)}</span></span>
                   <span style={{ fontSize: 10, color: WM.ink3, whiteSpace: 'nowrap' }}>{GOAL_WORD[m.g.type] + ' ' + subAmt(m.v, m.g.goal, m.k)[1].slice(1)}</span>
@@ -6835,12 +6877,12 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
               return (
                 <div key={k} style={{ display: 'grid', gridTemplateColumns: '104px minmax(0, 1fr) 100px', gap: 10, alignItems: 'center', minHeight: 40 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    <Ic d={gs.icon} size={14} c={gs.color} sw={2.2} />
+                    <Ic d={IP[NUT[k].icon] || IP.leaf} size={16} c={gs.color} sw={1.8} />
                     <span style={{ fontSize: 13.5, color: WM.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{NUT[k].label}</span>
                   </span>
                   <WBar frac={v == null ? 0 : v / g.goal} color={gs.state === 'short' ? '#D9895A' : gs.color} track={WM.cream} h={7} />
                   <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', fontFamily: WM_MONO }}>
-                    <span style={{ fontSize: 12, color: gs.ink }}>{v == null ? '—' : fmtAmt(v, k) + u}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: gs.ink }}>{(gs.state === 'met' || gs.state === 'over') && <Ic d={gs.icon} size={12} c={gs.color} sw={2.6} />}{v == null ? '—' : fmtAmt(v, k) + u}</span>
                     <span style={{ fontSize: 10.5, color: WM.ink3, fontFamily: WM_SANS }}>{GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k)}</span>
                   </span>
                 </div>
@@ -7025,8 +7067,8 @@ function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hi
   const label = n.short === 'kcal' ? 'Calories' : n.label;
   return (
     <div style={{ width: '100%', boxSizing: 'border-box', background: WM.cream, borderRadius: 20, padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{label + (isToday ? ' today' : ' that day')}</span>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} size={28} /><span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{label + (isToday ? ' today' : ' that day')}</span></span>
         <span style={{ fontSize: 12.5, color: WM.ink3, whiteSpace: 'nowrap' }}>{intakeMainAmt(v || 0, k) + ' · ' + GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k)}</span>
       </div>
       {items.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, fontStyle: 'italic', fontFamily: WM_SERIF }}>{'Nothing logged with ' + label.toLowerCase() + ' yet.'}</span>}
@@ -7037,7 +7079,7 @@ function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hi
               <span style={{ fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3 }}>{SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
             </span>
-            <WBar frac={top ? Number(r.n[k]) / top : 0} color={WM.clay} track={WM.peach2} h={4} />
+            <WBar frac={top ? Number(r.n[k]) / top : 0} color={nutTone(k).mark} track={WM.peach2} h={4} />
             <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink, whiteSpace: 'nowrap', textAlign: 'right' }}>{intakeMainAmt(Number(r.n[k]), k)}</span>
           </div>
         ))}
@@ -8286,7 +8328,7 @@ function QuickAdd({ onAdd, initialName }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
         {keys.map(k => (
           <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + (k === 'kcal' ? WM.track : WM.line), padding: '0 10px', minHeight: 44 }}>
-            <Ic d={IP[NUT[k].icon]} size={14} c={WM.ink3} />
+            <Ic d={IP[NUT[k].icon]} size={14} c={nutTone(k).ink} />
             <span style={{ fontSize: 12, color: WM.ink3, flex: '0 0 auto' }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].label}</span>
             <input value={vals[k] || ''} onChange={e => setVals(v => ({ ...v, [k]: e.target.value }))} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', textAlign: 'right', fontFamily: WM_MONO, fontSize: 13.5, outline: 'none', color: WM.ink }} />
             <span style={{ fontSize: 11, color: WM.faint }}>{NUT[k].u}</span>
@@ -8667,7 +8709,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
             {NUTS.map(n => (
               <div key={n.k} style={{ background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <button onClick={() => setWhy(w => w === n.k ? null : n.k)} aria-expanded={why === n.k} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', minHeight: 36 }}>
-                  <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
+                  <Ic d={IP[n.icon] || IP.leaf} size={15} c={nutTone(n.k).ink} />
                   <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{n.label}</span>
                     <span style={{ fontSize: 12, color: WM.ink2 }}>{recSummary(n.k, ctx0)}</span>
@@ -8783,7 +8825,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
               <button onClick={() => move(k, -1)} disabled={pos === 0} aria-label={'Move ' + n.label + ' up'} style={{ ...wBtn, width: 36, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: pos === 0 ? 0.3 : 1 }}><Ic d={IP.up} size={13} c={WM.ink2} sw={2.2} /></button>
               <button onClick={() => move(k, 1)} disabled={pos === count - 1} aria-label={'Move ' + n.label + ' down'} style={{ ...wBtn, width: 36, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: pos === count - 1 ? 0.3 : 1 }}><Ic d={IP.down} size={13} c={WM.ink2} sw={2.2} /></button>
             </span>
-          ) : <Ic d={IP[n.icon] || IP.leaf} size={16} c={isMain ? WM.clay2 : WM.ink3} />}
+          ) : <Ic d={IP[n.icon] || IP.leaf} size={16} c={nutTone(k).ink} />}
           <span style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 600 }}>{n.label}</span>
           {isMain ? <button onClick={() => setMainPick(o => !o)} aria-expanded={mainPick} style={{ ...wBtn, minHeight: 34, padding: '0 12px', borderRadius: 17, background: WM.cream, fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>Change</button> : (<>
             <button onClick={() => toggleShow(k)} aria-pressed={shown} disabled={!shown && d.show.length >= 4} style={{ ...wBtn, minHeight: 32, padding: '0 10px', borderRadius: 16, background: shown ? WM.clay : WM.peach2, color: shown ? WM.cream : WM.ink2, fontSize: 11.5, fontWeight: 600, opacity: !shown && d.show.length >= 4 ? 0.45 : 1 }}>{shown ? 'Under ring ✓' : 'Under ring'}</button>
@@ -8874,7 +8916,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
             {addable.length === 0 && <div style={{ padding: 12, fontSize: 13, color: WM.ink3 }}>Every metric is already in this set.</div>}
             {addable.map(n => (
               <button key={n.k} onClick={() => setD(x => ({ ...x, items: x.items.concat([setItemDefault(n.k)]), show: x.show.length < 4 ? x.show.concat([n.k]) : x.show }))} aria-label={'Add ' + n.label} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '6px 10px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', borderBottom: '1px solid ' + WM.line2 }}>
-                <Ic d={IP[n.icon] || IP.leaf} size={15} c={WM.ink3} />
+                <Ic d={IP[n.icon] || IP.leaf} size={15} c={nutTone(n.k).ink} />
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 14 }}>{n.label}</span>
                   <span style={{ fontSize: 11.5, color: WM.ink3 }}>{recSummary(n.k, ctx)}</span>
@@ -9152,10 +9194,10 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who }) 
     const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
     return (
       <div key={x.k} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34 }}>
-        <Ic d={x.st.icon} size={14} c={x.st.color} sw={2.2} />
+        <Ic d={IP[NUT[x.k].icon] || IP.leaf} size={16} c={x.st.color} sw={1.8} />
         <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label}</span>
         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-          <span style={{ fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{x.v == null ? '—' : fmtAmt(x.v, x.k) + u}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{(x.st.state === 'met' || x.st.state === 'over') && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{x.v == null ? '—' : fmtAmt(x.v, x.k) + u}</span>
           <span style={{ fontSize: 10.5, color: WM.ink3 }}>{GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u}</span>
         </span>
       </div>
@@ -9186,7 +9228,7 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who }) 
                     : inner;
                 })()}
               </div>
-              {v != null && top > 0 && <div style={{ paddingLeft: 44 }}><WBar frac={v / top} color={WM.clay} track={WM.peach2} h={4} /></div>}
+              {v != null && top > 0 && <div style={{ paddingLeft: 44 }}><WBar frac={v / top} color={nutTone(mk).mark} track={WM.peach2} h={4} /></div>}
             </div>
           );
         })}
@@ -11111,9 +11153,9 @@ function DishNutLine({ base, onClick, name }) {
   return (
     <button type="button" onClick={onClick} aria-label={'Nutrition of ' + name + ': ' + keys.map(k => fmtAmt(Number(base[k]), k) + ' ' + (k === 'kcal' ? 'kcal' : NUT[k].u + ' ' + NUT[k].label.toLowerCase())).join(', ')} style={{ ...wBtn, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, padding: 0, textAlign: 'left' }}>
       {['kcal', 'protein', 'carbs', 'fat'].map(k => (
-        <span key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '5px 8px', borderRadius: 10, background: WM.peach4 }}>
+        <span key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, padding: '5px 8px', borderRadius: 10, background: nutTone(k).tint }}>
           <span style={{ fontFamily: WM_MONO, fontSize: 13, color: base && base[k] != null ? WM.ink : WM.faint }}>{base && base[k] != null ? fmtAmt(Number(base[k]), k) : '—'}<span style={{ fontSize: 10, color: WM.ink3 }}>{k === 'kcal' || !base || base[k] == null ? '' : ' ' + NUT[k].u}</span></span>
-          <span style={{ fontSize: 10.5, color: WM.ink3 }}>{k === 'kcal' ? 'kcal' : NUT[k].label}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, color: WM.ink3 }}><Ic d={IP[NUT[k].icon]} size={11} c={nutTone(k).ink} sw={2.1} />{k === 'kcal' ? 'kcal' : NUT[k].label}</span>
         </span>
       ))}
     </button>
@@ -11137,15 +11179,7 @@ function DishNutEdit({ current, shareNote, onSave }) {
   return (
     <div role="group" aria-label="Nutrition" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{(isItem ? 'For one serving' : 'For the whole dish') + (current && current.src ? ', from ' + (touched ? 'you' : srcName(current.src)) : '') + '. Change any number to correct it.'}{shareNote ? ' ' + shareNote : ''}</span>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-        {keys.map(k => (
-          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
-            <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
-            <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={box} />
-            <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
-          </label>
-        ))}
-      </div>
+      <NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
       {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
       <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save numbers</WPill>
     </div>
