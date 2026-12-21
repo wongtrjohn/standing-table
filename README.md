@@ -56,7 +56,10 @@ logged, so ones logged before the labels were added (18 Dec 2026) had the websit
 line against photos of the packs on 21 Dec 2026; the file lists every value and each conversion
 (Ensure's vitamin A and D from IU, copper and manganese from µg). Your copy of a built-in item also
 fills any value it's missing from the label. Pasting a label now adds both vitamin A lines (retinol and
-beta-carotene, each at its own IU rate) and keeps 3 decimals.
+beta-carotene, each at its own IU rate) and keeps 3 decimals. Under the box it lists what it didn't use and why: lines left out because
+their numbers don't fit the table's columns (named, so you can type them in), "less than" values it read as
+that number, and nutrients the app doesn't track. The table's column count is the one most lines agree
+on, so one jumbled line no longer throws out the rest.
 
 `meal_photos.sql` then `item_photos.sql` (run after `intake.sql`) turn on food photos. A photo belongs
 to what you ate: each item in Intake can have its own (add one while logging, or from the item's sheet),
