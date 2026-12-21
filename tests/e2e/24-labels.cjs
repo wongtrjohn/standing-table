@@ -91,7 +91,7 @@ Pantothenic acid mg 0.77 1.54`;
   const RESOURCE = { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 };
   const r = await t.pg.evaluate(([a, b]) => {
     const out = {};
-    for (const [nm, txt] of [['ensure', a], ['resource', b]]) { const p = parseLabelText(txt); out[nm] = { col: labelColumn(p, 1), per100: labelColumn(p, 0), skipped: p.skipped }; }
+    for (const [nm, txt] of [['ensure', a], ['resource', b]]) { const p = parseLabelText(txt); out[nm] = { col: labelColumn(p, 1), per100: labelColumn(p, 0), skipped: p.skipped, notes: p.notes }; }
     out.samples = {}; PRODUCT_SAMPLES.forEach(x => { out.samples[x.id] = x.n; });
     return out;
   }, [ENS, RES]);
@@ -105,6 +105,26 @@ Pantothenic acid mg 0.77 1.54`;
   check('E3 per 100 ml too: vitamin A 292 IU × 0.3 + 292 IU × 0.1 = 116.8 µg', r.ensure.per100.vita === 116.8 && r.ensure.per100.vitd === 1.675 && r.ensure.per100.copper === 0.18, r.ensure.per100);
   bad = same(r.resource.col, RESOURCE, ['fluid']);
   check('R2 pasting the Resource label gives the same (manganese from µg)', !bad.length, bad);
+  const eu = r.ensure.notes.untracked, ru = r.resource.notes.untracked;
+  const wantE = ['Monounsaturated fatty acids', 'Polyunsaturated fatty acids', 'Linoleic acid (Omega-6)', 'a-Linolenic acid (Omega-3)', 'Trans fatty acids', 'Cholesterol', 'Sucrose', 'Lactose', 'Vitamin E', 'Vitamin B1', 'Vitamin B2', 'Niacin', 'Pantothenic acid', 'Biotin', 'Choline', 'Chloride', 'Iodine', 'Selenium', 'Chromium', 'Molybdenum'];
+  check('U1 Ensure: every line not used is listed as not tracked (and mono/poly fat aren’t read as saturated)', wantE.every(x => eu.includes(x)) && eu.length === wantE.length && !eu.some(x => /^Energy/.test(x)), eu);
+  const wantR = ['Monounsaturates', 'Polyunsaturates', 'Chloride', 'Fluoride', 'Selenium', 'Chromium', 'Molybdenum', 'Iodine', 'Vitamin E', 'Thiamin', 'Riboflavin', 'Niacin', 'Niacin equivalent', 'Biotin', 'Pantothenic acid'];
+  check('U2 Resource: the same', wantR.every(x => ru.includes(x)) && ru.length === wantR.length, ru);
+  check('U3 nothing left out of either, no less-than values on tracked nutrients', !r.ensure.notes.unplaced.length && !r.resource.notes.unplaced.length && !r.ensure.notes.lessThan.length, [r.ensure.notes, r.resource.notes]);
+  // a jumbled paste (as from a curved bottle) and a less-than value
+  const j = await t.pg.evaluate(() => parseLabelText('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nVitamin K µg 13\nCalcium mg 175 350 99\nIodine µg 16 32').notes);
+  check('U4 a line with the wrong number of values is named as left out; a “<” value is flagged', j.unplaced.some(x => x.k === 'calcium' && /Calcium mg 175 350 99/.test(x.line)) && j.lessThan.some(x => x.k === 'sugar') && j.untracked.includes('Iodine'), j);
+  // the paste box shows it
+  await t.pg.locator('[data-tour=tab-intake]').click(); await t.pg.waitForTimeout(1200);
+  await t.pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await t.pg.waitForTimeout(700);
+  await t.pg.getByRole('tab', { name: 'Items' }).click(); await t.pg.waitForTimeout(300);
+  await t.pg.getByRole('button', { name: /^New$/ }).click(); await t.pg.waitForTimeout(600);
+  await t.pg.getByLabel('Pasted nutrition label').fill('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nCalcium mg 175 350 99\nIodine µg 16 32\nVitamin E mg TE 3.5 7.0');
+  await t.pg.waitForTimeout(300);
+  const note = t.pg.getByRole('note', { name: 'What wasn’t used' });
+  const txt = await note.innerText().catch(() => '');
+  check('U5 the paste box lists what wasn’t used, and why', /Left out — couldn’t tell which column \(1\)/.test(txt) && /Calcium: “Calcium mg 175 350 99”/.test(txt) && /Read “less than” as that number \(1\)/.test(txt) && /Not tracked in the app \(2\): Iodine, Vitamin E/.test(txt), txt);
+  await note.scrollIntoViewIfNeeded().catch(() => {}); await t.shot('240-label-not-used');
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
 })();

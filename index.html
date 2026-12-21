@@ -7490,7 +7490,7 @@ function productSub(p) {
 // manufacturer's table or a chat reply. One nutrient per line (or per
 // comma / semicolon chunk); every number on the line becomes a column.
 const LABEL_SYN = [
-  ['satfat', /saturat/], ['sugar', /sugar/], ['fiber', /fib(?:re|er)/], ['carbs', /carbohydrate|\bcarbs?\b/],
+  ['satfat', /(?:^|[^a-z])saturat/], ['sugar', /sugar/], ['fiber', /fib(?:re|er)/], ['carbs', /carbohydrate|\bcarbs?\b/],
   ['fat', /\bfats?\b|\blipids?\b/], ['protein', /\bproteins?\b/], ['kcal', /\bkcal\b|calorie|\benergy\b/],
   ['sodium', /sodium/], ['salt', /\bsalt\b/], ['potassium', /potassium/], ['calcium', /calcium/],
   ['phosphorus', /phosph/], ['magnesium', /magnesium/], ['iron', /\biron\b/], ['zinc', /\bzinc\b/],
@@ -7519,14 +7519,22 @@ function parseLabelText(text) {
   const rows = {}, fromKj = {};
   const vitA = {}; // vitamin A lines by form: retinol / beta-carotene (a label can list both)
   let salt = null;
+  // what wasn't used, to tell you: nutrients the app doesn't track, lines that didn't fit a
+  // column, and "less than" values read as that number
+  const lineOf = {}, lessOf = {}, untracked = [];
+  const nameOf = (raw) => {
+    let n = String(raw).split(/\s(?=[<~]?\d)/)[0].replace(/[:\s]+$/, '');
+    for (let i = 0; i < 3; i++) n = n.replace(/\s+(kcal|kj|mcg|µg|μg|ug|mg|g|iu|ne|te|re)\s*$/i, '');
+    return n.trim().slice(0, 60) || String(raw).trim().slice(0, 60);
+  };
   chunks.forEach(raw => {
     const betaCar = /beta|β|carotene/.test(raw.toLowerCase());
     let s = raw.toLowerCase().replace(/\(\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)\s*\)/g, ' $1 ').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
-    if (/\btrans\b|per\s*100|serving size|servings per/.test(s) && !/\d\s*(kcal|kj|mg|mcg|µg|g)\b/.test(s.replace(/per\s*100\s*(g|ml)/g, ''))) return;
-    if (/\btrans\b/.test(s)) return;
+    if (/\btrans\b/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
+    if (/per\s*100|serving size|servings per/.test(s) && !/\d\s*(kcal|kj|mg|mcg|µg|g)\b/.test(s.replace(/per\s*100\s*(g|ml)/g, ''))) return;
     let best = null;
     LABEL_SYN.forEach(([k, re]) => { const m = s.match(re); if (m && (best == null || m.index < best.i)) best = { k, i: m.index }; });
-    if (!best) return;
+    if (!best) { if (/\d/.test(s) && UNIT_RE.test(s) && !/per\s*\d|serving|servings|unit\b/.test(s)) untracked.push(nameOf(raw)); return; }
     const k = best.k;
     const hasKj = /kj/.test(s), hasKcal = /kcal/.test(s);
     if (k === 'kcal' && hasKj && hasKcal && !/\d\s*kcal/.test(s)) s = s.slice(s.lastIndexOf('kcal'));
@@ -7547,20 +7555,25 @@ function parseLabelText(text) {
       return Math.round(x.v * labelUnitFactor(kj && !x.unit ? 'kj' : unit, k) * 1000) / 1000;
     });
     if (!nums.length) return;
-    if (k === 'vita') { const f = betaCar ? 'beta' : 'ret'; if (!vitA[f] || nums.length > vitA[f].length) vitA[f] = nums; return; }
+    const less = /<\s*\d/.test(s);
+    if (k === 'vita') { const f = betaCar ? 'beta' : 'ret'; if (!vitA[f] || nums.length > vitA[f].length) { vitA[f] = nums; lineOf['vita_' + f] = raw; if (less) lessOf.vita = raw; } return; }
     if (k === 'salt') { if (!salt || nums.length > salt.length) salt = nums; return; }
     // keep the fullest row; a real kcal row beats one converted from kJ
-    if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; if (k === 'kcal') fromKj.kcal = kj; }
+    if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; lineOf[k] = raw; if (less) lessOf[k] = raw; else delete lessOf[k]; if (k === 'kcal') fromKj.kcal = kj; }
   });
   if (!rows.sodium && salt) rows.sodium = salt.map(v => Math.round(v));
   // vitamin A: retinol + beta-carotene, both as µg retinol equivalent
   if (vitA.ret && vitA.beta && vitA.ret.length === vitA.beta.length) rows.vita = vitA.ret.map((v, i) => Math.round((v + vitA.beta[i]) * 100) / 100);
   else if (vitA.ret || vitA.beta) rows.vita = vitA.ret || vitA.beta;
-  const cols = Object.keys(rows).reduce((mx, k) => Math.max(mx, rows[k].length), 0);
+  // the table's columns: the count most lines agree on (one jumbled line mustn't decide it)
+  const lens = {}; Object.keys(rows).forEach(k => { const L = rows[k].length; if (L > 1) lens[L] = (lens[L] || 0) + 1; });
+  const cols = Object.keys(lens).length ? Number(Object.keys(lens).sort((a, b) => lens[b] - lens[a] || b - a)[0]) : (Object.keys(rows).length ? 1 : 0);
   // a row with a different number of values than the table can't be placed in a column
   const skipped = [];
   if (cols > 1) Object.keys(rows).forEach(k => { if (rows[k].length !== cols && rows[k].length !== 1) { skipped.push(k); delete rows[k]; } else if (rows[k].length === 1 && cols > 2) { skipped.push(k); delete rows[k]; } });
-  return { rows, cols, skipped };
+  const unplaced = skipped.map(k => ({ k, line: String(lineOf[k] || lineOf[k + '_ret'] || '').trim().slice(0, 80) }));
+  const lessThan = Object.keys(lessOf).filter(k => rows[k]).map(k => ({ k, line: String(lessOf[k]).trim().slice(0, 80) }));
+  return { rows, cols, skipped, notes: { untracked: Array.from(new Set(untracked)), unplaced, lessThan } };
 }
 function labelColumn(parsed, col) {
   const out = {};
@@ -7725,6 +7738,29 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
           <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 600 }}><Ic d={IP.paste} size={17} c={WM.clay2} />Paste the label <span style={{ fontWeight: 400, color: WM.ink3, fontSize: 12.5 }}>· fills the form</span></span>
           <textarea value={paste} onChange={e => { setPaste(e.target.value.slice(0, 20000)); setCol(null); }} aria-label="Pasted nutrition label" rows={4} placeholder={'Paste a nutrition panel, e.g.\nEnergy 400 kcal\nProtein 18 g\nCalcium 350 mg\nVitamin D 3.4 µg'} style={{ width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.bg, fontFamily: WM_SANS, fontSize: 14, color: WM.ink, padding: '10px 12px', outline: 'none', resize: 'vertical', lineHeight: 1.45 }} />
           {parsed && nFound === 0 && <span style={{ fontSize: 12.5, color: WM.ink3 }}>No nutrients recognised yet. Put one per line, with the number and unit.</span>}
+          {parsed && parsed.notes && (parsed.notes.untracked.length + parsed.notes.unplaced.length + parsed.notes.lessThan.length) > 0 && (
+            <div role="note" aria-label="What wasn’t used" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', borderRadius: 14, background: WM.honeyT, boxShadow: 'inset 0 0 0 1px rgba(170,120,30,0.25)', fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>
+              {parsed.notes.unplaced.length > 0 && (
+                <div role="group" aria-label="Lines left out">
+                  <strong style={{ color: WM.rose }}>{'Left out — couldn’t tell which column (' + parsed.notes.unplaced.length + '):'}</strong>
+                  {parsed.notes.unplaced.map(x => <div key={x.k} style={{ fontFamily: WM_MONO, fontSize: 11.5 }}>{(NUT[x.k] ? NUT[x.k].label : x.k) + ': “' + x.line + '”'}</div>)}
+                  <div style={{ fontSize: 11.5, color: WM.ink3 }}>Its numbers don’t line up with the rest of the table (common on curved bottles). Type it into the form below.</div>
+                </div>
+              )}
+              {parsed.notes.lessThan.length > 0 && (
+                <div role="group" aria-label="Less-than values">
+                  <strong style={{ color: WM.honey2 }}>{'Read “less than” as that number (' + parsed.notes.lessThan.length + '):'}</strong>
+                  {parsed.notes.lessThan.map(x => <div key={x.k} style={{ fontFamily: WM_MONO, fontSize: 11.5 }}>{(NUT[x.k] ? NUT[x.k].label : x.k) + ': “' + x.line + '”'}</div>)}
+                  <div style={{ fontSize: 11.5, color: WM.ink3 }}>The real amount is lower. Change it below if you’d rather count 0.</div>
+                </div>
+              )}
+              {parsed.notes.untracked.length > 0 && (
+                <div role="group" aria-label="Not tracked in the app">
+                  <strong>{'Not tracked in the app (' + parsed.notes.untracked.length + '):'}</strong>{' ' + parsed.notes.untracked.join(', ')}
+                </div>
+              )}
+            </div>
+          )}
           {parsed && nFound > 0 && parsed.cols > 1 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12.5, color: WM.ink2 }}>The panel has {parsed.cols} columns. Which one is your serving?</span>
