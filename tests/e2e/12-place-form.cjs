@@ -28,9 +28,10 @@ const { open } = require('./lib.cjs');
   check('G address shows it is on the map', /On your map\./.test(await pg.locator('body').innerText()));
   await pg.locator('[aria-label="Place name"]').fill('Tian Tian\nChicken Rice');
   check('G a new line in the name becomes a space', await pg.locator('[aria-label="Place name"]').inputValue() === 'Tian Tian Chicken Rice');
-  await pg.getByRole('button', { name: 'Save place' }).click(); await W(1000);
+  await pg.getByRole('button', { name: 'Add to wishlist' }).click(); await W(1000);
   const saved = await db(() => __db.places.find(p => p.name === 'Tian Tian Chicken Rice'));
   check('G the bottom Save saves it with Google’s details', saved && saved.cuisine === 'Hawker' && saved.lat === 1.28, saved);
+  await pg.getByRole('button', { name: 'Not now' }).click(); await W(600);
 
   // ── Social, before anyone shares ─────────────────────────────────────────
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);

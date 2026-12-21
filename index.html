@@ -2822,7 +2822,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
         <AFSection title="Photos" note="up to three">
           <AFPhotos photos={d.photos || []} onChange={photos => set({ photos })} />
         </AFSection>
-        <AFSaveBottom onSave={save} label={place ? 'Save changes' : (shared ? 'Add to the list' : 'Save place')} />
+        <AFSaveBottom onSave={save} label={place ? 'Save changes' : (shared ? 'Add to the list' : 'Add to wishlist')} />
       </div>
     </div>
   );
@@ -3086,11 +3086,13 @@ function useCloudCollection(user) {
 
   React.useEffect(() => { setTimeout(() => refetch(), 0); }, [user.id]);
 
+  const saving = React.useRef({});
+  const whenSaved = (id) => saving.current[id] || Promise.resolve();
   const addPlace = (data) => {
     const id = crypto.randomUUID();
     const local = { id, createdAt: new Date().toISOString(), ...data };
     setP(prev => [local, ...(prev || [])]);
-    (async () => {
+    saving.current[id] = (async () => {
       try {
         const photos = await cloudUploadPhotos(user.id, data.photos);
         const row = placeToRow({ ...data, photos }, user.id);
@@ -3203,7 +3205,7 @@ function useCloudCollection(user) {
     return rows.length;
   };
 
-  return { places, latest: () => placesRef.current || [], saveError, addPlace, addPlaceAwait, updatePlace, deletePlace, deletePlaces, undo, undoDelete, importPlaces, refetch };
+  return { places, latest: () => placesRef.current || [], saveError, addPlace, addPlaceAwait, whenSaved, updatePlace, deletePlace, deletePlaces, undo, undoDelete, importPlaces, refetch };
 }
 
 Object.assign(window, { sb, useCloudCollection, cloudSamplePlaces, cloudUploadPhotos, cloudRowToPlace: rowToPlace, uploadMealPhoto, removeMealPhotoFiles, releasePhotos, photoInUse, mealPhotosReady, usePhotosReady, cloudPhotoPath, shrinkStoredPhotos, useShrinkOldPhotos, fmtBytes });
@@ -11668,7 +11670,10 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
   );
 }
 
-function AddToSheet({ place, org, onClose }) {
+function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
+  // fresh: the place was just added, so this asks whether to put it on a list too.
+  // Actions wait for its save (lists point at the saved row; copies need its uploaded photos).
+  const place = (latest && latest()) || place0;
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
@@ -11678,24 +11683,27 @@ function AddToSheet({ place, org, onClose }) {
   const inList = (l) => (l.placeIds || []).includes(place.id);
   const wrap = async (fn, ok) => {
     setBusy(true); setMsg(null);
-    try { await fn(); if (ok) setMsg(ok); }
+    try { if (ready) await ready(); await fn(); if (ok) setMsg(ok); }
     catch (e) { setMsg((e && e.message) || 'Something went wrong.'); }
     setBusy(false);
   };
   const toggle = (l) => wrap(() => inList(l) ? org.removeFromList(l.id, place.id) : org.addToList(l.id, place.id));
   const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); await org.addToList(l.id, place.id); setNewName(''); }, 'List created.'); };
-  const copy = (t) => wrap(async () => { await org.copyToTable(t.id, place); setCopied(prev => ({ ...prev, [t.id]: true })); });
+  const copy = (t) => wrap(async () => { await org.copyToTable(t.id, (latest && latest()) || place); setCopied(prev => ({ ...prev, [t.id]: true })); });
+  const picked = lists.filter(inList).length + Object.keys(copied).length;
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%', cursor: 'pointer', textAlign: 'left' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
       <div style={{ padding: '14px 20px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>Done</button>
-        <window.KLabel>Add to…</window.KLabel>
+        <button onClick={onClose} className="kl" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--spot)', fontWeight: 600, padding: '6px 0' }}>{fresh && !picked ? 'Skip' : 'Done'}</button>
+        <window.KLabel>{fresh ? 'Add to a list?' : 'Add to…'}</window.KLabel>
         <span style={{ width: 44 }}></span>
       </div>
       <window.Rule style={{ marginLeft: 20, marginRight: 20, width: 'auto' }} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px 32px' }}>
+        {fresh && <div role="status" className="sans" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '10px 13px', borderRadius: 10, background: 'var(--paper-2)', color: 'var(--ink-2)', fontSize: 13 }}><span aria-hidden="true" style={{ color: 'var(--spot)', fontWeight: 700 }}>✓</span>Saved to your wishlist.</div>}
         <div className="serif" style={{ fontSize: 21, fontWeight: 560, color: 'var(--ink)', letterSpacing: '-0.01em' }}>{place.name}</div>
+        {fresh && <p className="sans" style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5, margin: '6px 0 0' }}>Put it on a list too? Tick any of your lists, or share it to a shared list. You can change this later from the place’s page.</p>}
 
         <window.KLabel style={{ marginTop: 18, display: 'block' }}>My Lists</window.KLabel>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
@@ -11716,7 +11724,7 @@ function AddToSheet({ place, org, onClose }) {
         </div>
 
         <window.KLabel style={{ marginTop: 24, display: 'block' }}>Copy to a Shared List</window.KLabel>
-        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{org.link && org.link.ready
+        <p className="sans" style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, margin: '5px 0 0', textWrap: 'pretty' }}>{fresh ? 'Puts it on that list’s wishlist too, for everyone there to see.' : org.link && org.link.ready
           ? 'Copies this place and your verdict into a shared list and keeps them linked: your later visits and verdicts carry across.'
           : 'Copies this place and your verdict into a shared list — a snapshot, not a live link.'}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
@@ -11731,6 +11739,11 @@ function AddToSheet({ place, org, onClose }) {
 
         {msg && <div className="sans" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>}
       </div>
+      {fresh && (
+        <div style={{ padding: '10px 20px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', display: 'flex', gap: 8, flexShrink: 0 }}>
+          <button onClick={onClose} disabled={busy} className="sans" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: picked ? 'none' : '1px solid var(--line)', background: picked ? 'var(--ink)' : 'transparent', color: picked ? 'var(--paper)' : 'var(--ink-2)', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>{picked ? 'Done' : 'Not now'}</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -11880,7 +11893,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
             if (org && org.link) org.link.onJournalChange({ ...place, ...data }, vs && !vs.missing ? visitsFor(vs, place.id) : []);
             go('detail', { placeId: place.id });
           }
-          else { const id = col.addPlace(data); go('detail', { placeId: id }); }
+          else { const id = col.addPlace(data); go(org ? 'added' : 'detail', { placeId: id }); }
         }}
         onCancel={() => place ? go('detail', { placeId: place.id }) : back()} />
     );
@@ -11901,6 +11914,10 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
   }
   if (view.screen === 'organize' && place && org) {
     return <AddToSheet place={place} org={org} onClose={() => go('detail', { placeId: place.id })} />;
+  }
+  // a new place: saved to the wishlist, then the choice of a list
+  if (view.screen === 'added' && place && org) {
+    return <AddToSheet fresh place={place} org={org} ready={() => col.whenSaved ? col.whenSaved(place.id) : null} latest={() => (col.latest ? col.latest() : col.places).find(p => p.id === place.id)} onClose={() => go('detail', { placeId: place.id })} />;
   }
   if (view.screen === 'listadd' && listFilter && org) {
     return <ListAddSheet list={listFilter} user={user} col={col} org={org} onClose={() => go('pipeline')} />;
