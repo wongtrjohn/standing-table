@@ -98,7 +98,7 @@ A visit photo chosen this way stays with its visit and keeps its files even if i
 the visit. "Add" puts new photos on the place itself (up to six). A visit has "Other Photos" at the
 bottom for anything that isn't one dish. Any photo thumbnail opens big when tapped.
 
-Adding a place, to your journal or a shared list, puts it on the wishlist; both use the same form.
+Adding a place, to your journal or a shared list, puts it on the wishlist; both use the same form. In the journal the button reads "Add to wishlist", and the last step asks "Add to a list?": tick any of your lists, copy it to a shared list's wishlist, or "Not now". Ticking waits for the place to finish saving first.
 The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went — log
 the visit" or, on a shared list, "We went", which opens the same visit form. That form goes in numbered
 steps; an answered step (the meal, the bill) folds to one line, with "Change" to open it again.
@@ -143,7 +143,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

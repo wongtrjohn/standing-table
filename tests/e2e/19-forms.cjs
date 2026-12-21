@@ -15,9 +15,10 @@ const { open } = require('./lib.cjs');
   check('A1 new place: no Wishlist / Visited / Reviewed choice, no visit or verdict', !/Where it stands/.test(txt) && !/Your visit/.test(txt) && !/The verdict/.test(txt), txt.slice(0, 400));
   check('A2 it says it goes on the wishlist, and the visit comes later', /It goes on your wishlist\. When you’ve been, tap “I went — log the visit”/.test(txt));
   await pg.locator('[aria-label="Place name"]').fill('Hjh Maimunah');
-  await pg.getByRole('button', { name: 'Save place' }).click(); await W(1000);
+  await pg.getByRole('button', { name: 'Add to wishlist' }).click(); await W(1000);
   let p = await db(() => __db.places.find(x => x.name === 'Hjh Maimunah'));
   check('A3 saved on the wishlist', p && p.status === 'want' && !p.date && !p.s, p);
+  await pg.getByRole('button', { name: 'Not now' }).click(); await W(600);
   await t.shot('190-new-place-wishlist');
 
   // ── a new place on a shared list: the same form ───────────────────────────────
