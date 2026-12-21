@@ -34,7 +34,7 @@ const seed = `(() => {
   await t.shot('200-visit-items-sheet');
   await sheet.getByRole('button', { name: /^Done/ }).click(); await W(400);
   const txt = await body();
-  check('V7 both are dishes, with their numbers from the item', /Kopi O Kosong \(can\)/.test(txt) && /12 kcal a serving · Item/.test(txt) && /Ensure Plus \(vanilla\)/.test(txt), txt.slice(0, 900));
+  check('V7 both are dishes, with their numbers from the item', /Kopi O Kosong \(can\)/.test(txt) && /A serving · Item/.test(txt) && /Nutrition of Kopi O Kosong \(can\): 12 kcal/.test(await pg.getByRole('button', { name: /^Nutrition of Kopi/ }).getAttribute('aria-label')) && /Ensure Plus \(vanilla\)/.test(txt), txt.slice(0, 900));
   check('V8 the item’s picture shows on its dish', await pg.getByRole('button', { name: 'View picture of ' + KOPI }).count() === 1);
   await pg.getByLabel('Dish name').fill('Ayam buah keluak'); await pg.getByRole('button', { name: 'Add dish' }).click(); await W(300);
   await t.shot('201-visit-items-dishes');

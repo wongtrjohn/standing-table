@@ -2190,7 +2190,7 @@ function DetailMenu({ items, onClose }) {
 
 Object.assign(window, { DetailTopBar, DetailHero, DetailTitle, DetailScore, DetailPending, DetailDish, DetailNote, DetailFacts, DetailPhotos, DetailPrimary, DetailMenu });
 
-function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit, onPhotos }) {
+function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit, onPhotos, onVisitPhotos }) {
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
   const gallery = onPhotos && window.placeGalleryPhotos ? window.placeGalleryPhotos(p, visits || []) : null;
@@ -2222,7 +2222,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
       <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 32 }}>
         <DetailHero photo={photo} photos={gallery ? gallery.all : null} />
         <DetailTitle kicker={[p.cuisine, p.hood].filter(Boolean).join(' · ')} name={p.name} line={line} />
-        {gallery && <window.PlaceGallery place={p} visits={visits || []} onPhotos={onPhotos} />}
+        {gallery && <window.PlaceGallery place={p} visits={visits || []} onPhotos={onPhotos} onVisitPhotos={onVisitPhotos} />}
         {p.s && overall != null ? (
           <DetailScore value={overall} verdict={p.again}>
             <window.ScoreGrid s={p.s} gap={12} avgScores={avgScores} accent="var(--ink)" />
@@ -10290,15 +10290,113 @@ function placeGalleryPhotos(place, visits) {
   (visits || []).slice().sort((a, b) => String(b.day || '').localeCompare(String(a.day || ''))).forEach(v => {
     cleanMealPhotos(v.photos).forEach(ph => { if (!fromVisits.some(x => x.id === ph.id)) fromVisits.push({ ...ph, caption: ph.dish || 'Other photo', sub: (v.day ? dayLabel(v.day) + ' visit' : 'A visit'), kind: 'visit', visitId: v.id }); });
   });
-  const placeOwn = own.filter(u => !fromVisits.some(x => x.f === u || x.t === u)).map(u => urlPhoto(u, { caption: 'Place photo', kind: 'place', url: u, busy: u.startsWith('data:') }));
+  const placeOwn = own.filter((u, i) => own.indexOf(u) === i && !fromVisits.some(x => x.f === u || x.t === u)).map(u => urlPhoto(u, { caption: 'Place photo', kind: 'place', url: u, busy: u.startsWith('data:') }));
   const display = own[0] || null;
   const all = placeOwn.concat(fromVisits);
   const di = all.findIndex(x => display && (x.f === display || x.t === display || x.url === display));
   if (di > 0) all.unshift(all.splice(di, 1)[0]);
   return { all, own, display, isDisplay: (x) => !!display && (x.f === display || x.t === display || x.url === display) };
 }
-function PlaceGallery({ place, visits, onPhotos }) {
+// ── photos that look the same ───────────────────────────────────────────
+// Each picture is shrunk to a tiny grey grid and turned into two fingerprints: brighter or
+// darker than its neighbour (dHash) and brighter or darker than the average (aHash). Two
+// pictures whose fingerprints differ in only a few places, with the same shape, are the same
+// photo saved twice (or two shots a moment apart). The same file listed twice counts too.
+const PHOTO_PRINTS = {};
+function photoPrint(url) {
+  if (!url) return Promise.resolve(null);
+  if (PHOTO_PRINTS[url]) return PHOTO_PRINTS[url];
+  PHOTO_PRINTS[url] = new Promise(res => {
+    const local = /^(data|blob):/.test(url);
+    const im = new Image();
+    if (!local) im.crossOrigin = 'anonymous';
+    const t = setTimeout(() => res(null), 15000);
+    // a copy cached without permission to read it: ask once more, fresh
+    let again = false;
+    im.onerror = () => { if (!local && !again) { again = true; im.src = url + (url.includes('?') ? '&' : '?') + 'print=1'; return; } clearTimeout(t); res(null); };
+    im.onload = () => {
+      clearTimeout(t);
+      try {
+        const W = 72, H = 64, c = document.createElement('canvas'); c.width = W; c.height = H;
+        const x = c.getContext('2d'); x.drawImage(im, 0, 0, W, H);
+        const d = x.getImageData(0, 0, W, H).data;
+        const cell = (cx, cy, cw, ch) => { let s = 0; for (let yy = cy * ch; yy < (cy + 1) * ch; yy++) for (let xx = cx * cw; xx < (cx + 1) * cw; xx++) { const i = (yy * W + xx) * 4; s += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; } return s / (cw * ch); };
+        const g9 = []; for (let r = 0; r < 8; r++) for (let q = 0; q < 9; q++) g9.push(cell(q, r, 8, 8));
+        let dh = ''; for (let r = 0; r < 8; r++) for (let q = 0; q < 8; q++) dh += g9[r * 9 + q] > g9[r * 9 + q + 1] ? '1' : '0';
+        const g8 = []; for (let r = 0; r < 8; r++) for (let q = 0; q < 8; q++) g8.push(cell(q, r, 9, 8));
+        const avg = g8.reduce((a, b) => a + b, 0) / 64;
+        const ah = g8.map(v => v > avg ? '1' : '0').join('');
+        const spread = Math.max.apply(null, g8) - Math.min.apply(null, g8);
+        res({ dh, ah, flat: spread < 6, ar: im.naturalWidth / Math.max(1, im.naturalHeight) });
+      } catch (e) { res(null); } // a picture from a site that doesn't allow reading it
+    };
+    im.src = url;
+  });
+  return PHOTO_PRINTS[url];
+}
+function printsMatch(a, b) {
+  if (!a || !b || a.flat || b.flat) return false;
+  if (Math.abs(a.ar - b.ar) > 0.06 * Math.max(a.ar, b.ar)) return false;
+  let dd = 0, da = 0;
+  for (let i = 0; i < 64; i++) { if (a.dh[i] !== b.dh[i]) dd++; if (a.ah[i] !== b.ah[i]) da++; }
+  return dd <= 6 && da <= 8;
+}
+const photoKey = (x) => x.url || x.f || x.t || x.id;
+// groups of two or more photos in the list that look the same (each a list of the photos)
+async function findSamePhotos(list) {
+  const items = list.filter(x => !x.busy && (x.t || x.f || x.url));
+  const prints = await Promise.all(items.map(x => photoPrint(x._local || x.t || x.url || x.f)));
+  const parent = items.map((_, i) => i);
+  const top = (i) => (parent[i] === i ? i : (parent[i] = top(parent[i])));
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const same = photoKey(items[i]) === photoKey(items[j]) || (items[i].f && items[i].f === items[j].f) || printsMatch(prints[i], prints[j]);
+    if (same) parent[top(j)] = top(i);
+  }
+  const groups = {};
+  items.forEach((x, i) => { const r = top(i); (groups[r] = groups[r] || []).push(x); });
+  return Object.values(groups).filter(g => g.length > 1);
+}
+const SAME_OK_KEY = 'fl-same-photos-ok';
+const sameOkList = () => { try { return JSON.parse(localStorage.getItem(SAME_OK_KEY) || '[]'); } catch (e) { return []; } };
+const sameGroupKey = (g) => g.map(x => x.id).sort().join('|');
+function useSamePhotos(all) {
+  const sig = all.filter(x => !x.busy).map(x => x.id + '=' + photoKey(x)).join(',');
+  const [groups, setGroups] = React.useState([]);
+  const [ok, setOk] = React.useState(sameOkList);
+  React.useEffect(() => {
+    let live = true;
+    if (all.filter(x => !x.busy).length < 2) { setGroups([]); return; }
+    findSamePhotos(all).then(g => { if (live) setGroups(g); }).catch(() => {});
+    return () => { live = false; };
+  }, [sig]);
+  const shown = groups.filter(g => !ok.includes(sameGroupKey(g)));
+  const notSame = (g) => { const next = ok.concat([sameGroupKey(g)]).slice(-200); setOk(next); try { localStorage.setItem(SAME_OK_KEY, JSON.stringify(next)); } catch (e) {} };
+  return { groups: shown, notSame };
+}
+function PlaceGallery({ place, visits, onPhotos, onVisitPhotos }) {
   const { all, own, display, isDisplay } = placeGalleryPhotos(place, visits);
+  const same = useSamePhotos(all);
+  const [sameOpen, setSameOpen] = React.useState(false);
+  const [sameMsg, setSameMsg] = React.useState(null);
+  const canRemove = (x) => !x.busy && (x.kind === 'place' ? !!onPhotos : x.kind === 'visit' ? !!onVisitPhotos : false);
+  // take photos off the place and off their visits; files go once nothing else shows them
+  const removeMany = (list) => {
+    const go = list.filter(canRemove);
+    if (!go.length) return 0;
+    const urls = go.map(x => x.kind === 'place' ? x.url : null).filter(Boolean);
+    const visitGone = go.filter(x => x.kind === 'visit');
+    // a visit photo that is also the display photo comes off the place too
+    const drop = own.filter(u => urls.includes(u) || visitGone.some(x => u === x.f || u === x.t));
+    const keepOwn = own.filter((u, i) => !drop.includes(u) && own.indexOf(u) === i);
+    if (drop.length || keepOwn.length !== own.length) onPhotos && onPhotos(keepOwn);
+    if (visitGone.length) onVisitPhotos(visitGone);
+    flHaptic && flHaptic('success');
+    return go.length;
+  };
+  const keepOne = (g, keep) => {
+    const n = removeMany(g.filter(x => x !== keep));
+    setSameMsg(n ? (n === 1 ? '1 copy removed.' : n + ' copies removed.') : null);
+  };
   const [view, setView] = React.useState(null);
   const [confirmRm, setConfirmRm] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
@@ -10366,6 +10464,44 @@ function PlaceGallery({ place, visits, onPhotos }) {
         {!all.length ? 'Photos you add on a visit show here too.' : display ? 'The display photo shows on your lists, the map and the top of this page. Tap any photo to see it big or change it.' : 'Tap a photo to see it big, then “Make display photo” to show it on your lists and the map.'}
       </span>
       {msg && <span role="status" style={{ display: 'block', marginTop: 6, fontSize: 12.5, color: WM.olive2 }}>{msg}</span>}
+      {same.groups.length > 0 && (
+        <button type="button" onClick={() => { setSameMsg(null); setSameOpen(true); }} style={{ ...wBtn, width: '100%', marginTop: 10, minHeight: 50, padding: '6px 12px 6px 8px', borderRadius: 16, background: WM.honeyT, boxShadow: 'inset 0 0 0 1px rgba(170,120,30,0.3)', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+          <span style={{ display: 'flex', flexShrink: 0 }}>{same.groups[0].slice(0, 2).map((x, k) => <span key={k} style={{ marginLeft: k ? -14 : 0, borderRadius: 10, boxShadow: '0 0 0 2px ' + WM.honeyT }}><MealPhotoThumb p={x} size={34} radius={9} /></span>)}</span>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <span style={{ fontSize: 13.5, fontWeight: 700, color: WM.honey2 }}>{same.groups.reduce((a, g) => a + g.length - 1, 0) === 1 ? '1 photo looks like a duplicate' : same.groups.reduce((a, g) => a + g.length - 1, 0) + ' photos look like duplicates'}</span>
+            <span style={{ fontSize: 11.5, color: WM.ink2 }}>Check them and remove the extra copies</span>
+          </span>
+          <Ic d={IP.chev} size={14} c={WM.honey2} />
+        </button>
+      )}
+      {sameMsg && !sameOpen && <span role="status" style={{ display: 'block', marginTop: 6, fontSize: 12.5, color: WM.olive2 }}>{sameMsg}</span>}
+      {sameOpen && (
+        <WSheet title="Photos that look the same" onClose={() => setSameOpen(false)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: WM_SANS, color: WM.ink }}>
+            <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>Each set below looks like the same photo saved more than once. Keep the one you want; the others come off this place (and off their visit). Tap a photo to see it big.</span>
+            {sameMsg && <span role="status" style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 12, padding: '8px 10px' }}>{sameMsg}</span>}
+            {!same.groups.length && <span style={{ fontSize: 13.5, color: WM.ink2 }}>No duplicates left.</span>}
+            {same.groups.map((g, gi) => (
+              <div key={sameGroupKey(g)} role="group" aria-label={'Same photo, ' + g.length + ' copies'} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 12, borderRadius: 18, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink2 }}>{g.length + ' copies'}</span>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+                  {g.map((x, k) => (
+                    <div key={x.id + k} style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
+                      <MealPhotoThumb p={x} size={120} radius={14} onClick={() => viewPhotos(g, k)} label={'Open copy ' + (k + 1) + ': ' + x.caption + (x.sub ? ', ' + x.sub : '')} />
+                      <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.35 }}>{(isDisplay(x) ? 'Display photo · ' : '') + (x.kind === 'visit' ? (x.caption === 'Other photo' ? '' : x.caption + ' · ') + x.sub : 'Added to the place')}</span>
+                      {canRemove(x)
+                        ? <button type="button" onClick={() => keepOne(g, x)} aria-label={'Keep copy ' + (k + 1) + ', remove the others'} style={{ ...wBtn, minHeight: 38, borderRadius: 19, background: WM.olive, color: WM.cream, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}><Ic d={IP.check} size={14} c={WM.cream} sw={2.2} />Keep this one</button>
+                        : <span style={{ fontSize: 11.5, color: WM.ink3 }}>Can’t be removed here</span>}
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={() => same.notSame(g)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, fontWeight: 600, color: WM.ink2 }}>They’re different — keep all</button>
+              </div>
+            ))}
+            <WPill onClick={() => setSameOpen(false)} style={{ width: '100%' }}>Done</WPill>
+          </div>
+        </WSheet>
+      )}
       <input ref={inp} type="file" accept="image/*" multiple onChange={pick} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
       {view != null && all.length > 0 && <MealPhotoViewer key={'g' + Math.min(view, all.length - 1)} photos={all} index={Math.min(view, all.length - 1)} actions={actions} onClose={() => { setView(null); setConfirmRm(null); }} />}
     </section>
@@ -10660,11 +10796,12 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
                 {itemPic(d.name) && !dishPhotos(d.name).length && <PhotoPeek p={{ ...itemPic(d.name), caption: d.name }} size={40} radius={10} label={'View picture of ' + d.name} />}
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 14.5, fontWeight: 600 }}>{d.name}</span>
-                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{d.base && d.base.kcal != null ? fmtInt(d.base.kcal) + (srcName(d.src) === 'Item' ? ' kcal a serving · ' : ' kcal whole dish · ') + (srcName(d.src) || 'Yours') : 'No numbers yet'}</span>
+                  <span style={{ fontSize: 11.5, color: WM.ink3 }}>{dishHasNums(d) ? (srcName(d.src) === 'Item' ? 'A serving · ' : 'Whole dish · ') + (srcName(d.src) || 'Yours') : 'No numbers yet'}</span>
                 </span>
-                <button onClick={() => setDishSheet({ index: di })} style={{ ...wBtn, minHeight: 36, padding: '0 10px', borderRadius: 18, background: d.base && d.base.kcal != null ? WM.peach2 : WM.clay, color: d.base && d.base.kcal != null ? WM.ink2 : WM.cream, fontSize: 12.5, fontWeight: 600 }}>{d.base && d.base.kcal != null ? 'Numbers' : 'Add numbers'}</button>
+                <button onClick={() => setDishSheet({ index: di })} aria-label={(dishHasNums(d) ? 'See or change the nutrition of ' : 'Add the nutrition of ') + d.name} style={{ ...wBtn, minHeight: 36, padding: '0 10px', borderRadius: 18, background: dishHasNums(d) ? WM.peach2 : WM.clay, color: dishHasNums(d) ? WM.ink2 : WM.cream, fontSize: 12.5, fontWeight: 600 }}>{dishHasNums(d) ? 'Nutrition' : 'Add numbers'}</button>
                 <button onClick={() => set({ dishes: v.dishes.filter((_, i) => i !== di) })} aria-label={'Remove ' + d.name} style={{ ...wBtn, width: 30, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={12} c={WM.faint} sw={2} /></button>
               </div>
+              {dishHasNums(d) && <DishNutLine base={d.base} onClick={() => setDishSheet({ index: di })} name={d.name} />}
               {v.people.length > 1 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11.5, color: WM.ink3, marginRight: 2 }}>Shared by</span>
@@ -10712,7 +10849,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
                     <span style={{ fontFamily: WM_MONO, fontSize: 14 }}>{fmtInt(kc)}<span style={{ fontSize: 11, color: WM.ink3 }}> kcal</span></span>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingLeft: 44 }}>
-                    {items.map((it, i) => <span key={i} style={{ fontSize: 12.5, color: WM.ink2 }}>{(it.shared > 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span>)}
+                    {items.map((it, i) => <span key={i} style={{ display: 'flex', gap: 8, fontSize: 12.5, color: WM.ink2 }}><span style={{ flex: 1, minWidth: 0 }}>{(it.shared > 1 ? fracLabel(it.qty) + ' × ' : '') + it.name}</span><span style={{ fontFamily: WM_MONO, fontSize: 11.5, color: WM.ink3 }}>{it.base && it.base.kcal != null ? fmtInt(it.base.kcal * it.qty) + ' kcal' : '—'}</span></span>)}
                   </div>
                   {mine && (logged ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 6px 0 14px', borderRadius: 23, background: WM.olive, color: WM.cream, fontSize: 14, fontWeight: 600 }}>
@@ -10801,8 +10938,10 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
         </WSheet>
       )}
       {dishSheet && (
-        <WSheet title={dishSheet.index >= 0 ? 'Numbers for ' + v.dishes[dishSheet.index].name : 'Find a dish'} onClose={() => setDishSheet(null)}>
+        <WSheet title={dishSheet.index >= 0 ? v.dishes[dishSheet.index].name : 'Find a dish'} onClose={() => setDishSheet(null)}>
           <DishNumbers intake={intake} initial={dishSheet.index >= 0 ? v.dishes[dishSheet.index].name : dishSheet.name} current={dishSheet.index >= 0 ? v.dishes[dishSheet.index] : null}
+            shareNote={dishSheet.index >= 0 && (v.dishes[dishSheet.index].eaters || []).length > 1 ? 'Shared by ' + v.dishes[dishSheet.index].eaters.length + ': each person gets 1/' + v.dishes[dishSheet.index].eaters.length + ' of these.' : null}
+            onEdit={(base, src) => { set({ dishes: v.dishes.map((d, i) => i === dishSheet.index ? { ...d, base, src } : d) }); setDishSheet(null); }}
             onPick={(f) => {
               if (dishSheet.index >= 0) set({ dishes: v.dishes.map((d, i) => i === dishSheet.index ? { ...d, base: f.base, src: f.src, name: d.name } : d) });
               else set({ dishes: v.dishes.concat([{ name: f.name, base: f.base, src: f.src, eaters: v.people.map((_, i) => i) }]) });
@@ -10824,20 +10963,71 @@ function DishAdder({ onAdd, onSearch }) {
     </div>
   );
 }
-// numbers for a dish: your own foods, USDA lookup, or typed in
-function DishNumbers({ intake, initial, current, onPick }) {
-  const [tab, setTab] = React.useState('search');
+// a dish's numbers in one line: calories, protein, carbs, fat (the whole dish)
+function dishHasNums(d) { return !!(d && d.base && Object.keys(d.base).some(k => NUT[k] && d.base[k] != null && d.base[k] !== '')); }
+function DishNutLine({ base, onClick, name }) {
+  const keys = ['kcal', 'protein', 'carbs', 'fat'].filter(k => base && base[k] != null);
+  return (
+    <button type="button" onClick={onClick} aria-label={'Nutrition of ' + name + ': ' + keys.map(k => fmtAmt(Number(base[k]), k) + ' ' + (k === 'kcal' ? 'kcal' : NUT[k].u + ' ' + NUT[k].label.toLowerCase())).join(', ')} style={{ ...wBtn, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, padding: 0, textAlign: 'left' }}>
+      {['kcal', 'protein', 'carbs', 'fat'].map(k => (
+        <span key={k} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', padding: '5px 8px', borderRadius: 10, background: WM.peach4 }}>
+          <span style={{ fontFamily: WM_MONO, fontSize: 13, color: base && base[k] != null ? WM.ink : WM.faint }}>{base && base[k] != null ? fmtAmt(Number(base[k]), k) : '—'}<span style={{ fontSize: 10, color: WM.ink3 }}>{k === 'kcal' || !base || base[k] == null ? '' : ' ' + NUT[k].u}</span></span>
+          <span style={{ fontSize: 10.5, color: WM.ink3 }}>{k === 'kcal' ? 'kcal' : NUT[k].label}</span>
+        </span>
+      ))}
+    </button>
+  );
+}
+// every number of a dish, to read and change
+function DishNutEdit({ current, shareNote, onSave }) {
+  const b0 = (current && current.base) || {};
+  const [vals, setVals] = React.useState(() => { const o = {}; Object.keys(b0).forEach(k => { if (NUT[k] && b0[k] != null) o[k] = String(Math.round(Number(b0[k]) * 10) / 10); }); return o; });
+  const [touched, setTouched] = React.useState(false);
+  const main = ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
+  const [more, setMore] = React.useState(false);
+  const keys = more ? NUTS.map(x => x.k) : main.concat(Object.keys(vals).filter(k => NUT[k] && !main.includes(k)));
+  const box = { width: 76, minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
+  const save = () => {
+    const base = {};
+    Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) base[k] = Math.round(v * 100) / 100; });
+    onSave(base, touched ? 'Yours' : (current && current.src) || 'Yours');
+  };
+  const isItem = srcName(current && current.src) === 'Item';
+  return (
+    <div role="group" aria-label="Nutrition" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{(isItem ? 'For one serving' : 'For the whole dish') + (current && current.src ? ', from ' + (touched ? 'you' : srcName(current.src)) : '') + '. Change any number to correct it.'}{shareNote ? ' ' + shareNote : ''}</span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+        {keys.map(k => (
+          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink2 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>{NUT[k].label}</span>
+            <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={box} />
+            <span style={{ width: 28, fontSize: 11.5, color: WM.ink3 }}>{NUT[k].u}</span>
+          </label>
+        ))}
+      </div>
+      {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+      <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save numbers</WPill>
+    </div>
+  );
+}
+// numbers for a dish: see and change them, look them up, or (a new dish) type them in
+function DishNumbers({ intake, initial, current, onPick, onEdit, shareNote }) {
+  const editing = !!(current && onEdit);
+  const [tab, setTab] = React.useState(editing && dishHasNums(current) ? 'edit' : 'search');
+  const tabs = editing ? [['edit', dishHasNums(current) ? 'Nutrition' : 'Type numbers', IP.pencil], ['search', 'Look up', IP.search]] : [['search', 'Look up', IP.search], ['quick', 'Type numbers', IP.pencil]];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: WM_SANS, color: WM.ink }}>
-      {current && current.base && current.base.kcal != null && (
-        <div style={{ padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 13, color: WM.olive2 }}>{'Now: ' + fmtInt(current.base.kcal) + ' kcal' + (current.base.protein != null ? ' · ' + fmtInt(current.base.protein) + ' g protein' : '') + ' · ' + (srcName(current.src) || 'Yours')}</div>
-      )}
       <div role="tablist" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
-        {[['search', 'Look up', IP.search], ['quick', 'Type numbers', IP.pencil]].map(([k, l, ic]) => (
+        {tabs.map(([k, l, ic]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} style={{ ...wBtn, minHeight: 38, borderRadius: 999, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}><Ic d={ic} size={14} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
         ))}
       </div>
-      {tab === 'search' ? <FoodSearch intake={intake || { entries: [], saved: [] }} initial={initial} onAdd={onPick} /> : <QuickAdd initialName={initial} onAdd={onPick} />}
+      {tab === 'edit' ? <DishNutEdit current={current} shareNote={shareNote} onSave={onEdit} />
+        : tab === 'search' ? <React.Fragment>
+            {editing && <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{'Pick a match to use its numbers for ' + current.name + '. The name stays as it is.'}</span>}
+            <FoodSearch intake={intake || { entries: [], saved: [] }} initial={initial} onAdd={onPick} />
+          </React.Fragment>
+        : <QuickAdd initialName={initial} onAdd={onPick} />}
     </div>
   );
 }
@@ -11616,6 +11806,18 @@ async function saveJournalVisit(place, v, fromLegacy, col, vs, org) {
   if (org && org.link) org.link.onJournalChange({ ...place, ...patch }, all);
   return saved;
 }
+// photos taken off their visits from the place's Photos (duplicates); files go once nothing shows them
+async function removeVisitPhotos(place, gone, col, vs, org) {
+  const byVisit = {};
+  gone.forEach(x => { if (x.visitId) (byVisit[x.visitId] = byVisit[x.visitId] || []).push(x.id); });
+  for (const vid of Object.keys(byVisit)) {
+    const v = vs.latest().find(y => y.id === vid);
+    if (!v) continue;
+    const cur = (col.latest ? col.latest() : col.places).find(p => p.id === place.id) || place;
+    try { await saveJournalVisit(cur, { ...v, photos: (v.photos || []).filter(p => !byVisit[vid].includes(p.id)) }, false, col, vs, org); } catch (e) {}
+  }
+  releasePhotos(gone);
+}
 function deleteJournalVisit(place, v, col, vs, org) {
   vs.deleteVisit(v.id);
   const rest = vs.latest().filter(x => x.place_id === place.id);
@@ -11718,6 +11920,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onRemoveFromList={listFilter ? () => { org.removeFromList(listFilter.id, place.id); go('pipeline'); } : null}
         onToggleFav={() => col.updatePlace(place.id, { fav: !place.fav })}
         onPhotos={(photos) => col.updatePlace(place.id, { photos })}
+        onVisitPhotos={vs && !vs.missing ? (gone) => removeVisitPhotos(place, gone, col, vs, org) : null}
         visits={vs ? visitsFor(vs, place.id) : null}
         onOpenVisit={vs && !vs.missing ? (v) => go('visit', { placeId: place.id, visit: v, visitKey: v.id || 'legacy' }) : null}
         onNewVisit={vs && !vs.missing ? () => go('visit', { placeId: place.id, visit: null, visitKey: 'new' + Date.now() }) : null}

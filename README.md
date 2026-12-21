@@ -80,6 +80,17 @@ which, and "Save as a meal" / "Save as an item" use the same colours. Foods logg
 read "Item"; nothing in the database changed. On a visit, "Add from my saved items" (under What you ate)
 puts any of your items down as dishes, with their numbers and picture.
 
+Each dish on a visit shows its calories, protein, carbs and fat (for the whole dish; an item's for one
+serving). "Nutrition" opens every number to read and change (All nutrients for the rest), with Look up
+beside it to swap in a match's numbers; changed numbers are marked as yours. Each person's meal lists
+what each food comes to for them.
+
+A place's Photos looks for photos that look the same: the same file listed twice, or the same picture
+saved more than once (on the place, on a dish, on another visit). Each photo is shrunk to a tiny grey
+grid in the browser and compared by two fingerprints and its shape, so nothing is sent anywhere. A note
+then offers "Photos that look the same": keep one copy of each set and the others come off the place and
+their visits (files go once nothing else shows them), or say they're different to stop asking.
+
 A place's page shows every photo it has, its own and every visit's, before any review is opened.
 Tap one to see it big (swipe or use the arrows for the rest), then "Make display photo": the
 display photo is the place's first photo, so it's what lists, the map and the top of the page show.
@@ -132,7 +143,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, adding saved items to a visit, Meals vs Items, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
