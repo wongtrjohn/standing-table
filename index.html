@@ -5177,6 +5177,7 @@ const IP = {
   star2: 'M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z',
   paste: 'M7.5 3.5h5v2.5h-5zM7.5 5H5v12h10V5h-2.5M8 10h4M8 13h4',
   box: 'M3.5 6.5L10 3.5l6.5 3v7.5L10 17l-6.5-3zM3.5 6.5L10 9.5l6.5-3M10 9.5V17',
+  sort: 'M6.5 16V4M3.5 7l3-3 3 3M13.5 4v12M10.5 13l3 3 3-3', totop: 'M4.5 3.5h11M10 17V7.5M6 11.5l4-4 4 4', grip: 'M7 5h.01M13 5h.01M7 10h.01M13 10h.01M7 15h.01M13 15h.01',
 };
 function Ic({ d, size = 18, c = WM.ink2, sw = 1.7, fill = 'none', style, label }) {
   return (
@@ -5480,6 +5481,18 @@ function mainUnit(k) {
   if (k === 'kcal') return 'kcal';
   if (d.u === 'ml') return 'ml';
   return d.u + ' ' + d.label.toLowerCase();
+}
+// a meal's foods in the order you set for that day (settings.itemOrder), new ones after
+function intakeOrderRows(rows, settings, day, slot) {
+  const ord = settings && settings.itemOrder && settings.itemOrder[String(day).slice(0, 10) + '|' + slot];
+  if (!Array.isArray(ord) || !ord.length) return rows;
+  const at = {}; ord.forEach((id, i) => { at[id] = i; });
+  return rows.map((r, i) => ({ r, i })).sort((a, b) => {
+    const x = at[a.r.id], y = at[b.r.id];
+    if (x != null && y != null) return x - y;
+    if (x != null) return -1; if (y != null) return 1;
+    return a.i - b.i;
+  }).map(o => o.r);
 }
 function slotForNow(d) {
   const h = (d || new Date()).getHours() + (d || new Date()).getMinutes() / 60;
@@ -6521,6 +6534,61 @@ function MealPhotoPicker({ photos, setPhotos, uid, dishes, max, onRemove, keepAf
   );
 }
 // two different things to keep, side by side so they can't be mixed up:
+// put a meal's foods in order: drag by the grip, or "Move to top"; the top food's photo is
+// the one the meal shows
+function IntakeItemReorder({ rows, photoOf, cover, slot, onChange, onDone }) {
+  const [ids, setIds] = React.useState(() => rows.map(r => r.id));
+  const byId = {}; rows.forEach(r => { byId[r.id] = r; });
+  const list = ids.filter(id => byId[id]).concat(rows.filter(r => !ids.includes(r.id)).map(r => r.id));
+  const [drag, setDrag] = React.useState(null); // { id, from, dy, h }
+  const dragRef = React.useRef(null);
+  const commit = (next) => { setIds(next); onChange(next); flHaptic && flHaptic('light'); };
+  const moveTo = (id, to) => { const a = list.filter(x => x !== id); a.splice(Math.max(0, Math.min(a.length, to)), 0, id); commit(a); };
+  const target = (d) => Math.max(0, Math.min(list.length - 1, d.from + Math.round(d.dy / d.h)));
+  const down = (e, id) => {
+    const row = e.currentTarget.closest('[data-row]');
+    const d = { id, from: list.indexOf(id), y: e.clientY, dy: 0, h: (row && row.getBoundingClientRect().height) || 56 };
+    dragRef.current = d; setDrag({ ...d });
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) {}
+    e.preventDefault();
+  };
+  const moveP = (e) => { const d = dragRef.current; if (!d) return; d.dy = e.clientY - d.y; setDrag({ ...d }); };
+  const up = () => { const d = dragRef.current; dragRef.current = null; setDrag(null); if (!d) return; const t = target(d); if (t !== d.from) moveTo(d.id, t); };
+  const t = drag ? target(drag) : null;
+  const shift = (j) => {
+    if (!drag || list[j] === drag.id) return 0;
+    if (drag.from < t && j > drag.from && j <= t) return -drag.h;
+    if (t < drag.from && j >= t && j < drag.from) return drag.h;
+    return 0;
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4 }}>
+      <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.45, padding: '0 2px' }}>Drag a food by its handle, or tap ↑ to move it to the top. The highest food with a photo gives {slot ? slot.label.toLowerCase() : 'the meal'} its photo.</span>
+      <div role="list" aria-label={'Order of ' + (slot ? slot.label : 'the meal')} style={{ display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        {list.map((id, j) => {
+          const r = byId[id], ph = photoOf(r), mine = drag && drag.id === id;
+          const featured = !!(ph && cover && (ph.id === cover.id || ph.t === cover.t));
+          return (
+            <div key={id} data-row role="listitem" aria-label={(j + 1) + '. ' + r.name + (featured ? ', featured photo' : '')}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, padding: '6px 4px', borderTop: j ? '1px solid ' + WM.line2 : 'none', background: mine ? WM.card : 'transparent', borderRadius: mine ? 14 : 0, boxShadow: mine ? '0 10px 24px -12px rgba(60,40,20,0.45)' : 'none', position: 'relative', zIndex: mine ? 2 : 1,
+                transform: 'translateY(' + (mine ? drag.dy : shift(j)) + 'px)', transition: mine ? 'none' : 'transform 160ms ease' }}>
+              <button type="button" onPointerDown={(e) => down(e, id)} onPointerMove={moveP} onPointerUp={up} onPointerCancel={up} aria-label={'Drag ' + r.name}
+                style={{ ...wBtn, width: 34, height: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', cursor: mine ? 'grabbing' : 'grab', flexShrink: 0 }}><Ic d={IP.grip} size={18} c={WM.ink3} sw={3} /></button>
+              {ph ? <MealPhotoThumb p={ph} size={40} radius={10} /> : <span style={{ width: 40, height: 40, borderRadius: 10, background: slot ? slot.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{slot && <Ic d={IP[slot.icon]} size={16} c={slot.ink} />}</span>}
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <span style={{ fontSize: 14, fontWeight: 500, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
+                {featured ? <span style={{ alignSelf: 'flex-start', fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 7px' }}>Meal photo</span>
+                  : <span style={{ fontSize: 11.5, color: WM.ink3 }}>{ph ? 'Has a photo' : 'No photo'}</span>}
+              </span>
+              {j > 0 && <button type="button" onClick={() => moveTo(id, 0)} aria-label={'Move ' + r.name + ' to the top'} style={{ ...wBtn, width: 38, height: 38, borderRadius: 19, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.totop} size={15} c={WM.clay2} sw={2} /></button>}
+            </div>
+          );
+        })}
+      </div>
+      <button type="button" onClick={onDone} style={{ ...wBtn, alignSelf: 'flex-end', minHeight: 36, padding: '0 16px', borderRadius: 18, background: WM.ink, color: WM.cream, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}><Ic d={IP.check} size={13} c={WM.cream} sw={2.2} />Done</button>
+    </div>
+  );
+}
 // a meal (everything together) and a product (one food, logged by the serving)
 function KeepChoices({ onMeal, onProduct, mealSub, productSub, title }) {
   const card = (onClick, icon, label, sub, bg, ink, tint) => (
@@ -6554,6 +6622,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   const [metricAdding, setMetricAdding] = React.useState(null);
   const [hideUsual, hiddenNote] = useHideUsual();
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
+  const [reorderSlot, setReorderSlot] = React.useState(null); // the meal whose foods are being put in order
   const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
   const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
   const [saveName, setSaveName] = React.useState('');
@@ -6642,6 +6711,15 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
 
   const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
+  // the foods in each meal in the order you put them (the top one's photo is the meal's photo)
+  const slotRows = (k) => intakeOrderRows(dayRows.filter(r => r.slot === k), intake.settings, viewDay, k);
+  const saveItemOrder = (k, ids) => {
+    const cur = { ...((intake.settings && intake.settings.itemOrder) || {}) };
+    cur[viewDay + '|' + k] = ids;
+    const next = {};
+    Object.keys(cur).sort().slice(-150).forEach(x => { next[x] = cur[x]; }); // the latest days only
+    intake.saveSettings({ itemOrder: next });
+  };
   const t = totals[viewDay] || {};
   const G = intakeGoals(intake);
   const mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
@@ -6780,7 +6858,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
           <button onClick={() => setScreen({ kind: 'log', slot: slotForNow(), tab: 'saved' })} style={{ ...wBtn, minHeight: 36, display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: WM.clay2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.clay2} />Saved meals</button>
         </div>
         {SLOTS.map(s => {
-          const rows = dayRows.filter(r => r.slot === s.k);
+          const rows = slotRows(s.k);
           const tot = sumN(rows)[mk];
           const known = rows.some(r => r.n && r.n[mk] != null);
           const open = openSlot === s.k && rows.length > 0;
@@ -6837,6 +6915,15 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
               )}
               <FlCollapse open={open}>
                 <div style={{ borderTop: '1px solid ' + WM.line2, padding: '6px 12px 12px' }}>
+                  {reorderSlot === s.k ? (
+                    <IntakeItemReorder rows={rows} photoOf={(r) => intake.photosOk ? itemPhotos(r, rows)[0] || null : null} cover={coverPh} slot={s}
+                      onChange={(ids) => saveItemOrder(s.k, ids)} onDone={() => setReorderSlot(null)} />
+                  ) : <React.Fragment>
+                  {rows.length > 1 && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '0 0 -2px' }}>
+                      <button onClick={() => setReorderSlot(s.k)} aria-label={'Reorder ' + s.label} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: WM.peach4, display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: WM.clay2 }}><Ic d={IP.sort} size={13} c={WM.clay2} sw={1.8} />Reorder</button>
+                    </div>
+                  )}
                   <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column' }}>
                     {rows.map((r, i) => {
                       const q = Number(r.qty) || 1;
@@ -6856,6 +6943,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
                       );
                     })}
                   </div>
+                  </React.Fragment>}
                   {fromPlace && (openFrom
                     ? <button onClick={openFrom} style={{ ...wBtn, textAlign: 'left', fontSize: 12.5, color: WM.clay2, fontWeight: 600, minHeight: 36, paddingLeft: 54 }}>From your {placeName || 'visit'} →</button>
                     : <div style={{ fontSize: 12.5, color: WM.ink3, minHeight: 36, paddingLeft: 54, display: 'flex', alignItems: 'center' }}>{'From ' + (placeName || 'a visit')}</div>)}
