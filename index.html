@@ -7288,7 +7288,7 @@ const PRODUCT_SAMPLES = [
   {
     id: 'sample-ensure-plus', sample: true, core: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
     n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
-    note: 'From the Singapore pack label (per 237 ml). Vitamin A is 692 IU retinol + 692 IU beta-carotene, counted as 277 µg RE. Fibre isn’t listed on the pack.',
+    note: 'From the Singapore pack label (per 237 ml). Vitamin A is the one value given in IU: 692 IU retinol × 0.3 = 207.6 µg, plus 692 IU beta-carotene × 0.6 = 415.2 µg beta-carotene ÷ 6 = 69.2 µg, so 276.8 ≈ 277 µg RE. Everything else is as printed. Fibre isn’t listed on the pack, so it stays blank.',
   },
   {
     id: 'sample-resource-2', sample: true, name: 'Resource 2.0 (vanilla)', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
@@ -7324,9 +7324,14 @@ function intakeProducts(intake) {
   const replaced = mine.map(p => p.fromSample).filter(Boolean);
   const samples = PRODUCT_SAMPLES.filter(s => !hidden.includes(s.id) && !replaced.includes(s.id));
   // copies of a sample made before fluid (ml) was tracked pick up the sample's ml
+  // and your copy of a built-in (Ensure Plus, Clear Whey) gets any label value it's missing,
+  // so a copy made from older numbers never shows a blank where the label has one
   const withMl = mine.map(p => {
-    const smp = p.fromSample && (!p.n || p.n.fluid == null) ? PRODUCT_SAMPLES.find(x => x.id === p.fromSample) : null;
-    return smp && smp.n.fluid != null ? { ...p, n: { ...(p.n || {}), fluid: smp.n.fluid } } : p;
+    const smp = p.fromSample ? PRODUCT_SAMPLES.find(x => x.id === p.fromSample) : null;
+    if (!smp) return p;
+    const n = { ...(p.n || {}) }; let fill = false;
+    Object.keys(smp.n).forEach(k => { if ((n[k] == null || n[k] === '') && (smp.core || k === 'fluid')) { n[k] = smp.n[k]; fill = true; } });
+    return fill ? { ...p, n } : p;
   });
   return withMl.concat(friends, samples);
 }

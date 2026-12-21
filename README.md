@@ -48,6 +48,13 @@ Without it, Share shares the Daily summary until you stop, as before.
 "MyProtein Clear Whey (Peach Tea)" everywhere it's stored: logged items, saved meals, your copies of the
 product and hidden one-tap suggestions.
 
+`fix_ensure.sql` (one-off) puts the Singapore pack label's numbers on every stored Ensure Plus
+(vanilla): logged food past and present (totals follow the number of packs), saved meals, visit dishes
+and your own copy of the item. A logged food keeps the numbers it had when logged, so Ensure logged
+before the label was added (18 Dec 2026) had no vitamin A, sodium, potassium, vitamin K, iron or
+phosphorus. The file lists every value and the one IU conversion (vitamin A). Your copy of a built-in
+item now also fills any value it's missing from the label.
+
 `meal_photos.sql` then `item_photos.sql` (run after `intake.sql`) turn on food photos. A photo belongs
 to what you ate: each item in Intake can have its own (add one while logging, or from the item's sheet),
 and on a visit each dish can, with a tick for "Include in review?" (only those show in the review).
