@@ -1,0 +1,110 @@
+const { open } = require('./lib.cjs');
+// The built-in Ensure Plus and Resource 2.0 match their pack labels (checked line by line against
+// photos, 21 Dec 2026), and pasting either label gives the same numbers: both of Ensure's vitamin A
+// lines (palmitate 0.3 µg/IU + beta-carotene 0.1 µg RE/IU), vitamin D 159 IU ÷ 40, copper in mcg.
+const ENS = `Energy kcal 150 356
+Energy kJ 632 1497
+Protein g 6.25 14.81
+Fat g 4.92 11.66
+Saturated fatty acids g 0.59 1.40
+Monounsaturated fatty acids g 2.25 5.33
+Polyunsaturated fatty acids g 0.95 2.25
+Linoleic acid (Omega-6) g 0.84 1.99
+a-Linolenic acid (Omega-3) mg 105 249
+Trans fatty acids g 0.02 0.05
+Cholesterol mg 3 7
+Carbohydrate g 20.20 47.9
+Sugars g 4.8 11.4
+Sucrose g 2.45 5.81
+Lactose g <0.2 <0.5
+Vitamin A (Palmitate) IU 292 692
+Vitamin A (Beta Carotene) IU 292 692
+Vitamin D3 IU 67 159
+Vitamin E IU 3.6 8.5
+Vitamin K1 mcg 12 28
+Vitamin C mg 12 28
+Folic acid mcg 33 78
+Vitamin B1 mg 0.15 0.36
+Vitamin B2 mg 0.27 0.64
+Vitamin B6 mg 0.27 0.64
+Vitamin B12 mcg 0.65 1.54
+Niacin mg NE 2.6 6.2
+Pantothenic acid mg 1.1 2.6
+Biotin mcg 6.0 14
+Choline mg 55 130
+Sodium mg 120 284
+Potassium mg 200 474
+Chloride mg 110 261
+Calcium mg 117 277
+Phosphorus mg 92 218
+Magnesium mg 30 71
+Iron mg 2.1 5.0
+Zinc mg 1.6 3.8
+Manganese mg 0.50 1.2
+Copper mcg 180 427
+Iodine mcg 22 52
+Selenium mcg 8.3 19.7
+Chromium mcg 7.5 17.8
+Molybdenum mcg 16 38`;
+const RES = `Energy kcal 200 400
+Energy kJ 840 1680
+Fat g 8.7 17.4
+Saturates g 1.1 2.2
+Monounsaturates g 5.0 10
+Polyunsaturates g 2.3 4.6
+Carbohydrate g 21.4 42.8
+Sugars g 5.6 11.2
+Fibre g 0.0 0.0
+Protein g 9.0 18
+Sodium mg 110 220
+Potassium mg 190 380
+Chloride mg 100 200
+Calcium mg 175 350
+Phosphorus mg 120 240
+Magnesium mg 20 40
+Iron mg 1.3 2.6
+Zinc mg 1.4 2.8
+Copper mg 0.15 0.30
+Manganese µg 280 560
+Fluoride mg 0.075 0.15
+Selenium µg 6.2 12.4
+Chromium µg 3.2 6.4
+Molybdenum µg 8.7 17.4
+Iodine µg 16 32
+Vitamin A µg RE 144 288
+Vitamin D µg 1.7 3.4
+Vitamin E mg TE 3.5 7.0
+Vitamin K µg 13 26
+Vitamin C mg 15 30
+Thiamin mg 0.17 0.34
+Riboflavin mg 0.19 0.38
+Niacin mg 0.80 1.60
+Niacin equivalent mg NE 2.6 5.2
+Vitamin B6 mg 0.30 0.60
+Folic acid µg 35 70
+Vitamin B12 µg 0.27 0.54
+Biotin µg 6.1 12.2
+Pantothenic acid mg 0.77 1.54`;
+(async () => {
+  const t = await open(); const { check } = t;
+  const ENSURE = { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 };
+  const RESOURCE = { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 };
+  const r = await t.pg.evaluate(([a, b]) => {
+    const out = {};
+    for (const [nm, txt] of [['ensure', a], ['resource', b]]) { const p = parseLabelText(txt); out[nm] = { col: labelColumn(p, 1), per100: labelColumn(p, 0), skipped: p.skipped }; }
+    out.samples = {}; PRODUCT_SAMPLES.forEach(x => { out.samples[x.id] = x.n; });
+    return out;
+  }, [ENS, RES]);
+  const same = (a, b, skip) => { const bad = []; Object.keys(b).forEach(k => { if (skip && skip.includes(k)) return; if (Math.abs(Number(a[k]) - b[k]) > 1e-9) bad.push(k + ': ' + a[k] + ' ≠ ' + b[k]); }); Object.keys(a).forEach(k => { if (!(k in b)) bad.push(k + ' extra'); }); return bad; };
+  let bad = same(r.samples['sample-ensure-plus'], ENSURE);
+  check('E1 built-in Ensure Plus = the pack, every value', !bad.length, bad);
+  bad = same(r.samples['sample-resource-2'], RESOURCE);
+  check('R1 built-in Resource 2.0 = the bottle, every value', !bad.length, bad);
+  bad = same(r.ensure.col, ENSURE, ['fluid']);
+  check('E2 pasting the Ensure label gives the same (both vitamin A lines, D from IU, copper from mcg)', !bad.length && r.ensure.col.fluid == null, bad);
+  check('E3 per 100 ml too: vitamin A 292 IU × 0.3 + 292 IU × 0.1 = 116.8 µg', r.ensure.per100.vita === 116.8 && r.ensure.per100.vitd === 1.675 && r.ensure.per100.copper === 0.18, r.ensure.per100);
+  bad = same(r.resource.col, RESOURCE, ['fluid']);
+  check('R2 pasting the Resource label gives the same (manganese from µg)', !bad.length, bad);
+  check('no app errors', !t.errs.length, t.errs);
+  await t.b.close();
+})();

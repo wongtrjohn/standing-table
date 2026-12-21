@@ -7287,13 +7287,14 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
 const PRODUCT_SAMPLES = [
   {
     id: 'sample-ensure-plus', sample: true, core: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
-    n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.43, manganese: 1.2, vita: 277, vitd: 4, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
-    note: 'From the Singapore pack label (per 237 ml). Vitamin A is 692 IU retinol + 692 IU beta-carotene, counted as 277 µg RE. Fibre isn’t listed on the pack.',
+    // checked line by line against the pack (per 237 ml column), 21 Dec 2026
+    n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
+    note: 'From the Singapore pack label, per 237 ml, as printed except three values in other units: vitamin A 692 IU retinol (palmitate) × 0.3 = 207.6 µg, plus 692 IU beta-carotene × 0.6 = 415.2 µg beta-carotene ÷ 6 = 69.2 µg, so 276.8 µg RE; vitamin D 159 IU ÷ 40 = 3.975 µg; copper 427 mcg = 0.427 mg. Fluid is the 237 ml you drink (the pack gives no water content). Fibre isn’t listed, so it stays blank.',
   },
   {
     id: 'sample-resource-2', sample: true, name: 'Resource 2.0 (vanilla)', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
     n: { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 },
-    note: 'From the Singapore bottle label (per 200 ml).',
+    note: 'From the Singapore bottle label, per 200 ml, as printed (checked line by line, 21 Dec 2026). One unit change: manganese 560 µg = 0.56 mg. Vitamin A is already in µg RE on the label. Fluid is the 200 ml you drink; the label’s water content is 140 ml (70 g per 100 ml).',
   },
   {
     id: 'sample-resource-fruit', sample: true, name: 'Resource Fruit', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
@@ -7324,9 +7325,14 @@ function intakeProducts(intake) {
   const replaced = mine.map(p => p.fromSample).filter(Boolean);
   const samples = PRODUCT_SAMPLES.filter(s => !hidden.includes(s.id) && !replaced.includes(s.id));
   // copies of a sample made before fluid (ml) was tracked pick up the sample's ml
+  // and your copy of a built-in (Ensure Plus, Clear Whey) gets any label value it's missing,
+  // so a copy made from older numbers never shows a blank where the label has one
   const withMl = mine.map(p => {
-    const smp = p.fromSample && (!p.n || p.n.fluid == null) ? PRODUCT_SAMPLES.find(x => x.id === p.fromSample) : null;
-    return smp && smp.n.fluid != null ? { ...p, n: { ...(p.n || {}), fluid: smp.n.fluid } } : p;
+    const smp = p.fromSample ? PRODUCT_SAMPLES.find(x => x.id === p.fromSample) : null;
+    if (!smp) return p;
+    const n = { ...(p.n || {}) }; let fill = false;
+    Object.keys(smp.n).forEach(k => { if ((n[k] == null || n[k] === '') && (smp.core || k === 'fluid')) { n[k] = smp.n[k]; fill = true; } });
+    return fill ? { ...p, n } : p;
   });
   return withMl.concat(friends, samples);
 }
@@ -7499,6 +7505,7 @@ function labelUnitFactor(from, k) {
   if (!from) return 1;
   if (from === 'μg' || from === 'mcg' || from === 'ug') from = 'µg';
   if (to === 'kcal') return from === 'kj' ? 1 / 4.184 : 1;
+  // IU: vitamin D 1 µg = 40 IU; vitamin A as retinol 1 IU = 0.3 µg (beta-carotene is handled by the caller)
   if (from === 'iu') return k === 'vitd' ? 0.025 : k === 'vita' ? 0.3 : 1;
   if (from === 'kcal' || from === 'kj') return 1;
   const g = { g: 1, mg: 1e-3, 'µg': 1e-6 };
@@ -7510,8 +7517,10 @@ function parseLabelText(text) {
   const chunks = [];
   norm.split('\n').forEach(line => line.split(/;|·|,\s+(?=[A-Za-z0-9~])/).forEach(c => { if (c.trim()) chunks.push(c); }));
   const rows = {}, fromKj = {};
+  const vitA = {}; // vitamin A lines by form: retinol / beta-carotene (a label can list both)
   let salt = null;
   chunks.forEach(raw => {
+    const betaCar = /beta|β|carotene/.test(raw.toLowerCase());
     let s = raw.toLowerCase().replace(/\(\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)\s*\)/g, ' $1 ').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
     if (/\btrans\b|per\s*100|serving size|servings per/.test(s) && !/\d\s*(kcal|kj|mg|mcg|µg|g)\b/.test(s.replace(/per\s*100\s*(g|ml)/g, ''))) return;
     if (/\btrans\b/.test(s)) return;
@@ -7533,14 +7542,20 @@ function parseLabelText(text) {
     const nums = found.map(x => {
       const unit = x.unit || lineUnit;
       if (k === 'salt') return x.v * (unit === 'mg' ? 0.4 : 400);
-      return Math.round(x.v * labelUnitFactor(kj && !x.unit ? 'kj' : unit, k) * 100) / 100;
+      // beta-carotene in IU: 1 IU = 0.6 µg beta-carotene = 0.1 µg retinol equivalent (6 : 1)
+      if (k === 'vita' && unit === 'iu' && betaCar) return Math.round(x.v * 0.1 * 1000) / 1000;
+      return Math.round(x.v * labelUnitFactor(kj && !x.unit ? 'kj' : unit, k) * 1000) / 1000;
     });
     if (!nums.length) return;
+    if (k === 'vita') { const f = betaCar ? 'beta' : 'ret'; if (!vitA[f] || nums.length > vitA[f].length) vitA[f] = nums; return; }
     if (k === 'salt') { if (!salt || nums.length > salt.length) salt = nums; return; }
     // keep the fullest row; a real kcal row beats one converted from kJ
     if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; if (k === 'kcal') fromKj.kcal = kj; }
   });
   if (!rows.sodium && salt) rows.sodium = salt.map(v => Math.round(v));
+  // vitamin A: retinol + beta-carotene, both as µg retinol equivalent
+  if (vitA.ret && vitA.beta && vitA.ret.length === vitA.beta.length) rows.vita = vitA.ret.map((v, i) => Math.round((v + vitA.beta[i]) * 100) / 100);
+  else if (vitA.ret || vitA.beta) rows.vita = vitA.ret || vitA.beta;
   const cols = Object.keys(rows).reduce((mx, k) => Math.max(mx, rows[k].length), 0);
   // a row with a different number of values than the table can't be placed in a column
   const skipped = [];
