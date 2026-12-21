@@ -48,12 +48,15 @@ Without it, Share shares the Daily summary until you stop, as before.
 "MyProtein Clear Whey (Peach Tea)" everywhere it's stored: logged items, saved meals, your copies of the
 product and hidden one-tap suggestions.
 
-`fix_ensure.sql` (one-off) puts the Singapore pack label's numbers on every stored Ensure Plus
-(vanilla): logged food past and present (totals follow the number of packs), saved meals, visit dishes
-and your own copy of the item. A logged food keeps the numbers it had when logged, so Ensure logged
-before the label was added (18 Dec 2026) had no vitamin A, sodium, potassium, vitamin K, iron or
-phosphorus. The file lists every value and the one IU conversion (vitamin A). Your copy of a built-in
-item now also fills any value it's missing from the label.
+`fix_ensure_resource.sql` (one-off) puts the pack labels' numbers on every stored Ensure Plus (vanilla)
+and Resource 2.0 (vanilla): logged food past and present (totals follow how many you logged), saved
+meals, visit dishes and your own copies of the items. A logged food keeps the numbers it had when
+logged, so ones logged before the labels were added (18 Dec 2026) had the website panels' numbers
+(Ensure: no vitamin A, sodium, potassium, vitamin K, iron or phosphorus). Both were checked line by
+line against photos of the packs on 21 Dec 2026; the file lists every value and each conversion
+(Ensure's vitamin A and D from IU, copper and manganese from µg). Your copy of a built-in item also
+fills any value it's missing from the label. Pasting a label now adds both vitamin A lines (retinol and
+beta-carotene, each at its own IU rate) and keeps 3 decimals.
 
 `meal_photos.sql` then `item_photos.sql` (run after `intake.sql`) turn on food photos. A photo belongs
 to what you ate: each item in Intake can have its own (add one while logging, or from the item's sheet),
