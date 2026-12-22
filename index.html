@@ -7417,23 +7417,19 @@ function intakeMetricSuggestion(intake, k, g) {
   if (g.type === 'max') return cands.sort((a, b) => a.v - b.v)[0];                                // the least of what you limit
   return cands[0];                                                                                 // your usual
 }
-function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hiddenNote, isToday }) {
-  const n = NUT[k];
+// the foods that add to one metric, the most first, and how many have no number for it: under the
+// ring, and under each goal in a Daily summary (yours, or one shared with you)
+function MetricFoods({ k, rows }) {
+  const n = NUT[k], label = n.short === 'kcal' ? 'Calories' : n.label;
   const items = rows.filter(r => r.n && r.n[k] != null && Number(r.n[k]) > 0).sort((a, b) => Number(b.n[k]) - Number(a.n[k]));
   const top = items.length ? Number(items[0].n[k]) : 0;
   const unknown = rows.filter(r => !r.n || r.n[k] == null).length;
-  const sug = intakeMetricSuggestion(intake, k, g);
-  const label = n.short === 'kcal' ? 'Calories' : n.label;
   return (
-    <div style={{ width: '100%', boxSizing: 'border-box', background: WM.cream, borderRadius: 20, padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} size={28} /><span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{label + (isToday ? ' today' : ' that day')}</span></span>
-        <span style={{ fontSize: 12.5, color: WM.ink3, whiteSpace: 'nowrap' }}>{intakeMainAmt(v || 0, k) + ' · ' + GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k)}</span>
-      </div>
+    <React.Fragment>
       {items.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, fontStyle: 'italic', fontFamily: WM_SERIF }}>{'Nothing logged with ' + label.toLowerCase() + ' yet.'}</span>}
-      <div className="fl-stagger" style={{ display: 'flex', flexDirection: 'column' }}>
+      <div className="fl-stagger" role="list" aria-label={'What adds to ' + label.toLowerCase()} style={{ display: 'flex', flexDirection: 'column' }}>
         {items.map((r, i) => (
-          <div key={r.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+          <div key={r.id || i} role="listitem" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3 }}>{SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
@@ -7444,6 +7440,20 @@ function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hi
         ))}
       </div>
       {unknown > 0 && <span style={{ fontSize: 11.5, color: WM.ink3 }}>{unknown + (unknown === 1 ? ' food has' : ' foods have') + ' no number for ' + label.toLowerCase() + ', so it may be higher.'}</span>}
+    </React.Fragment>
+  );
+}
+function IntakeMetricPanel({ intake, k, g, v, rows, onLog, adding, hideUsual, hiddenNote, isToday }) {
+  const n = NUT[k];
+  const sug = intakeMetricSuggestion(intake, k, g);
+  const label = n.short === 'kcal' ? 'Calories' : n.label;
+  return (
+    <div style={{ width: '100%', boxSizing: 'border-box', background: WM.cream, borderRadius: 20, padding: '14px 14px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} size={28} /><span style={{ fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600, color: WM.ink }}>{label + (isToday ? ' today' : ' that day')}</span></span>
+        <span style={{ fontSize: 12.5, color: WM.ink3, whiteSpace: 'nowrap' }}>{intakeMainAmt(v || 0, k) + ' · ' + GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k)}</span>
+      </div>
+      <MetricFoods k={k} rows={rows} />
       {sug && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px dashed ' + WM.line }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: WM.clay2 }}><Ic d={IP.bolt} size={12} c={WM.clay2} sw={1.9} />One-tap add</span>
@@ -9860,8 +9870,9 @@ function PlaceCardSheet({ spot, api, who, onClose }) {
     </WSheet>
   );
 }
-function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who, spots, placesApi }) {
+function IntakeDayBody({ s, rows, isToday, children, order, onOrder, photoFor, who, spots, placesApi }) {
   const [info, setInfo] = React.useState(null); // a food in someone else's log, opened to read
+  const [metric, setMetric] = React.useState(null); // the goal opened to see which foods add to it
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
   // every food with a picture, so the viewer can swipe through the day
@@ -9870,15 +9881,20 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who, sp
   const openPic = (it) => viewPhotos(pics.map((x, i) => ({ id: 'd:' + i + x.it.name, t: x.src, f: photoFullFromThumb(x.src), dish: x.it.name })), pics.findIndex(x => x.it === it));
   const mainMet = s.main.st.state === 'met';
   const goalRow = (x) => {
-    const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
+    const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u, on = metric === x.k;
+    const label = NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label, amt = x.v == null ? '—' : fmtAmt(x.v, x.k) + u, goal = GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u;
     return (
-      <div key={x.k} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34 }}>
-        <Ic d={IP[NUT[x.k].icon] || IP.leaf} size={16} c={x.st.color} sw={1.8} />
-        <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label}</span>
-        <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{(x.st.state === 'met' || x.st.state === 'over') && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{x.v == null ? '—' : fmtAmt(x.v, x.k) + u}</span>
-          <span style={{ fontSize: 10.5, color: WM.ink3 }}>{GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u}</span>
-        </span>
+      <div key={x.k}>
+        <button type="button" onClick={() => setMetric(on ? null : x.k)} aria-expanded={on} aria-label={label + ' ' + (x.v == null ? 'no number yet' : amt) + ', ' + goal + (x.st.state === 'met' ? ', met' : x.st.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, textAlign: 'left', color: WM.ink }}>
+          <Ic d={IP[NUT[x.k].icon] || IP.leaf} size={16} c={x.st.color} sw={1.8} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: on ? 600 : 400, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+          <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{(x.st.state === 'met' || x.st.state === 'over') && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{amt}</span>
+            <span style={{ fontSize: 10.5, color: WM.ink3 }}>{goal}</span>
+          </span>
+          <FlChev open={on} size={11} c={WM.ink3} sw={2} />
+        </button>
+        <FlCollapse open={on}><div style={{ background: WM.cream, borderRadius: 16, padding: '6px 12px 10px', margin: '2px 0 8px', display: 'flex', flexDirection: 'column', gap: 8 }}><MetricFoods k={x.k} rows={rows} /></div></FlCollapse>
       </div>
     );
   };
@@ -9952,7 +9968,7 @@ function IntakeDaySummary({ intake, placesApi, day, rows, isToday, onLinks }) {
       <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': ' + (rows.length ? 'main goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
         {rows.length ? (
-          <IntakeDayBody s={s} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder}>
+          <IntakeDayBody s={s} rows={rows} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder}>
             <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
               <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
             </button>
@@ -10295,7 +10311,7 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore, embedded
         return (
           <section key={day} style={{ margin: '0 16px 10px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
             <IntakeFoldHead title={day === today ? 'Today' : dayLabel(day)} sub={intakeMainAmt(s.t[mk] || 0, mk) + ' · goal ' + (met ? 'met' : 'not met')} open={on} onClick={() => setOpen(on ? null : day)} label={dayLabel(day) + ': main goal ' + (met ? 'met' : 'not met') + '. ' + (on ? 'Hide' : 'Show')} />
-            <FlCollapse open={on}><IntakeDayBody s={s} spots={placesApi ? intakeDaySpots(byDay[day], (r) => intakeFriendSpot(r, data.places, placesApi)) : []} placesApi={placesApi} order={order} onOrder={setOrder} who={first || 'They'} photoFor={(nm) => { const pp = data.goals && data.goals.pp; return pp && typeof pp === 'object' ? pp[String(nm || '').trim().toLowerCase()] || null : null; }} /></FlCollapse>
+            <FlCollapse open={on}><IntakeDayBody s={s} rows={byDay[day]} spots={placesApi ? intakeDaySpots(byDay[day], (r) => intakeFriendSpot(r, data.places, placesApi)) : []} placesApi={placesApi} order={order} onOrder={setOrder} who={first || 'They'} photoFor={(nm) => { const pp = data.goals && data.goals.pp; return pp && typeof pp === 'object' ? pp[String(nm || '').trim().toLowerCase()] || null : null; }} /></FlCollapse>
           </section>
         );
       })}

@@ -44,6 +44,9 @@ product’s picture; a food icon otherwise; tap a picture to see it big and swip
 offers to share yours back. A notification that someone shared opens Intake with Social open on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
+In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
+most first, just as tapping a metric under the ring does.
+
 Staying up to date: closed and opened again, the app loads everything fresh, and as it opens it reads `version.json`
 (written by the build): if an older saved copy was what loaded, it loads itself again at once. Only minimised, it never
 reloads, so your place is kept: coming back quietly fetches a friend's latest summary, tries again any food picture that
