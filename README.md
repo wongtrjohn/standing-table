@@ -44,6 +44,12 @@ product’s picture; a food icon otherwise; tap a picture to see it big and swip
 offers to share yours back. A notification that someone shared opens Intake with Social open on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
+`summary_places.sql` (run after `social.sql`) lets someone who shares their Daily summary also show
+the places they ate at: name, cuisine, area, address, price, website and hours, each opening a card
+with **Add to wishlist**. It's a switch per person, off for everyone already shared with. Scores,
+notes and spending are never sent, and share links never carry places. Without it, a friend's
+summary shows no places; your own always does.
+
 `rename_clear_whey.sql` (one-off) renames food logged as "Clear Whey Isolate (Peach Tea)" to
 "MyProtein Clear Whey (Peach Tea)" everywhere it's stored: logged items, saved meals, your copies of the
 product and hidden one-tap suggestions.
@@ -160,7 +166,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql` and `social.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
