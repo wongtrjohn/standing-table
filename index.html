@@ -109,6 +109,9 @@
   .fl-collapse{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .24s ease;}
   .fl-collapse[data-open="1"]{grid-template-rows:1fr;opacity:1;}
   .fl-collapse>div{overflow:hidden;min-height:0;}
+  @keyframes flSpin{to{transform:rotate(360deg);}}
+  .fl-spin{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex-shrink:0;animation:flSpin .7s linear infinite;}
+  @media (prefers-reduced-motion:reduce){.fl-spin{animation-duration:2.4s;}}
   .fl-chev{display:inline-flex;transition:transform .3s cubic-bezier(.2,.8,.2,1);}
   .fl-chev[data-open="1"]{transform:rotate(180deg);}
   /* list rows arrive one after another */
@@ -2904,6 +2907,27 @@ async function cloudUploadPhotos(uid, photos) {
   return out;
 }
 
+// a second copy of a stored photo, made inside the storage (nothing passes through the phone);
+// where that isn't allowed, downloaded and uploaded again
+async function cloudCopyPhoto(uid, url) {
+  const from = cloudPhotoPath(url);
+  if (from) {
+    const ext = (from.match(/\.(webp|jpe?g|png)$/i) || ['.jpg'])[0].toLowerCase();
+    const to = uid + '/' + crypto.randomUUID() + ext;
+    try {
+      const { error } = await sb.storage.from('photos').copy(from, to);
+      if (!error) return SUPA_URL + '/storage/v1/object/public/photos/' + to;
+    } catch (e) { /* below */ }
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('photo unreachable');
+  const blob = await window.photoEnsureSmall(await res.blob(), window.PHOTO_PLACE);
+  const path = uid + '/' + crypto.randomUUID() + (blob.type === 'image/webp' ? '.webp' : '.jpg');
+  const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: blob.type || 'image/jpeg', cacheControl: PHOTO_CACHE, upsert: false });
+  if (error) throw error;
+  return SUPA_URL + '/storage/v1/object/public/photos/' + path;
+}
+
 // ── Meal photos (visits and Intake meals): [{ id, t: thumbnail url, f: full url, dish }] ──
 // Both files go in photos/<user id>/meals/. Needs supabase/meal_photos.sql.
 async function uploadMealPhoto(uid, shrunk) {
@@ -4404,25 +4428,20 @@ const social = {
       }),
     }));
   },
+  // what's on these shared lists already (just enough to recognise a place)
+  async fetchOnTables(tableIds) {
+    if (!tableIds || !tableIds.length) return [];
+    const { data, error } = await window.sb.from('shared_places').select('id,table_id,name,address').in('table_id', tableIds);
+    if (error) throw error;
+    return data || [];
+  },
   async copyPlaceToTable(tableId, p, uid) {
     // duplicate the photo FILES, not just their URLs — otherwise deleting the
     // journal original deletes the storage file and breaks the table's copy
-    const dataUrls = [];
-    for (const u of (p.photos || []).filter(x => typeof x === 'string' && !x.startsWith('data:'))) {
-      try {
-        const blob = await (await fetch(u)).blob();
-        dataUrls.push(await new Promise((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result);
-          r.onerror = rej;
-          r.readAsDataURL(blob);
-        }));
-      } catch (e) { /* photo unreachable — copy the place without it */ }
-    }
-    let photos = [];
-    try { photos = await window.cloudUploadPhotos(uid, dataUrls); } catch (e) { photos = []; }
+    const own = (p.photos || []).filter(x => typeof x === 'string' && !x.startsWith('data:'));
+    let photos = (await Promise.all(own.map(u => cloudCopyPhoto(uid, u).catch(() => null)))).filter(Boolean);
     // if duplicating the files failed, share the original URLs rather than no photo
-    if (!photos.length) photos = (p.photos || []).filter(x => typeof x === 'string' && x.indexOf('data:') !== 0);
+    if (!photos.length) photos = own;
 
     const { data: sp, error } = await window.sb.from('shared_places').insert({
       table_id: tableId, name: p.name, cuisine: p.cuisine, hood: p.hood, address: p.address,
@@ -11622,18 +11641,69 @@ function journalMatch(journal, sp) {
 // (awaited — the list row has a foreign key on places). `made` remembers copies
 // made in this run, so one restaurant picked from two lists is copied once.
 async function sharedToJournalIds(col, sps, made, org) {
-  const ids = [];
   const lk = org && org.link;
-  for (const sp of sps) {
-    const hit = (lk ? lk.journalFor(sp) : journalMatch(col.places, sp)) || journalMatch(made, sp);
-    if (hit) { ids.push(hit.id); if (lk) await lk.link(hit.id, sp.id); continue; }
-    const data = sharedToPrivate(sp);
-    const id = col.addPlaceAwait ? await col.addPlaceAwait(data) : col.addPlace(data);
-    made.push({ id, name: sp.name, address: sp.address });
-    if (lk) await lk.link(id, sp.id);
-    ids.push(id);
-  }
-  return ids;
+  const add = (sp) => { const data = sharedToPrivate(sp); return col.addPlaceAwait ? col.addPlaceAwait(data) : Promise.resolve(col.addPlace(data)); };
+  // which place each one is, decided first and in order; then a few saves at a time
+  const plan = sps.map(sp => {
+    const hit = lk ? lk.journalFor(sp) : journalMatch(col.places, sp);
+    if (hit) return { sp, id: hit.id };
+    let m = journalMatch(made, sp);
+    if (!m) { m = { name: sp.name, address: sp.address, sp }; made.push(m); }
+    return { sp, m };
+  });
+  await flPool(made.filter(m => !m.id), 4, async (m) => { m.id = await add(m.sp); });
+  await flPool(plan, 4, async (x) => { if (x.m) x.id = x.m.id; if (lk) await lk.link(x.id, x.sp.id); });
+  return plan.map(x => x.id);
+}
+// runs fn over items, n at a time; the first error is thrown once the rest have finished
+async function flPool(items, n, fn, onEach) {
+  let i = 0, done = 0, err = null;
+  const work = async () => { while (i < items.length) { const x = items[i++]; try { await fn(x); } catch (e) { err = err || e; } done++; if (onEach) onEach(done); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, work));
+  if (err) throw err;
+}
+
+// ── a button that does something once ──────────────────────────────────────
+// key → 'busy' | 'done'. A second tap does nothing while the first is still working, and a
+// finished one stays finished. On an error it can be tried again.
+function useOnce() {
+  const [st, setSt] = React.useState({});
+  const [msg, setMsg] = React.useState(null); // { ok, text }
+  const lock = React.useRef({});
+  const mark = (key, v) => setSt(o => ({ ...o, [key]: v }));
+  // fn returns the message to show, if any; keep: false when it can be done again (a tick box)
+  const go = async (key, fn, keep = true) => {
+    if (lock.current[key]) return;
+    lock.current[key] = true; setMsg(null); mark(key, 'busy');
+    try { const text = await fn(); if (text) setMsg({ ok: true, text }); mark(key, keep ? 'done' : null); if (!keep) lock.current[key] = false; }
+    catch (e) { lock.current[key] = false; mark(key, null); setMsg({ ok: false, text: (e && e.message) || 'Something went wrong. Try again.' }); }
+  };
+  return { st, msg, go, anyBusy: Object.values(st).includes('busy') };
+}
+function OnceBtn({ state, label, busy, done, onClick, dark, name }) {
+  const isDone = state === 'done', isBusy = state === 'busy';
+  return (
+    <button type="button" onClick={onClick} disabled={isDone || isBusy} aria-label={name ? (isBusy ? busy : isDone ? done : label) + ': ' + name : undefined} aria-busy={isBusy} className="kl" style={{ flexShrink: 0, minWidth: 96, minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 999, padding: '7px 13px', cursor: isDone || isBusy ? 'default' : 'pointer', whiteSpace: 'nowrap',
+      background: isDone ? 'rgba(62,107,79,0.10)' : isBusy ? 'var(--paper-2)' : dark ? 'var(--ink)' : 'var(--spot)', color: isDone ? 'var(--green)' : isBusy ? 'var(--ink-2)' : 'var(--paper)', border: '1px solid ' + (isDone ? 'rgba(62,107,79,0.35)' : isBusy ? 'var(--line)' : 'transparent') }}>
+      {isBusy && <span className="fl-spin" aria-hidden="true" />}{isBusy ? busy : isDone ? '✓ ' + done : label}
+    </button>
+  );
+}
+function OnceMsg({ msg }) { return msg ? <div className="sans" role={msg.ok ? 'status' : 'alert'} style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: msg.ok ? 'rgba(62,107,79,0.10)' : 'var(--spot-soft)', color: msg.ok ? 'var(--green)' : 'var(--spot-2)', fontSize: 13 }}>{msg.text}</div> : null; }
+// which shared lists already have a place, looked up as the sheet opens. wait() is for a tap
+// that comes before the answer.
+function useOnTables(tables) {
+  const ids = (tables || []).map(t => t.id).join();
+  const [rows, setRows] = React.useState([]);
+  const ask = React.useRef(Promise.resolve([]));
+  React.useEffect(() => {
+    let on = true;
+    ask.current = window.socialApi.fetchOnTables(ids ? ids.split(',') : []).catch(() => []);
+    ask.current.then(r => { if (on) setRows(r); });
+    return () => { on = false; };
+  }, [ids]);
+  const has = (list, tableId, p) => !!journalMatch(list.filter(r => r.table_id === tableId), p);
+  return { has: (tableId, p) => has(rows, tableId, p), missing: async (tableId, ps) => { const r = await ask.current; return ps.filter(p => !has(r, tableId, p)); }, add: (r) => { ask.current = ask.current.then(x => x.concat(r)); setRows(x => x.concat(r)); } };
 }
 
 // ── linked places: journal ↔ shared lists (supabase/links.sql) ────────────
@@ -11975,9 +12045,10 @@ function ListAddSheet({ list, user, col, org, onClose }) {
   const picked = Object.values(sel);
   const nPicked = picked.length;
 
+  const addLock = React.useRef(false);
   const add = async () => {
-    if (!nPicked || busy) return;
-    setBusy(true); setMsg(null);
+    if (!nPicked || addLock.current) return;
+    addLock.current = true; setBusy(true); setMsg(null);
     try {
       const ids = picked.filter(x => x.kind === 'j').map(x => x.p.id);
       const copied = await sharedToJournalIds(col, picked.filter(x => x.kind === 's').map(x => x.p), [], org);
@@ -11988,7 +12059,7 @@ function ListAddSheet({ list, user, col, org, onClose }) {
     } catch (e) {
       setMsg({ ok: false, text: (e && e.message) || 'Something went wrong.' });
     }
-    setBusy(false);
+    addLock.current = false; setBusy(false);
   };
 
   const chip = (key, label, count) => {
@@ -12097,14 +12168,20 @@ function BatchAddSheet({ ids, places, org, onClose }) {
   const selPlaces = (places || []).filter(p => ids.includes(p.id));
   const lists = org.lists || [];
   const tables = org.tables || [];
-  const [busy, setBusy] = React.useState(false);
-  const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
-  const [done, setDone] = React.useState({});
-  const wrap = async (fn, ok) => { setBusy(true); setMsg(null); try { await fn(); if (ok) setMsg(ok); } catch (e) { setMsg((e && e.message) || 'Something went wrong.'); } setBusy(false); };
-  const addAll = (l) => wrap(async () => { for (const id of ids) await org.addToList(l.id, id); }, 'Added ' + ids.length + ' to ' + l.name + '.');
-  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); for (const id of ids) await org.addToList(l.id, id); setNewName(''); }, 'List created with ' + ids.length + ' places.'); };
-  const copyAll = (t) => wrap(async () => { for (const p of selPlaces) await org.copyToTable(t.id, p); setDone(prev => ({ ...prev, [t.id]: true })); }, 'Copied ' + selPlaces.length + ' to ' + t.name + '.');
+  const { st, msg, go, anyBusy } = useOnce();
+  const [prog, setProg] = React.useState({}); // table → how many are copied
+  const onT = useOnTables(tables);
+  const n = ids.length, N = n + (n === 1 ? ' place' : ' places');
+  const inAll = (l) => n > 0 && ids.every(id => (l.placeIds || []).includes(id));
+  const addAll = (l) => go('l:' + l.id, async () => { await org.addManyToList(l.id, ids); return 'Added ' + N + ' to ' + l.name + '.'; });
+  const create = () => { const nm = newName.trim(); if (!nm) return; go('new', async () => { const l = await org.newList(nm); await org.addManyToList(l.id, ids); setNewName(''); return 'List created with ' + N + '.'; }, false); };
+  const copyAll = (t) => go('t:' + t.id, async () => {
+    const todo = await onT.missing(t.id, selPlaces), had = selPlaces.length - todo.length;
+    setProg(o => ({ ...o, [t.id]: [0, todo.length] }));
+    await flPool(todo, 4, async (p) => { await org.copyToTable(t.id, p); onT.add({ table_id: t.id, name: p.name, address: p.address }); }, (k) => setProg(o => ({ ...o, [t.id]: [k, todo.length] })));
+    return (todo.length ? 'Copied ' + todo.length + ' to ' + t.name + '.' : 'All of them are on ' + t.name + ' already.') + (had && todo.length ? ' ' + had + (had === 1 ? ' was' : ' were') + ' already there.' : '');
+  });
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
@@ -12123,14 +12200,14 @@ function BatchAddSheet({ ids, places, org, onClose }) {
             <div key={l.id} style={{ ...rowS }}>
               <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{l.name}</span>
               <span className="num" style={{ fontSize: 11, color: 'var(--ink-3)', marginRight: 4 }}>{(l.placeIds || []).length}</span>
-              <button onClick={() => addAll(l)} disabled={busy} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '7px 13px', cursor: 'pointer' }}>Add all</button>
+              <OnceBtn dark name={l.name} state={st['l:' + l.id] || (inAll(l) ? 'done' : null)} label="Add all" busy="Adding…" done="Added" onClick={() => addAll(l)} />
             </div>
           ))}
           {!lists.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>No lists yet — make one below.</span>}
         </div>
         <div style={{ display: 'flex', gap: 7, marginTop: 9 }}>
           <window.AFInput value={newName} onChange={e => setNewName(e.target.value)} placeholder="New list name" />
-          <button onClick={create} disabled={busy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (busy || !newName.trim()) ? 0.5 : 1 }}>Add</button>
+          <button onClick={create} disabled={anyBusy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (anyBusy || !newName.trim()) ? 0.5 : 1 }}>{st.new === 'busy' ? 'Adding…' : 'Add'}</button>
         </div>
 
         <window.KLabel style={{ marginTop: 24, display: 'block' }}>Copy all to a shared list</window.KLabel>
@@ -12138,13 +12215,13 @@ function BatchAddSheet({ ids, places, org, onClose }) {
           {tables.map(t => (
             <div key={t.id} style={{ ...rowS }}>
               <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{t.name}</span>
-              <button onClick={() => copyAll(t)} disabled={busy} className="kl" style={{ flexShrink: 0, background: done[t.id] ? 'transparent' : 'var(--spot)', color: done[t.id] ? 'var(--ink-3)' : 'var(--paper)', border: done[t.id] ? '1px solid var(--line)' : 'none', borderRadius: 999, padding: '7px 13px', cursor: 'pointer' }}>{done[t.id] ? 'Copied ✓' : 'Copy all'}</button>
+              <OnceBtn name={t.name} state={st['t:' + t.id] || (n > 0 && selPlaces.every(p => onT.has(t.id, p)) ? 'done' : null)} label="Copy all" busy={prog[t.id] && prog[t.id][1] > 1 ? 'Copying ' + Math.min(prog[t.id][0] + 1, prog[t.id][1]) + ' of ' + prog[t.id][1] + '…' : 'Copying…'} done="Copied" onClick={() => copyAll(t)} />
             </div>
           ))}
           {!tables.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>You're not at any shared lists yet.</span>}
         </div>
 
-        {msg && <div className="sans" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>}
+        <OnceMsg msg={msg} />
       </div>
     </div>
   );
@@ -12156,15 +12233,17 @@ function BatchAddSheet({ ids, places, org, onClose }) {
 function BatchAddSharedSheet({ places, org, col, onClose }) {
   const sel = places || [];
   const lists = org.lists || [];
-  const [busy, setBusy] = React.useState(false);
-  const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
-  const wrap = async (fn, ok) => { setBusy(true); setMsg(null); try { await fn(); if (ok) setMsg(ok); } catch (e) { setMsg((e && e.message) || 'Something went wrong.'); } setBusy(false); };
-  // copy into the journal (with MY verdict), reusing a journal place that's already there
-  const toJournal = () => sharedToJournalIds(col, sel, [], org);
-  const addJournal = () => wrap(async () => { await toJournal(); }, 'Added ' + sel.length + ' to your journal.');
-  const addList = (l) => wrap(async () => { await org.addManyToList(l.id, await toJournal()); }, 'Added ' + sel.length + ' to ' + l.name + '.');
-  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); await org.addManyToList(l.id, await toJournal()); setNewName(''); }, 'List created with ' + sel.length + (sel.length === 1 ? ' place.' : ' places.')); };
+  const { st, msg, go, anyBusy } = useOnce();
+  const N = sel.length + (sel.length === 1 ? ' place' : ' places');
+  // copy into the journal (with MY verdict), reusing a journal place that's already there.
+  // One at a time: two lists tapped together share the copies the first one makes
+  const chain = React.useRef(Promise.resolve());
+  const toJournal = () => { const run = chain.current.catch(() => {}).then(() => sharedToJournalIds(colRef.current, sel, [], org)); chain.current = run; return run; };
+  const colRef = React.useRef(col); colRef.current = { ...col, places: col.latest ? col.latest() : col.places };
+  const addJournal = () => go('j', async () => { await toJournal(); return 'Added ' + N + ' to your journal.'; });
+  const addList = (l) => go('l:' + l.id, async () => { await org.addManyToList(l.id, await toJournal()); return 'Added ' + N + ' to ' + l.name + '.'; });
+  const create = () => { const nm = newName.trim(); if (!nm) return; go('new', async () => { const l = await org.newList(nm); await org.addManyToList(l.id, await toJournal()); setNewName(''); return 'List created with ' + N + '.'; }, false); };
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
@@ -12183,7 +12262,7 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
         <window.KLabel style={{ marginTop: 18, display: 'block' }}>My journal</window.KLabel>
         <div style={{ ...rowS, marginTop: 9 }}>
           <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>Add all to my journal</span>
-          <button onClick={addJournal} disabled={busy} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '7px 13px', cursor: 'pointer', opacity: busy ? 0.5 : 1 }}>Add all</button>
+          <OnceBtn dark name="My journal" state={st.j} label="Add all" busy="Adding…" done="Added" onClick={addJournal} />
         </div>
 
         <window.KLabel style={{ marginTop: 22, display: 'block' }}>Add all to a list</window.KLabel>
@@ -12192,17 +12271,17 @@ function BatchAddSharedSheet({ places, org, col, onClose }) {
             <div key={l.id} style={{ ...rowS }}>
               <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{l.name}</span>
               <span className="num" style={{ fontSize: 11, color: 'var(--ink-3)', marginRight: 4 }}>{(l.placeIds || []).length}</span>
-              <button onClick={() => addList(l)} disabled={busy} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 999, padding: '7px 13px', cursor: 'pointer', opacity: busy ? 0.5 : 1 }}>Add all</button>
+              <OnceBtn dark name={l.name} state={st['l:' + l.id]} label="Add all" busy="Adding…" done="Added" onClick={() => addList(l)} />
             </div>
           ))}
           {!lists.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>No lists yet — make one below.</span>}
         </div>
         <div style={{ display: 'flex', gap: 7, marginTop: 9 }}>
           <window.AFInput value={newName} onChange={e => setNewName(e.target.value)} placeholder="New list name" />
-          <button onClick={create} disabled={busy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (busy || !newName.trim()) ? 0.5 : 1 }}>Add</button>
+          <button onClick={create} disabled={anyBusy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (anyBusy || !newName.trim()) ? 0.5 : 1 }}>{st.new === 'busy' ? 'Adding…' : 'Add'}</button>
         </div>
 
-        {msg && <div className="sans" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>}
+        <OnceMsg msg={msg} />
       </div>
     </div>
   );
@@ -12212,23 +12291,23 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
   // fresh: the place was just added, so this asks whether to put it on a list too.
   // Actions wait for its save (lists point at the saved row; copies need its uploaded photos).
   const place = (latest && latest()) || place0;
-  const [busy, setBusy] = React.useState(false);
-  const [msg, setMsg] = React.useState(null);
   const [newName, setNewName] = React.useState('');
-  const [copied, setCopied] = React.useState({});
+  const { st, msg, go, anyBusy } = useOnce();
   const lists = org.lists || [];
   const tables = org.tables || [];
   const inList = (l) => (l.placeIds || []).includes(place.id);
-  const wrap = async (fn, ok) => {
-    setBusy(true); setMsg(null);
-    try { if (ready) await ready(); await fn(); if (ok) setMsg(ok); }
-    catch (e) { setMsg((e && e.message) || 'Something went wrong.'); }
-    setBusy(false);
-  };
-  const toggle = (l) => wrap(() => inList(l) ? org.removeFromList(l.id, place.id) : org.addToList(l.id, place.id));
-  const create = () => { if (!newName.trim()) return; wrap(async () => { const l = await org.newList(newName.trim()); await org.addToList(l.id, place.id); setNewName(''); }, 'List created.'); };
-  const copy = (t) => wrap(async () => { await org.copyToTable(t.id, (latest && latest()) || place); setCopied(prev => ({ ...prev, [t.id]: true })); });
-  const picked = lists.filter(inList).length + Object.keys(copied).length;
+  const onT = useOnTables(tables);
+  const saved = async () => { if (ready) await ready(); };
+  const toggle = (l) => { const was = inList(l); go('l:' + l.id, async () => { await saved(); await (was ? org.removeFromList(l.id, place.id) : org.addToList(l.id, place.id)); }, false); };
+  const create = () => { const nm = newName.trim(); if (!nm) return; go('new', async () => { await saved(); const l = await org.newList(nm); await org.addToList(l.id, place.id); setNewName(''); return 'List created.'; }, false); };
+  const copy = (t) => go('t:' + t.id, async () => {
+    await saved();
+    const p = (latest && latest()) || place;
+    if (!(await onT.missing(t.id, [p])).length) return 'It’s on ' + t.name + ' already.';
+    await org.copyToTable(t.id, p);
+    onT.add({ table_id: t.id, name: p.name, address: p.address });
+  });
+  const picked = lists.filter(inList).length + tables.filter(t => st['t:' + t.id] === 'done').length;
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%', cursor: 'pointer', textAlign: 'left' };
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
@@ -12246,19 +12325,21 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
         <window.KLabel style={{ marginTop: 18, display: 'block' }}>My Lists</window.KLabel>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
           {lists.map(l => (
-            <button key={l.id} onClick={() => toggle(l)} disabled={busy} style={rowS}>
+            <button key={l.id} onClick={() => toggle(l)} disabled={st['l:' + l.id] === 'busy'} aria-busy={st['l:' + l.id] === 'busy'} aria-pressed={inList(l)} style={rowS}>
               <span style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, border: '1px solid ' + (inList(l) ? 'var(--spot)' : 'var(--line)'), background: inList(l) ? 'var(--spot)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 {inList(l) ? <span style={{ color: 'var(--paper)', fontSize: 12, lineHeight: 1 }}>✓</span> : null}
               </span>
               <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{l.name}</span>
-              <span className="num" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{(l.placeIds || []).length}</span>
+              {st['l:' + l.id] === 'busy'
+                ? <span className="sans" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--ink-2)' }}><span className="fl-spin" aria-hidden="true" />{inList(l) ? 'Removing…' : 'Adding…'}</span>
+                : <span className="num" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{(l.placeIds || []).length}</span>}
             </button>
           ))}
           {!lists.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>No lists yet — make one below.</span>}
         </div>
         <div style={{ display: 'flex', gap: 7, marginTop: 9 }}>
           <window.AFInput value={newName} onChange={e => setNewName(e.target.value)} placeholder="New list name" />
-          <button onClick={create} disabled={busy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (busy || !newName.trim()) ? 0.5 : 1 }}>Add</button>
+          <button onClick={create} disabled={anyBusy || !newName.trim()} className="kl" style={{ flexShrink: 0, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 10, padding: '0 16px', cursor: 'pointer', opacity: (anyBusy || !newName.trim()) ? 0.5 : 1 }}>{st.new === 'busy' ? 'Adding…' : 'Add'}</button>
         </div>
 
         <window.KLabel style={{ marginTop: 24, display: 'block' }}>Copy to a Shared List</window.KLabel>
@@ -12269,17 +12350,17 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
           {tables.map(t => (
             <div key={t.id} style={{ ...rowS, cursor: 'default' }}>
               <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{t.name}</span>
-              <button onClick={() => copy(t)} disabled={busy} className="kl" style={{ flexShrink: 0, background: copied[t.id] ? 'transparent' : 'var(--spot)', color: copied[t.id] ? 'var(--ink-3)' : 'var(--paper)', border: copied[t.id] ? '1px solid var(--line)' : 'none', borderRadius: 999, padding: '7px 13px', cursor: 'pointer' }}>{copied[t.id] ? 'Copied ✓ · again' : 'Copy'}</button>
+              <OnceBtn name={t.name} state={st['t:' + t.id] || (onT.has(t.id, place) ? 'done' : null)} label="Copy" busy="Copying…" done={st['t:' + t.id] === 'done' ? 'Copied' : 'On this list'} onClick={() => copy(t)} />
             </div>
           ))}
           {!tables.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>You're not at any shared lists yet.</span>}
         </div>
 
-        {msg && <div className="sans" style={{ marginTop: 16, padding: '10px 13px', borderRadius: 10, background: 'var(--spot-soft)', color: 'var(--spot-2)', fontSize: 13 }}>{msg}</div>}
+        <OnceMsg msg={msg} />
       </div>
       {fresh && (
         <div style={{ padding: '10px 20px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', display: 'flex', gap: 8, flexShrink: 0 }}>
-          <button onClick={onClose} disabled={busy} className="sans" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: picked ? 'none' : '1px solid var(--line)', background: picked ? 'var(--ink)' : 'transparent', color: picked ? 'var(--paper)' : 'var(--ink-2)', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>{picked ? 'Done' : 'Not now'}</button>
+          <button onClick={onClose} disabled={anyBusy} className="sans" style={{ flex: 1, minHeight: 48, borderRadius: 999, border: picked ? 'none' : '1px solid var(--line)', background: picked ? 'var(--ink)' : 'transparent', color: picked ? 'var(--paper)' : 'var(--ink-2)', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>{picked ? 'Done' : 'Not now'}</button>
         </div>
       )}
     </div>

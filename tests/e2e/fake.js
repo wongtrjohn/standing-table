@@ -72,11 +72,13 @@
     if (this.one) return { data: data[0] || null, error: (!data[0] && !this.maybe) ? { message: 'no rows' } : null };
     return { data: (this.op === 'select' || this.wantRows) ? data : null, error: null };
   };
-  Q.prototype.then = function (res, rej) { return Promise.resolve().then(() => this.run()).then(res, rej); };
+  // window.__delay: every answer takes this many ms, like a slow connection
+  const wait = () => window.__delay ? new Promise(r => setTimeout(r, window.__delay)) : Promise.resolve();
+  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
     // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
-    storage: { from: () => ({ upload: async (path, blob, o) => {
+    storage: { from: () => ({ ...(window.__noStorageCopy ? {} : { copy: async (from, to) => { await wait(); (window.__copies = window.__copies || []).push([from, to]); return { data: { path: to }, error: null }; } }), upload: async (path, blob, o) => {
       (window.__uploads = window.__uploads || []).push({ path, size: blob && blob.size, type: blob && blob.type, contentType: o && o.contentType, cacheControl: o && o.cacheControl, upsert: !!(o && o.upsert) });
       const fs = (window.__files = window.__files || []), i = fs.findIndex(f => f.path === path);
       if (i >= 0 && !(o && o.upsert)) return { error: { message: 'The resource already exists' } };

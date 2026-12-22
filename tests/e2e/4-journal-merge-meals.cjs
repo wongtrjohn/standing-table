@@ -98,7 +98,7 @@ const { open } = require('./lib.cjs');
   await btn('More actions').click(); await W(300);
   await btn(/Add to one of my lists/).click(); await W(600);
   await t.shot('25-add-to-my-list');
-  await pg.getByRole('button', { name: /^Add all$/i }).nth(1).click();
+  await pg.getByRole('button', { name: /^Add all: /i }).nth(1).click();
   await W(1000);
   s = await db(() => ({ d: __db.places.filter(p => p.name === 'Din Tai Fung').length, list: __db.personal_list_places.filter(x => x.list_id === 'L1').map(x => x.place_id) }));
   check('K4 "Add to one of my lists" reuses the journal copy (no 3rd Din Tai Fung)', s.d === 2, s.d);
