@@ -38,6 +38,7 @@
     if ((window.__noSocial || window.__noSummaryPlaces) && this.name === 'intake_viewers' && /places/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.places does not exist' } };
     if (window.__noNotifications && this.name === 'notifications') return { data: null, error: { message: 'relation "public.notifications" does not exist' } };
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
+    if (window.__noSharedSupps && this.name === 'shared_supps') return { data: null, error: { message: 'relation "public.shared_supps" does not exist' } };
     if (window.__noProductsTable && this.name === 'products') return { data: null, error: { message: 'relation "public.products" does not exist' } };
     if ((window.__noPhotos || window.__noProductPhotos) && this.name === 'products' && /photo/.test(this.cols || '')) return { data: null, error: { message: 'column "photo" does not exist' } };
     if (window.__noPhotos && (this.name === 'visits' || this.name === 'intake_entries') && /photos/.test(this.cols || '')) return { data: null, error: { message: 'column "photos" does not exist' } };

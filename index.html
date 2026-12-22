@@ -5824,6 +5824,20 @@ function useIntake(user) {
     }
   };
 
+  // supplements and medicines shared with friends: their own table, supabase/shared_supps.sql
+  const [suppShares, setSuppShares] = React.useState(null); // null: not there (yet)
+  const [suppNames, setSuppNames] = React.useState({});
+  const loadSuppShares = async () => {
+    const { data, error } = await sb.from('shared_supps').select('*').limit(500);
+    if (error) { setSuppShares(null); return; }
+    setSuppShares(data || []);
+    const others = Array.from(new Set((data || []).filter(r => r.owner !== user.id).map(r => r.owner)));
+    if (others.length) {
+      const pf = await sb.from('profiles').select('id,name').in('id', others);
+      if (!pf.error) { const m = {}; (pf.data || []).forEach(x => { m[x.id] = x.name; }); setSuppNames(m); }
+    }
+  };
+
   const load = React.useCallback(async () => {
     const since = isoOf(new Date(Date.now() - INTAKE_RECENT_DAYS * 86400000));
     try {
@@ -5842,6 +5856,7 @@ function useIntake(user) {
       if (st.data && st.data.settings) { suppBase.current = st.data.settings.supps || null; settingsRef.current = { ...INTAKE_DEFAULTS, ...st.data.settings }; setSettingsState(settingsRef.current); }
       prefAdopt(user.id, st.data && st.data.settings ? st.data.settings.prefs : null, (prefs) => saveRef.current && saveRef.current({ prefs }));
       loadProducts((st.data && st.data.settings) || {});
+      loadSuppShares();
     } catch (e) { fail('Could not load your intake', e); setEntries([]); }
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
@@ -6083,30 +6098,29 @@ function useIntake(user) {
   saveRef.current = saveSettings;
   const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null, photo: r.photo || null });
   const tableMode = prodRows !== null;
-  // a supplement or medicine shared from the Supplements list is a row here too, marked in from_sample
-  // ('supp:<id>' or 'med:<id>'). It's never an item: friends see it on their Supplements screen only.
+  // rows marked 'supp:' or 'med:' in from_sample are from a short-lived way of sharing supplements: never items
   const suppRow = (r) => /^(supp|med):/.test(r.from_sample || '');
   const products = tableMode ? prodRows.filter(r => r.owner === user.id && !suppRow(r)).map(prodShape) : (settings.products || []);
   const friendProducts = tableMode ? prodRows.filter(r => r.owner !== user.id && !suppRow(r)).map(prodShape) : [];
-  const suppShared = {}; (prodRows || []).forEach(r => { if (r.owner === user.id && suppRow(r)) suppShared[r.from_sample.replace(/^\w+:/, '')] = r.id; });
-  const friendSupps = (prodRows || []).filter(r => r.owner !== user.id && r.shared && suppRow(r)).map(r => {
-    const c = cleanSupp({ name: r.name, brand: r.brand, serving: r.serving, n: r.n, url: r.note, med: /^med:/.test(r.from_sample) });
-    return c && { ...c, key: r.id, by: names[r.owner] || 'a friend', photo: prodPhotoCol && r.photo && r.photo.t && r.photo.f ? r.photo : null };
+  const suppShareOk = suppShares !== null;
+  const suppShared = {}; (suppShares || []).forEach(r => { if (r.owner === user.id) suppShared[r.supp_id] = true; });
+  const friendSupps = (suppShares || []).filter(r => r.owner !== user.id).map(r => {
+    const c = cleanSupp({ name: r.name, brand: r.brand, serving: r.serving, n: r.n, url: r.url, med: !!r.med });
+    return c && { ...c, key: r.owner + ':' + r.supp_id, by: suppNames[r.owner] || 'a friend', photo: r.photo && r.photo.t && r.photo.f ? r.photo : null };
   }).filter(Boolean);
-  // only the product goes: no doses, days, plan or note. on = false takes the row away.
+  // only the product goes: no doses, days, plan or note. on = false takes it away.
   const shareSupp = async (p, on) => {
-    const id = suppShared[p.id];
     try {
       if (!on) {
-        if (!id) return true;
-        const { error } = await sb.from('products').delete().eq('id', id); if (error) throw error;
-        setProdRows(prev => (prev || []).filter(r => r.id !== id)); return true;
+        if (!suppShared[p.id]) return true;
+        const { error } = await sb.from('shared_supps').delete().eq('owner', user.id).eq('supp_id', p.id); if (error) throw error;
+        setSuppShares(prev => (prev || []).filter(r => !(r.owner === user.id && r.supp_id === p.id))); return true;
       }
-      const row = { name: p.name, brand: p.brand || null, serving: p.serving || null, barcode: null, note: p.url || null, n: p.med ? {} : p.n || {}, from_sample: (p.med ? 'med:' : 'supp:') + p.id, shared: true, updated_at: new Date().toISOString(), ...(prodPhotoCol ? { photo: p.photo ? cleanMealPhotos([p.photo])[0] || null : null } : {}) };
-      const { data, error } = await (id ? sb.from('products').update(row).eq('id', id).select().single() : sb.from('products').insert({ ...row, owner: user.id }).select().single());
+      const row = { owner: user.id, supp_id: p.id, med: !!p.med, name: p.name, brand: p.brand || null, serving: p.serving || null, url: p.url || null, n: p.med ? {} : p.n || {}, photo: p.photo ? cleanMealPhotos([p.photo])[0] || null : null, updated_at: new Date().toISOString() };
+      const { data, error } = await sb.from('shared_supps').upsert(row, { onConflict: 'owner,supp_id' }).select().single();
       if (error) throw error;
-      setProdRows(prev => (prev || []).filter(r => r.id !== data.id).concat([data])); return true;
-    } catch (e) { fail(on ? 'Could not share it' : 'Could not stop sharing it', e); return false; }
+      setSuppShares(prev => (prev || []).filter(r => !(r.owner === user.id && r.supp_id === p.id)).concat([data])); return true;
+    } catch (e) { setError((on ? 'Could not share it' : 'Could not stop sharing it') + ' — ' + (e && e.message ? e.message : 'unknown error')); return false; }
   };
   const productsNow = React.useRef([]); productsNow.current = products;
   // several new items in one write; returns them as saved
@@ -6318,7 +6332,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, suppShared, friendSupps, shareSupp, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, suppShared, friendSupps, shareSupp, suppShareOk, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -8575,11 +8589,12 @@ function SuppSlot({ intake, day, onManage }) {
     </>
   );
   return (
-    <section aria-label="Supplements" style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden' }}>
-      <button onClick={() => none ? onManage() : setOpen(o => !o)} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: 66, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+    <section aria-label="Supplements" style={{ position: 'relative', background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden' }}>
+      <button onClick={() => none ? onManage() : setOpen(o => !o)} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: 66, padding: none ? '10px 14px' : '10px 92px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
         {head}
         {none ? <span style={{ width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} /></span> : <FlChev open={open} size={14} c={WM.faint} />}
       </button>
+      {!none && <button onClick={onManage} aria-label="Edit your supplements" title="Add or change" style={{ ...wBtn, position: 'absolute', top: 13, right: 44, width: 40, height: 40, borderRadius: 20, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={16} c={WM.clay2} sw={1.9} /></button>}
       {list.length > 0 && (
         <div style={{ padding: '0 14px 8px', display: 'flex', flexDirection: 'column' }}>
           {list.filter(p => !p.med).concat(list.filter(p => p.med)).map((p, i, a) => {
@@ -8613,7 +8628,7 @@ function SuppShare({ intake, p, brief }) {
   const [ask, setAsk] = React.useState(false), [busy, setBusy] = React.useState(false);
   const on = !!(intake.suppShared || {})[p.id], small = { minHeight: 44, fontSize: 14, flex: 1 };
   const go = async (v) => { if (busy) return; setBusy(true); await intake.shareSupp(p, v); setBusy(false); setAsk(false); };
-  if (!intake.productsShared) return brief ? null : <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{SUPP_NO_SHARE}</span>;
+  if (!intake.suppShareOk) return brief ? null : <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{SUPP_NO_SHARE}</span>;
   return (
     <div style={{ background: p.med ? WM.honeyT : WM.oliveT, borderRadius: 18, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44 }}>
@@ -8635,15 +8650,15 @@ function SuppShare({ intake, p, brief }) {
   );
 }
 const SUPP_SHARED_WHAT = 'People on your shared lists see the product, its label picture and your name, and can add it to their own list. Your doses, days and notes aren’t shared.';
-const SUPP_NO_SHARE = 'Sharing isn’t available right now. Check your connection and reopen the app. If it stays like this, the database step supabase/products.sql hasn’t been run.';
+const SUPP_NO_SHARE = 'Sharing needs a one-time database step: run supabase/shared_supps.sql in the Supabase SQL editor, then reopen the app. It only adds a new table; nothing you’ve saved changes. If you’ve run it, check your connection and reopen the app.';
 // all of them, each with its switch
 function SuppShareSheet({ intake, onClose }) {
   const items = suppNow(suppsOf(intake.settings));
   return (
     <WSheet fixed title="Share with friends" onClose={onClose}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{!items.length ? 'Add your supplements first. Then you can switch on sharing for each one here.' : intake.productsShared ? 'Switch on the ones to share. ' + SUPP_SHARED_WHAT + ' They find it in Intake, under Supplements → Shared by friends.' : SUPP_NO_SHARE}</span>
-        {intake.productsShared && [false, true].map(med => { const l = items.filter(p => !!p.med === med); return l.length > 0 && <div key={String(med)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><SuppHead med={med} small />{l.map(p => <SuppShare key={p.id} intake={intake} p={p} brief />)}</div>; })}
+        <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{!items.length ? 'Add your supplements first. Then you can switch on sharing for each one here.' : intake.suppShareOk ? 'Switch on the ones to share. ' + SUPP_SHARED_WHAT + ' They find it in Intake, under Supplements → Shared by friends.' : SUPP_NO_SHARE}</span>
+        {intake.suppShareOk && [false, true].map(med => { const l = items.filter(p => !!p.med === med); return l.length > 0 && <div key={String(med)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><SuppHead med={med} small />{l.map(p => <SuppShare key={p.id} intake={intake} p={p} brief />)}</div>; })}
         {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
         <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
       </div>

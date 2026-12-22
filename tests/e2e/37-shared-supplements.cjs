@@ -35,13 +35,14 @@ const goals = async () => {
 };
 const friends = async () => {
   // what a friend shared: on the Supplements screen only, never among foods
-  const t3 = await open({ seed: `__db.products.push(
-    { id: 'f1', owner: 'fr1', name: 'Friend Iron', brand: 'Test Co', serving: '1 tablet', n: { iron: 14 }, note: null, from_sample: 'supp:x1', shared: true, created_at: '2026-12-01T00:00:00Z' },
-    { id: 'f2', owner: 'fr1', name: 'Friendipine 5 mg', brand: null, serving: '1 tablet', n: { zinc: 5 }, note: 'https://www.healthhub.sg/medication-devices-and-treatment/medications', from_sample: 'med:x2', shared: true, created_at: '2026-12-01T00:00:00Z' });` });
+  const t3 = await open({ seed: `__db.shared_supps.push(
+    { owner: 'fr1', supp_id: 'x1', med: false, name: 'Friend Iron', brand: 'Test Co', serving: '1 tablet', n: { iron: 14 }, url: null, photo: null },
+    { owner: 'fr1', supp_id: 'x2', med: true, name: 'Friendipine 5 mg', brand: null, serving: '1 tablet', n: { zinc: 5 }, url: 'https://www.healthhub.sg/medication-devices-and-treatment/medications', photo: null });
+  __db.products.push({ id: 'f3', owner: 'fr1', name: 'Old Friend Fish Oil', brand: null, serving: '1 capsule', n: { epa: 300 }, note: null, from_sample: 'supp:x3', shared: true, created_at: '2026-12-01T00:00:00Z' });` });
   const p3 = t3.pg, W3 = (ms) => p3.waitForTimeout(ms || 500);
   await p3.locator('[data-tour=tab-intake]').click(); await W3(900);
   await p3.getByRole('button', { name: 'Add to Breakfast' }).click(); await W3(600); await p3.getByRole('tab', { name: 'Items' }).click(); await W3();
-  t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine/).count() === 0);
+  t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine|Old Friend/).count() === 0);
   await p3.locator('.fl button').first().click(); await W3(600);
   await p3.getByRole('region', { name: 'Supplements', exact: true }).getByRole('button').first().click(); await W3(600);
   const fr = p3.getByRole('region', { name: 'Shared by friends' }), ft = await fr.innerText();
@@ -56,10 +57,13 @@ const friends = async () => {
 };
 // no products table: the share screen says why instead of having no switches
 const noTable = async () => {
-  const t4 = await open({ pre: 'window.__noProductsTable = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };` });
+  const t4 = await open({ pre: 'window.__noSharedSupps = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };` });
   await t4.pg.locator('[data-tour=tab-intake]').click(); await t4.pg.waitForTimeout(900);
-  const slot = t4.pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.getByRole('button').first().click(); await t4.pg.waitForTimeout(600);
+  const slot = t4.pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: __dirname + '/shots/354-pen.png' });
+  await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await t4.pg.waitForTimeout(600);
+  t4.check('P1 the pen by the header opens your supplements', await t4.pg.getByRole('button', { name: 'Add a supplement or medicine' }).count() === 1);
+  await t4.pg.locator('.fl button').first().click(); await t4.pg.waitForTimeout(600); await slot.getByRole('button').first().click(); await t4.pg.waitForTimeout(600);
   await slot.getByRole('button', { name: 'Share supplements with friends' }).click(); await t4.pg.waitForTimeout(500);
-  t4.check('N1 it says why sharing can’t be used', /Sharing isn’t available right now/.test(await t4.pg.getByRole('dialog', { name: 'Share with friends' }).innerText())); await t4.b.close();
+  t4.check('N1 it says why sharing can’t be used', /Sharing needs a one-time database step: run supabase\/shared_supps.sql/.test(await t4.pg.getByRole('dialog', { name: 'Share with friends' }).innerText())); await t4.b.close();
 };
 Promise.all([goals(), friends(), noTable()]).catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });
