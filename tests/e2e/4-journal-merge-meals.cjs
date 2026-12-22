@@ -9,6 +9,7 @@ const { open } = require('./lib.cjs');
   // F — a journal visit becomes my verdict on the linked shared list
   await btn(/Burnt Ends/).click(); await W();
   await btn(/We went again/).click(); await W();
+  await pg.getByRole('radio', { name: 'Dinner' }).click(); await W(300);
   await pg.getByRole('button', { name: 'Rate it now' }).click();
   for (const ax of ['Food', 'Value', 'Vibe', 'Service']) await pg.getByRole('button', { name: ax + ' 10 out of 10' }).click();
   await btn(/^Go again$/).click();

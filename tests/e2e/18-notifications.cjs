@@ -27,6 +27,7 @@ const seedB = `(() => {
   const W = (ms) => pg.waitForTimeout(ms || 600);
   await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Candlenut/.test(x.textContent || '') && /Peranakan|Dempsey/.test(x.textContent || '')); if (b) b.click(); }); await W(900);
   await pg.getByRole('button', { name: /We went again|log the visit|Log a visit|Write the review/ }).first().click(); await W(900);
+  await pg.getByRole('radio', { name: 'Lunch' }).click(); await W(300);
   await pg.getByRole('button', { name: 'Add someone' }).click(); await W(800);
   await pg.getByRole('button', { name: 'Add Alex, on a list with you' }).click(); await W(300);
   await pg.getByLabel('Dish name').fill('Laksa'); await pg.getByRole('button', { name: 'Add dish' }).click(); await W(300);
@@ -121,6 +122,7 @@ const seedB = `(() => {
   t3.check('N1 without the SQL: no bell', await t3.pg.getByRole('button', { name: /^Notifications/ }).count() === 0);
   await t3.pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Candlenut/.test(x.textContent || '') && /Peranakan|Dempsey/.test(x.textContent || '')); if (b) b.click(); }); await t3.pg.waitForTimeout(900);
   await t3.pg.getByRole('button', { name: /We went again|log the visit|Log a visit|Write the review/ }).first().click(); await t3.pg.waitForTimeout(900);
+  await t3.pg.getByRole('radio', { name: 'Lunch' }).click(); await t3.pg.waitForTimeout(300);
   await t3.pg.getByRole('button', { name: 'Add someone' }).click(); await t3.pg.waitForTimeout(800);
   await t3.pg.getByRole('button', { name: 'Add Alex, on a list with you' }).click(); await t3.pg.waitForTimeout(300);
   await t3.pg.getByRole('button', { name: /Save visit/ }).click(); await t3.pg.waitForTimeout(1200);
