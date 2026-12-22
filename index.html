@@ -423,7 +423,24 @@ const CUISINE_META = {
   'Cafe':         { code:'CA', dot:'#6B4A33' },
   'Fusion':       { code:'FU', dot:'#7C5CBF' },
   'Dessert':      { code:'DS', dot:'#D17BA3' },
+  'Malay':        { code:'MY', dot:'#5E8C3A' },
+  'Indonesian':   { code:'ID', dot:'#B5562B' },
+  'Peranakan':    { code:'PN', dot:'#3F8F8B' },
+  'Hawker':       { code:'HW', dot:'#D08A2E' },
+  'Spanish':      { code:'ES', dot:'#C4622D' },
+  'American':     { code:'US', dot:'#4A6A8A' },
+  'Mediterranean':{ code:'MD', dot:'#5B8FA8' },
+  'Wine Bar':     { code:'WB', dot:'#7D2F45' },
 };
+// how the cuisines are grouped when you choose one; every name above is in exactly one group.
+// 'Asian' and 'Western' on their own are the catch-alls, so they come last, as "Other …".
+const CUISINE_GROUPS = [
+  { k:'asian', title:'Asian', items:['Chinese','Japanese','Korean','Thai','Vietnamese','Indian','Malay','Indonesian','Peranakan','Hawker','Asian'] },
+  { k:'western', title:'Western', items:['Italian','French','Spanish','Mediterranean','American','Mexican','Western'] },
+  { k:'dessert', title:'Dessert', items:['Dessert','Bakery','Cafe','Coffee'] },
+  { k:'bar', title:'Bar', items:['Cocktail Bar','Wine Bar','Gastropub'] },
+  { k:'other', title:'Other', items:['Vegetarian','Fusion'] },
+];
 
 // status meta
 const STATUS_META = {
@@ -521,6 +538,7 @@ const fmt = {
 window.TOKENS = TOKENS;
 window.PLACES = PLACES;
 window.CUISINE_META = CUISINE_META;
+window.CUISINE_GROUPS = CUISINE_GROUPS;
 
 // ── 7A: full-screen photo lightbox (tap any photo to enlarge) ─────────────
 function PhotoLightbox() {
@@ -2407,19 +2425,6 @@ function AFSaveBottom({ onSave, label }) {
   return <button type="button" onClick={onSave} className="sans" style={{ width: '100%', marginTop: 34, minHeight: 50, border: 'none', borderRadius: 999, background: 'var(--ink)', color: 'var(--paper)', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{label || 'Save'}</button>;
 }
 
-function AFSelect({ value, onChange, options }) {
-  return (
-    <div style={{ position: 'relative' }}>
-      <select value={value} onChange={onChange} className="af-in" style={{ ...afInputStyle, appearance: 'none', WebkitAppearance: 'none', cursor: 'pointer', paddingRight: 18 }}>
-        {(value && !options.includes(value) ? [value].concat(options) : options).map(c => <option key={c} value={c}>{c}</option>)}
-      </select>
-      <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ position: 'absolute', right: 2, top: '50%', marginTop: -3, pointerEvents: 'none' }}>
-        <path d="M1 1l4 4 4-4" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </div>
-  );
-}
-
 // top bar: Cancel · serif title · Save pill
 function AFTopBar({ title, onCancel, onSave, canSave = true }) {
   return (
@@ -2657,7 +2662,6 @@ function AFError({ text }) {
 // one form for a place, in your journal or on a shared list (shared). A new place always goes
 // on the wishlist: the visit (when, the meal, who came, what you ate, the verdict) comes with "We went".
 function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
-  const cuisines = Object.keys(window.CUISINE_META);
   const [d, setD] = React.useState(() => ({
     name: '', address: '', cuisine: 'Italian', hood: '', price: 2,
     status: 'want', date: null, meal: ['Dinner'], occasion: [],
@@ -2752,7 +2756,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
   ) : null;
 
   return (
-    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)' }}>
+    <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
       <AFTopBar title={title} onCancel={onCancel} onSave={save} />
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 22px 56px' }}>
@@ -2764,7 +2768,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
         <AFSection title="The place" first={!reviewFlow}>
           <div style={{ display: 'flex', gap: 18 }}>
             <AFField label="Cuisine" style={{ flex: 1 }}>
-              <AFSelect value={d.cuisine} onChange={e => set({ cuisine: e.target.value })} options={cuisines} />
+              <window.CuisineField value={d.cuisine} onChange={c => set({ cuisine: c })} inputStyle={afInputStyle} />
             </AFField>
             <AFField label="Area" style={{ flex: 1 }}>
               <AFInput value={d.hood} onChange={e => set({ hood: e.target.value })} placeholder="e.g. Tiong Bahru" />
@@ -2828,7 +2832,7 @@ function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
   );
 }
 
-Object.assign(window, { AppForm, AFField, AFInput, AFName, AFNote, AFSaveBottom, AFChips, AFPhotos, AFAxisSlider, afInputStyle, afAreaStyle, AFSelect, AFTopBar, AFSection, AFSegment, AFPrice, AFAgain, AFOverall, AFSpend, AFError });
+Object.assign(window, { AppForm, AFField, AFInput, AFName, AFNote, AFSaveBottom, AFChips, AFPhotos, AFAxisSlider, afInputStyle, afAreaStyle, AFTopBar, AFSection, AFSegment, AFPrice, AFAgain, AFOverall, AFSpend, AFError });
 
 </script>
 <script type="text/babel">
@@ -3741,13 +3745,17 @@ const G_CUISINE_MAP = [
   ['japanese_restaurant', 'Japanese'], ['sushi_restaurant', 'Japanese'], ['ramen_restaurant', 'Japanese'],
   ['mexican_restaurant', 'Mexican'],
   ['indian_restaurant', 'Indian'],
+  ['chinese_restaurant', 'Chinese'], ['vietnamese_restaurant', 'Vietnamese'], ['indonesian_restaurant', 'Indonesian'],
+  ['spanish_restaurant', 'Spanish'],
+  ['mediterranean_restaurant', 'Mediterranean'], ['greek_restaurant', 'Mediterranean'], ['turkish_restaurant', 'Mediterranean'], ['lebanese_restaurant', 'Mediterranean'], ['middle_eastern_restaurant', 'Mediterranean'],
   ['bakery', 'Bakery'], ['bagel_shop', 'Bakery'],
   ['dessert_shop', 'Dessert'], ['ice_cream_shop', 'Dessert'], ['dessert_restaurant', 'Dessert'], ['chocolate_shop', 'Dessert'],
   ['vegetarian_restaurant', 'Vegetarian'], ['vegan_restaurant', 'Vegetarian'],
-  ['wine_bar', 'Cocktail Bar'], ['bar', 'Cocktail Bar'],
-  ['pub', 'Gastropub'], ['american_restaurant', 'Gastropub'], ['hamburger_restaurant', 'Gastropub'],
+  ['wine_bar', 'Wine Bar'], ['bar', 'Cocktail Bar'],
+  ['pub', 'Gastropub'], ['american_restaurant', 'American'], ['hamburger_restaurant', 'American'],
   ['cafe', 'Coffee'], ['coffee_shop', 'Coffee'],
   ['thai_restaurant', 'Thai'],
+  ['food_court', 'Hawker'], ['asian_restaurant', 'Asian'], // the general ones last
 ];
 
 function gCuisineFromTypes(types) {
@@ -6168,6 +6176,65 @@ function WSheet({ onClose, title, children, fixed }) {
     </div>
   );
 }
+
+// ── a place's cuisine: the field on the form, and the sheet it opens ──────
+// The groups come from CUISINE_GROUPS; each has its own icon and colour. A cuisine that isn't
+// on the list (from an older place or a friend's) shows under Other, picked.
+const CUISINE_LOOK = {
+  asian: { icon: IP.bowl, ink: '#A5431D', tint: WM.peach3 },
+  western: { icon: 'M6.5 3v14M4 3v3.8a2.5 2.5 0 0 0 5 0V3M13.5 17V3c-1.8.9-2.7 3-2.7 5.6 0 1.6.9 2.6 2.7 2.6', ink: WM.olive2, tint: WM.oliveT },
+  dessert: { icon: 'M6 9.5L10 17.5l4-8M4.9 9.5h10.2M6 9.5a4 4 0 1 1 8 0', ink: '#7A3258', tint: '#FBE6EF' },
+  bar: { icon: 'M3.5 4h13L10 11zM10 11v5.5M6.8 16.5h6.4M5.8 6.5h8.4', ink: WM.sky2, tint: WM.sky },
+  other: { icon: IP.leaf, ink: WM.ink2, tint: WM.peach2 },
+};
+function cuisineGroupKey(c) { const g = CUISINE_GROUPS.find(x => x.items.includes(c)); return g ? g.k : 'other'; }
+function CuisineSheet({ value, onPick, onClose }) {
+  const known = CUISINE_GROUPS.some(g => g.items.includes(value));
+  return (
+    <WSheet onClose={onClose} title="Cuisine">
+      <div role="radiogroup" aria-label="Cuisine" style={{ display: 'flex', flexDirection: 'column', gap: 10, fontFamily: WM_SANS, color: WM.ink }}>
+        {CUISINE_GROUPS.map(g => {
+          const lk = CUISINE_LOOK[g.k];
+          const items = g.k === 'other' && value && !known ? [value].concat(g.items) : g.items;
+          return (
+            <section key={g.k} aria-label={g.title} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 14, background: lk.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={lk.icon} size={16} c={lk.ink} sw={1.7} /></span>
+                <span style={{ fontFamily: WM_SERIF, fontSize: 19, fontWeight: 600 }}>{g.title}</span>
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                {items.map(c => {
+                  const on = c === value;
+                  return (
+                    <button key={c} type="button" role="radio" aria-checked={on} onClick={() => { flHaptic('light'); onPick(c); onClose(); }} style={{ ...wBtn, minHeight: 40, padding: '0 14px', borderRadius: 20, background: on ? lk.ink : lk.tint, color: on ? WM.cream : WM.ink, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600 }}>
+                      {on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}{g.items.length > 1 && c === g.title && (g.k === 'asian' || g.k === 'western') ? 'Other ' + c : c}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </WSheet>
+  );
+}
+// inputStyle: the form's own underlined-field look, so it sits level with the field beside it
+function CuisineField({ value, onChange, inputStyle }) {
+  const [open, setOpen] = React.useState(false);
+  const lk = CUISINE_LOOK[cuisineGroupKey(value)];
+  return (
+    <React.Fragment>
+      <button type="button" className="af-in" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={'Cuisine: ' + (value || 'not chosen') + '. Change'} style={{ ...inputStyle, display: 'flex', alignItems: 'center', gap: 7, textAlign: 'left', cursor: 'pointer' }}>
+        {value && <span aria-hidden="true" style={{ width: 22, height: 22, margin: '-2px 0', borderRadius: 11, background: lk.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={lk.icon} size={13} c={lk.ink} sw={1.8} /></span>}
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: value ? undefined : 'var(--ink-3)' }}>{value || 'Choose'}</span>
+        <Ic d={IP.down} size={12} c="var(--ink-3)" sw={2} />
+      </button>
+      {open && <CuisineSheet value={value} onPick={onChange} onClose={() => setOpen(false)} />}
+    </React.Fragment>
+  );
+}
+window.CuisineField = CuisineField;
 
 // ── calendar: week / month / year, collapsed behind the date button ──────
 function IntakeCalendar({ totals, target, mk = 'kcal', mtype = 'target', viewDay, today, onPick, weights }) {
@@ -10741,7 +10808,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     const base = visit && !visit.legacy ? visit : {};
     return {
       id: base.id || null, place_id: place.id, day: String(base.day || (visit && visit.legacy ? visit.day : '') || today).slice(0, 10),
-      slot: base.slot || (isNew && !(visit && visit.day) ? null : slotForNow()), spent: base.spent != null ? String(base.spent) : '', party: base.party || null,
+      slot: SLOT[base.slot] ? base.slot : null, spent: base.spent != null ? String(base.spent) : '', party: base.party || null,
       people: base.people && base.people.length ? base.people : [{ name: me || 'Me', me: true }],
       s: base.s || (visit && visit.legacy ? visit.s : null), again: base.again != null ? base.again : (visit && visit.legacy ? visit.again : null),
       note: base.note || '', dishes: base.dishes || [], meals: base.meals || {},
@@ -10749,7 +10816,17 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     };
   });
   const set = (patch) => setV(x => ({ ...x, ...patch }));
-  const slot = v.slot || slotForNow();   // the meal: the one picked, or the time of day
+  // the meal is always yours to pick, never guessed from the clock: saving (or adding it to your
+  // day) without one brings you back to it. An older review from before visits can stay without.
+  const slot = v.slot || slotForNow();   // only for what isn't saved with the visit
+  const [askMeal, setAskMeal] = React.useState(0); // how many times it had to ask
+  const whenRef = React.useRef(null);
+  const needMeal = () => {
+    if (vRef.current.slot) return false;
+    setOpenWhen(true); setAskMeal(n => n + 1); flHaptic('light');
+    if (whenRef.current) whenRef.current.scrollIntoView({ block: 'start', behavior: flReduced() ? 'auto' : 'smooth' });
+    return true;
+  };
   // steps fold away once answered; tap one to change it
   const [openWhen, setOpenWhen] = React.useState(!v.slot);
   const [openBill, setOpenBill] = React.useState(false);
@@ -10843,7 +10920,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     const tagged0 = (cur.meals && cur.meals.tagged) || [];
     const toPing = window.__notifyOk && window.flNotify ? Array.from(new Set(cur.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
     const meals = toPing.length ? { ...(cur.meals || {}), tagged: tagged0.concat(toPing) } : cur.meals;
-    const out = { ...cur, slot: cur.slot || slotForNow(), meals, ...(extra || {}), party: cur.people.length };
+    const out = { ...cur, slot: cur.slot || null, meals, ...(extra || {}), party: cur.people.length };
     const saved = await onSave(out, visit && visit.legacy);
     if (toPing.length) {
       vRef.current = { ...vRef.current, id: saved && saved.id || vRef.current.id, meals: { ...(vRef.current.meals || {}), tagged: meals.tagged } };
@@ -10856,10 +10933,10 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     savedPh.current = now;
     return saved;
   };
-  const save = async () => { setBusy(true); try { await persist(); onClose(); } catch (e) { setBusy(false); } };
+  const save = async () => { if (!(visit && visit.legacy) && needMeal()) return; setBusy(true); try { await persist(); onClose(); } catch (e) { setBusy(false); } };
   const addMine = async () => {
     const items = mealFor(meIdx);
-    if (!items.length) return;
+    if (!items.length || needMeal()) return;
     setBusy(true);
     try {
       let saved = v.id ? v : null;
@@ -10878,7 +10955,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     setLogged(null);
     const meals = { ...(vRef.current.meals || v.meals), logged: null };
     set({ meals });
-    if (v.id) await onSave({ ...v, slot, meals, party: v.people.length });
+    if (v.id) await onSave({ ...v, meals, party: v.people.length });
   };
   const evenNote = v.dishes.some(d => (d.eaters || []).length > 1);
   const spentNum = String(v.spent).trim() !== '' && isFinite(Number(v.spent)) ? Number(v.spent) : null;
@@ -10906,25 +10983,43 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
       <WTop onBack={onClose} title={place.name} backLabel="Back to the place" right={<span style={{ fontSize: 12.5, color: WM.ink3 }}>{isNew ? 'New visit' : 'Visit'}</span>} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 18 }}>
         {/* 1 · when */}
-        <VisitStep n={1} title="When" prompt={openWhen ? 'Which day, and which meal?' : null} done={!openWhen}>
+        <div ref={whenRef} style={{ scrollMarginTop: 8 }}>
+        <VisitStep n={1} title="When" done={!openWhen}>
           {openWhen ? (
-            <React.Fragment>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
+            <div key={askMeal} className={askMeal && !v.slot ? 'fl-glow' : undefined} style={{ background: WM.card, borderRadius: 22, boxShadow: 'inset 0 0 0 ' + (askMeal && !v.slot ? '2px ' + WM.clay : '1px ' + WM.line), padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + WM.line, padding: '0 12px', minHeight: 46 }}>
                 <Ic d={IP.cal} size={16} c={WM.clay2} />
                 <input type="date" value={v.day} max={today} onChange={e => set({ day: e.target.value || today })} aria-label="Visit date" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 15, color: WM.ink, outline: 'none' }} />
               </label>
-              <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>
-                {SLOTS.map(sl => (
-                  <button key={sl.k} role="radio" aria-checked={v.slot === sl.k} onClick={() => { set({ slot: sl.k }); setOpenWhen(false); }} style={{ ...wBtn, minHeight: 44, borderRadius: 14, background: v.slot === sl.k ? sl.tint : WM.card, boxShadow: 'inset 0 0 0 ' + (v.slot === sl.k ? '2px ' + sl.ink : '1px ' + WM.line), display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, fontSize: 12.5, fontWeight: 600, color: WM.ink }}><Ic d={IP[sl.icon]} size={15} c={sl.ink} sw={1.6} />{sl.label}</button>
-                ))}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 2px', marginBottom: -3 }}>
+                <span id="visit-which-meal" style={{ fontFamily: WM_SERIF, fontSize: 20, fontWeight: 600, color: WM.ink }}>Which meal was it?</span>
+                {!v.slot && <span role={askMeal ? 'alert' : undefined} style={{ flexShrink: 0, minHeight: 24, padding: '0 10px', borderRadius: 12, background: askMeal ? WM.clay : WM.peach, color: askMeal ? WM.cream : WM.clay2, fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center' }}>{askMeal ? 'Pick one to save' : 'Pick one'}</span>}
               </div>
-            </React.Fragment>
+              <div role="radiogroup" aria-label="Which meal" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                {SLOTS.map(sl => {
+                  const on = v.slot === sl.k;
+                  return (
+                    <button key={sl.k} type="button" role="radio" aria-checked={on} onClick={() => { flHaptic('light'); set({ slot: sl.k }); setOpenWhen(false); }} style={{ ...wBtn, minHeight: 62, padding: '0 12px', borderRadius: 18, background: on ? sl.ink : sl.tint, color: on ? WM.cream : WM.ink, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', fontSize: 15.5, fontWeight: 600 }}>
+                      <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 19, background: on ? 'rgba(255,248,239,0.2)' : WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[sl.icon]} size={20} c={on ? WM.cream : sl.ink} sw={1.7} /></span>
+                      <span style={{ flex: 1, minWidth: 0 }}>{sl.label}</span>
+                      {on && <Ic d={IP.check} size={15} c={WM.cream} sw={2.6} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
-            <VisitStepSummary onChange={() => setOpenWhen(true)} label={'Change when: ' + dayLabel(v.day) + ', ' + SLOT[slot].label}>
-              <Ic d={IP[SLOT[slot].icon]} size={16} c={SLOT[slot].ink} sw={1.6} />{(v.day === today ? 'Today' : dayLabel(v.day)) + ' · ' + SLOT[slot].label}
-            </VisitStepSummary>
+            <button type="button" onClick={() => setOpenWhen(true)} aria-label={'Change when: ' + dayLabel(v.day) + ', ' + SLOT[slot].label} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 11, minHeight: 62, padding: '8px 10px 8px 12px', borderRadius: 18, background: SLOT[slot].tint, textAlign: 'left', color: WM.ink }}>
+              <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 19, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[SLOT[slot].icon]} size={20} c={SLOT[slot].ink} sw={1.7} /></span>
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <span style={{ fontSize: 16.5, fontWeight: 700 }}>{SLOT[slot].label}</span>
+                <span style={{ fontSize: 12.5, color: WM.ink2 }}>{(v.day === today ? 'Today, ' : '') + dayLabel(v.day)}</span>
+              </span>
+              <span style={{ minHeight: 34, padding: '0 13px', borderRadius: 17, background: WM.card, display: 'inline-flex', alignItems: 'center', fontSize: 13, fontWeight: 600, color: WM.clay2, flexShrink: 0 }}>Change</span>
+            </button>
           )}
         </VisitStep>
+        </div>
 
         {/* 2 · who */}
         <VisitStep n={2} title="Who came" prompt={v.people.length > 1 ? null : 'Just you? Tap + to add who you ate with.'} done={v.people.length > 1}>
@@ -11428,7 +11523,7 @@ function useLinks(user, col, vs, intake, tables) {
     const day = window.todayISO();
     const place = journalFor(sp);
     const waiting = (pid) => { const vv = (vsRef.current && vsRef.current.latest ? vsRef.current.latest() : []).filter(x => x.place_id === pid && !x.legacy); return vv.filter(x => x.shared_place_id === sp.id && !x.s).sort(byDayDesc)[0] || vv.filter(x => String(x.day).slice(0, 10) === day).sort(byDayDesc)[0] || null; };
-    if (!place) { const id = await addFromShared(sp, { day, slot: slotForNow(), shared_place_id: sp.id, s: null }, null); return { placeId: id, visit: useVisitsTable() ? waiting(id) : null }; }
+    if (!place) { const id = await addFromShared(sp, { day, slot: null, shared_place_id: sp.id, s: null }, null); return { placeId: id, visit: useVisitsTable() ? waiting(id) : null }; }
     await link(place.id, sp.id);
     fillGaps(place, sp);
     if (!useVisitsTable()) {
@@ -11438,7 +11533,7 @@ function useLinks(user, col, vs, intake, tables) {
     let list = await withLegacy(place, visitsOf(place.id));
     if (list.some(x => x.shared_place_id === sp.id && !x.s)) return { placeId: place.id, visit: waiting(place.id) }; // one is already waiting
     if (list.some(x => String(x.day).slice(0, 10) === day && !x.legacy)) return { placeId: place.id, visit: waiting(place.id) }; // today's outing is already there
-    const saved = await vsRef.current.saveVisit({ place_id: place.id, day, slot: slotForNow(), shared_place_id: sp.id, s: null });
+    const saved = await vsRef.current.saveVisit({ place_id: place.id, day, slot: null, shared_place_id: sp.id, s: null });
     list = list.concat([saved]);
     colRef.current.updatePlace(place.id, placePatchFromVisits(place, list));
     return { placeId: place.id, visit: saved };
