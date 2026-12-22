@@ -5255,6 +5255,7 @@ const IP = {
   cube: 'M10 3.2l5.8 3.1v7.4L10 16.8l-5.8-3.1V6.3zM4.2 6.3L10 9.4l5.8-3.1M10 9.4v7.4',
   magnet: 'M5 3.5V10a5 5 0 0 0 10 0V3.5h-3.2V10a1.8 1.8 0 0 1-3.6 0V3.5zM5 6.4h3.2M11.8 6.4H15',
   fish: 'M2.8 10c2-3.2 4.8-4.8 7.7-4.8 2.3 0 4 1.6 5 3.3L18 6.4v7.2l-2.5-2.1c-1 1.7-2.7 3.3-5 3.3-2.9 0-5.7-1.6-7.7-4.8zM6.8 9.2h.01',
+  medical: 'M8 3.5h4v4.5h4.5v4H12v4.5H8V12H3.5V8H8z',
   capsule: 'M4.6 15.4a3.6 3.6 0 0 1 0-5.1l5.7-5.7a3.6 3.6 0 0 1 5.1 5.1l-5.7 5.7a3.6 3.6 0 0 1-5.1 0zM7.5 7.5l5 5',
   citrus: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 5.3v9.4M5.9 7.65l8.2 4.7M5.9 12.35l8.2-4.7',
 };
@@ -6082,8 +6083,31 @@ function useIntake(user) {
   saveRef.current = saveSettings;
   const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null, photo: r.photo || null });
   const tableMode = prodRows !== null;
-  const products = tableMode ? prodRows.filter(r => r.owner === user.id).map(prodShape) : (settings.products || []);
-  const friendProducts = tableMode ? prodRows.filter(r => r.owner !== user.id).map(prodShape) : [];
+  // a supplement or medicine shared from the Supplements list is a row here too, marked in from_sample
+  // ('supp:<id>' or 'med:<id>'). It's never an item: friends see it on their Supplements screen only.
+  const suppRow = (r) => /^(supp|med):/.test(r.from_sample || '');
+  const products = tableMode ? prodRows.filter(r => r.owner === user.id && !suppRow(r)).map(prodShape) : (settings.products || []);
+  const friendProducts = tableMode ? prodRows.filter(r => r.owner !== user.id && !suppRow(r)).map(prodShape) : [];
+  const suppShared = {}; (prodRows || []).forEach(r => { if (r.owner === user.id && suppRow(r)) suppShared[r.from_sample.replace(/^\w+:/, '')] = r.id; });
+  const friendSupps = (prodRows || []).filter(r => r.owner !== user.id && r.shared && suppRow(r)).map(r => {
+    const c = cleanSupp({ name: r.name, brand: r.brand, serving: r.serving, n: r.n, url: r.note, med: /^med:/.test(r.from_sample) });
+    return c && { ...c, key: r.id, by: names[r.owner] || 'a friend', photo: prodPhotoCol && r.photo && r.photo.t && r.photo.f ? r.photo : null };
+  }).filter(Boolean);
+  // only the product goes: no doses, days, plan or note. on = false takes the row away.
+  const shareSupp = async (p, on) => {
+    const id = suppShared[p.id];
+    try {
+      if (!on) {
+        if (!id) return true;
+        const { error } = await sb.from('products').delete().eq('id', id); if (error) throw error;
+        setProdRows(prev => (prev || []).filter(r => r.id !== id)); return true;
+      }
+      const row = { name: p.name, brand: p.brand || null, serving: p.serving || null, barcode: null, note: p.url || null, n: p.med ? {} : p.n || {}, from_sample: (p.med ? 'med:' : 'supp:') + p.id, shared: true, updated_at: new Date().toISOString(), ...(prodPhotoCol ? { photo: p.photo ? cleanMealPhotos([p.photo])[0] || null : null } : {}) };
+      const { data, error } = await (id ? sb.from('products').update(row).eq('id', id).select().single() : sb.from('products').insert({ ...row, owner: user.id }).select().single());
+      if (error) throw error;
+      setProdRows(prev => (prev || []).filter(r => r.id !== data.id).concat([data])); return true;
+    } catch (e) { fail(on ? 'Could not share it' : 'Could not stop sharing it', e); return false; }
+  };
   const productsNow = React.useRef([]); productsNow.current = products;
   // several new items in one write; returns them as saved
   const addProducts = async (list) => {
@@ -6294,7 +6318,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, suppShared, friendSupps, shareSupp, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -8284,7 +8308,8 @@ function BarcodeCam({ onCode, onClose }) {
 //   log:   { day: { id: servings } } — where a day differs from its plan (0 = skipped).
 // Supplements count on the days they're due, unless you untick them. A medicine is never assumed taken:
 // it's ticked by hand. They add to your own totals, goals and Daily summary, and never go in the food log,
-// Items or anything shared (see suppPrivateKeys). No product here is built into the app: this code is
+// Items or anything shared (see suppPrivateKeys). You can switch on sharing for one product: friends then get
+// the product itself for their own list (shareSupp), never your doses or days. No product here is built into the app: this code is
 // public, so what anyone takes never goes in it.
 const SUPP_PENDING = 'st7-pending-supps', SUPP_MAX = 40, SUPP_KEEP_DAYS = 400;
 const SUPP_OFTEN = [['1', 'Once a day'], ['2', 'Twice a day'], ['3', '3 times a day'], ['alt', 'Every other day'], ['week', 'Certain days'], ['need', 'When needed']];
@@ -8406,10 +8431,16 @@ async function suppUpload(uid, img) {
   return uploadMealPhoto(uid, await shrinkMealPhoto(new File([a], 'label', { type })));
 }
 
-function SuppPrivate({ children }) {
-  return <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 16, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.lock} size={17} c={WM.olive2} sw={1.9} /><span><strong style={{ color: WM.olive2 }}>Only you can see this.</strong> {children || 'It counts toward your own goals, and is left out of anything you share.'}</span></div>;
+function SuppPrivate({ lead, children }) {
+  return <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 16, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.lock} size={17} c={WM.olive2} sw={1.9} /><span><strong style={{ color: WM.olive2 }}>{lead || 'Only you can see this.'}</strong> {children || 'It counts toward your own goals, and is left out of anything you share.'}</span></div>;
 }
 const suppTag = (t) => <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2, whiteSpace: 'nowrap' }}>{t}</span>;
+// supplements in olive with a capsule, medicines in honey with a cross, wherever they're listed
+const suppLook = (med) => med ? { t: 'Medicines', icon: IP.medical, c: WM.honey2, bg: WM.honeyT } : { t: 'Supplements', icon: IP.capsule, c: WM.olive2, bg: WM.oliveT };
+function SuppHead({ med, n, small }) {
+  const k = suppLook(med);
+  return <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 7, fontFamily: small ? WM_SANS : WM_SERIF, fontSize: small ? 12.5 : 19, fontWeight: 600, color: small ? k.c : WM.ink }}><span aria-hidden="true" style={{ width: small ? 20 : 26, height: small ? 20 : 26, borderRadius: 13, background: k.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={k.icon} size={small ? 12 : 15} c={k.c} sw={1.9} /></span>{k.t}{n != null && <span style={{ fontFamily: WM_SANS, fontSize: 12.5, fontWeight: 500, color: WM.ink3 }}>{n}</span>}</h3>;
+}
 function SuppName({ p, sub }) {
   return (
     <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
@@ -8444,18 +8475,22 @@ function SuppSetup({ intake, items, onDone }) {
   const list = items.map(p => p.id ? p : mine[suppKey(p)] ? { ...mine[suppKey(p)], img: p.img } : p);
   const ask = list.filter(p => edit || !(p.plans || []).length), pics = intake.photosOk ? list.filter(p => p.img && !p.photo) : [];
   const [f, setF] = React.useState(() => ask.map(formFrom));
+  const [mineRx, setMineRx] = React.useState(false); // a friend's medicine: is it yours too?
+  const rx = ask.some(p => p.by && p.med);
   const [goals, setGoals] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
-  const plans = f.map(x => planFrom(x, todayISO())), left = plans.filter(x => !x).length;
+  const plans = f.map(x => planFrom(x, todayISO())), left = plans.filter(x => !x).length + (rx && !mineRx ? 1 : 0);
   const gp = !edit && suppGoalPatch(intake.settings, suppNow(sp).concat(list));
   const save = async () => {
     if (busy || left) return; setBusy(true);
     const up = {}; await Promise.all(pics.map(async p => { try { up[suppKey(p)] = await suppUpload(intake.uid, p.img); } catch (e) {} }));
+    // a friend's label picture is copied, so it stays if they remove theirs
+    await Promise.all(list.filter(p => p.by && p.photo).map(async p => { const c = await cloudCopyMealPhoto(intake.uid, p.photo); if (c.id !== p.photo.id) up[suppKey(p)] = c; }));
     const ids = list.map(p => p.id || suppId());
     const ok = await intake.saveSupps(x => {
       let its = x.items.slice();
       list.forEach((p, i) => {
-        const { img, ...rest } = p, a = ask.indexOf(p), at = its.findIndex(y => y.id === ids[i]);
+        const { img, by, key, ...own } = p, rest = by ? { ...own, photo: null } : own, a = ask.indexOf(p), at = its.findIndex(y => y.id === ids[i]);
         let v = at >= 0 ? its[at] : { ...rest, id: ids[i] };
         if (a >= 0) v = putPlan(v, plans[a]);
         if (up[suppKey(p)] && !v.photo) v = { ...v, photo: up[suppKey(p)] };
@@ -8476,7 +8511,7 @@ function SuppSetup({ intake, items, onDone }) {
           <section key={i} aria-label={p.name} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
               {p.img ? <img src={p.img} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover' }} /> : p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={48} radius={10} label={'View the label of ' + p.name} /> : null}
-              <SuppName p={p} sub={p.brand} />
+              <SuppName p={p} sub={[p.brand, p.by && 'from ' + p.by].filter(Boolean).join(' · ')} />
               {plans[i] && <Ic d={IP.check} size={17} c={WM.olive2} sw={2.4} />}
             </div>
             <SuppPlanFields p={p} f={f[i]} onChange={v => setF(a => a.map((x, j) => j === i ? v : x))} />
@@ -8484,6 +8519,11 @@ function SuppSetup({ intake, items, onDone }) {
           </section>
         ))}
         {list.length > ask.length && <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{list.filter(p => !ask.includes(p)).map(p => p.name).join(', ') + (list.length - ask.length === 1 ? ' is' : ' are') + ' already in your list.'}{pics.length ? ' Label pictures will be added.' : ''}</span>}
+        {rx && (
+          <div style={{ background: WM.honeyT, borderRadius: 20, padding: 14 }}>
+            <IntakeToggleRow title="My own doctor prescribed this to me" sub="Don’t start a medicine because a friend takes it. It, or their dose, may not be safe for you." on={mineRx} onChange={setMineRx} />
+          </div>
+        )}
         {gp && (
           <div style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14 }}>
             <IntakeToggleRow title="Add their nutrients to my goals" sub={gp.add.length + ' more in your set, at Singapore’s recommended amounts (US where Singapore has none). Your other recommended goals switch to Singapore’s too.'} on={goals} onChange={setGoals} />
@@ -8492,7 +8532,7 @@ function SuppSetup({ intake, items, onDone }) {
         {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
       </div>
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))' }}>
-        <WPill onClick={save} disabled={busy || left > 0} style={{ width: '100%' }}>{busy ? 'Saving…' : left ? (ask.length > 1 ? left + ' left to fill in' : 'Choose how often and how much') : edit ? 'Save from today' : ask.length || pics.length ? 'Save' : 'Done'}</WPill>
+        <WPill onClick={save} disabled={busy || left > 0} style={{ width: '100%' }}>{busy ? 'Saving…' : left ? (ask.length > 1 ? left + ' left to fill in' : plans[0] ? 'Confirm it’s prescribed to you' : 'Choose how often and how much') : edit ? 'Save from today' : ask.length || pics.length ? 'Save' : 'Done'}</WPill>
       </div>
     </div>
   );
@@ -8540,13 +8580,16 @@ function SuppSlot({ intake, day, onManage }) {
       </button>
       {list.length > 0 && (
         <div style={{ padding: '0 14px 8px', display: 'flex', flexDirection: 'column' }}>
-          {list.map(p => {
+          {list.filter(p => !p.med).concat(list.filter(p => p.med)).map((p, i, a) => {
             const q = suppTaken(sp, p, day), on = q > 0, due1 = suppDue(p, day);
             return (
-              <button key={p.id} onClick={() => tick(p)} role="checkbox" aria-checked={on} aria-label={p.name + ', ' + suppLine(p, day) + (on ? ', taken' : ', not taken')} style={{ ...wBtn, minHeight: 50, padding: '6px 0', borderTop: '1px solid ' + WM.line2, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+              <React.Fragment key={p.id}>
+              {p.med && (!i || !a[i - 1].med) && <div style={{ padding: '10px 0 6px', borderTop: '1px solid ' + WM.line2 }}><SuppHead med small /></div>}
+              <button onClick={() => tick(p)} role="checkbox" aria-checked={on} aria-label={p.name + ', ' + suppLine(p, day) + (on ? ', taken' : ', not taken')} style={{ ...wBtn, minHeight: 50, padding: '6px 0', borderTop: '1px solid ' + WM.line2, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
                 <span style={{ width: 26, height: 26, borderRadius: 13, marginLeft: 7, marginRight: 7, background: on ? WM.olive : 'transparent', boxShadow: on ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}</span>
                 <SuppName p={p} sub={suppLine(p, day) + (on && Math.abs(q - (due1 || (suppPlan(p, day) || {}).dose || q)) > 1e-6 ? ' · took ' + fracLabel(q) : !on && due1 && !p.med ? ' · skipped' : '')} />
               </button>
+              </React.Fragment>
             );
           })}
         </div>
@@ -8570,6 +8613,11 @@ function SuppScreen({ intake, onClose, overlay }) {
   const [sure, setSure] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [bad, setBad] = React.useState('');
+  const [askMed, setAskMed] = React.useState(false); // about to share a medicine
+  const [sharing, setSharing] = React.useState(false);
+  const shared = intake.suppShared || {}, nShared = items.filter(p => shared[p.id]).length, friends = intake.friendSupps || [];
+  const share = async (p, on) => { if (sharing) return; setSharing(true); await intake.shareSupp(p, on); setSharing(false); setAskMed(false); };
+  const have = {}; items.forEach(p => { have[suppKey(p)] = 1; });
   const open = items.find(p => p.id === sel);
   const file = async (e) => {
     const x = e.target.files && e.target.files[0]; e.target.value = ''; setBad(''); if (!x) return;
@@ -8593,7 +8641,7 @@ function SuppScreen({ intake, onClose, overlay }) {
     <div className="fl" style={{ position: overlay ? 'fixed' : 'relative', inset: overlay ? 0 : undefined, zIndex: overlay ? 50 : undefined, height: overlay ? undefined : '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       <WTop onBack={onClose} title="Supplements" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <SuppPrivate />
+        <SuppPrivate lead="Your doses and days stay private.">{nShared ? 'Friends can see the ' + (nShared === 1 ? 'one product' : nShared + ' products') + ' marked Shared, and nothing else here.' : 'Friends only see a product if you switch on sharing for it.'}</SuppPrivate>
         {(intake.error || bad) && <div role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{bad || intake.error}</span><button onClick={() => { setBad(''); intake.clearError(); }} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
         {old.length > 0 && (
           <div style={{ padding: 14, borderRadius: 18, background: WM.honeyT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>
@@ -8602,12 +8650,12 @@ function SuppScreen({ intake, onClose, overlay }) {
           </div>
         )}
         {!items.length && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5, padding: '4px 2px' }}>Nothing here yet. Add each supplement or medicine you take, how often, and how much.</span>}
-        {items.map(p => (
+        {[false, true].map(med => { const l = items.filter(p => !!p.med === med); return l.length > 0 && <section key={String(med)} aria-label={med ? 'Medicines' : 'Supplements'} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}><SuppHead med={med} n={l.length} />{l.map(p => (
           <div key={p.id} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px 8px 12px' }}>
-            {p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={44} radius={10} label={'View the label of ' + p.name} /> : <span style={{ width: 44, height: 44, borderRadius: 10, background: WM.oliveT, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.capsule} size={19} c={WM.olive2} /></span>}
-            <button onClick={() => { setSel(p.id); setSure(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 50, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}><SuppName p={p} sub={suppLine(p, today)} /><Ic d={IP.chev} size={13} c={WM.faint} /></button>
+            {p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={44} radius={10} label={'View the label of ' + p.name} /> : <span style={{ width: 44, height: 44, borderRadius: 10, background: suppLook(p.med).bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={suppLook(p.med).icon} size={19} c={suppLook(p.med).c} /></span>}
+            <button onClick={() => { setSel(p.id); setSure(false); setAskMed(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 50, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}><SuppName p={p} sub={suppLine(p, today)} />{shared[p.id] && <span style={{ ...chipSt(WM.peach2, WM.clay2), minHeight: 22, fontSize: 11, padding: '0 8px', flexShrink: 0 }}>Shared</span>}<Ic d={IP.chev} size={13} c={WM.faint} /></button>
           </div>
-        ))}
+        ))}</section>; })}
         <div style={{ display: 'flex', gap: 8 }}>
           <WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ ...small, flex: 1, padding: '0 10px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>
           <label style={{ flex: 1, minHeight: 44, borderRadius: 25, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Add from a file<input type="file" accept=".json,application/json" aria-label="Add from a file" onChange={file} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} /></label>
@@ -8617,6 +8665,24 @@ function SuppScreen({ intake, onClose, overlay }) {
             <span>{gp.add.length + ' nutrient' + (gp.add.length === 1 ? '' : 's') + ' in these ' + (gp.add.length === 1 ? 'isn’t' : 'aren’t') + ' in your goals yet. Adding them uses Singapore’s recommended amounts (US where Singapore has none), and switches your other recommended goals to Singapore’s.'}</span>
             <WPill kind="olive" onClick={() => intake.saveSettings(gp.patch)} style={small}>Add to my goals</WPill>
           </div>
+        )}
+        {friends.length > 0 && (
+          <section aria-label="Shared by friends" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+            <h2 style={{ margin: 0, fontFamily: WM_SERIF, fontSize: 21, fontWeight: 600 }}>Shared by friends</h2>
+            {[false, true].map(med => { const l = friends.filter(p => p.med === med); return l.length > 0 && (
+              <div key={String(med)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <SuppHead med={med} small />
+                {med && <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}>Prescribed for them, not for you. Add one only if your own doctor prescribed it.</span>}
+                {l.map(p => (
+                  <div key={p.key} style={{ background: med ? WM.honeyT : WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px' }}>
+                    {p.photo && <PhotoPeek p={{ ...p.photo, dish: p.name }} size={44} radius={10} label={'View the label of ' + p.name} />}
+                    <SuppName p={p} sub={[p.brand, p.serving, 'from ' + p.by].filter(Boolean).join(' · ')} />
+                    {have[suppKey(p)] ? <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.olive2, whiteSpace: 'nowrap' }}>In your list</span> : <WPill kind="soft" onClick={() => setSetup([p])} label={'Add ' + p.name + ' to my list'} style={{ minHeight: 40, fontSize: 13.5, padding: '0 14px' }}>Add</WPill>}
+                  </div>
+                ))}
+              </div>
+            ); })}
+          </section>
         )}
       </div>
       {open && !edit && !setup && (
@@ -8632,12 +8698,25 @@ function SuppScreen({ intake, onClose, overlay }) {
             {Object.keys(open.n || {}).length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '5px 12px' }}><strong style={{ color: WM.ink, gridColumn: '1 / -1' }}>In 1 serving</strong>{NUTS.filter(d => open.n[d.k] != null).map(d => <React.Fragment key={d.k}><span>{d.label}</span><span style={{ fontWeight: 600, color: WM.ink }}>{fmtAmt(open.n[d.k], d.k)} {d.u}</span></React.Fragment>)}</div>}
             {open.note && <span style={{ whiteSpace: 'pre-line' }}>{open.note}</span>}
             {open.url && <a href={open.url} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>Read more on HealthHub ↗</a>}
+            {intake.productsShared && (
+              <div style={{ background: open.med ? WM.honeyT : WM.oliveT, borderRadius: 18, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <IntakeToggleRow title={'Share this ' + (open.med ? 'medicine' : 'supplement') + ' with friends'} sub={'People on your shared lists see the product, your name' + (open.photo ? ' and the label picture' : '') + ', and can add it to their own list. Your doses, days and note aren’t shared.'} on={!!shared[open.id]} onChange={(on) => { if (on && open.med) setAskMed(true); else share(open, on); }} />
+                {askMed && !shared[open.id] && (<>
+                  <span role="alert" style={{ fontSize: 13, color: WM.ink, lineHeight: 1.45 }}>Friends will see your name beside this medicine, so they’ll likely guess you take it.{open.photo ? ' Check the label picture shows no name.' : ''}</span>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <WPill kind="soft" onClick={() => setAskMed(false)} style={{ ...small, flex: 1 }}>Keep private</WPill>
+                    <WPill onClick={() => share(open, true)} disabled={sharing} style={{ ...small, flex: 1 }}>{sharing ? 'Sharing…' : 'Share it'}</WPill>
+                  </div>
+                </>)}
+              </div>
+            )}
+            {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
             <WPill onClick={() => setSetup([open])} style={{ fontSize: 14.5 }}>Change how often or how much</WPill>
             <div style={{ display: 'flex', gap: 8 }}>
               <WPill kind="soft" onClick={() => setEdit(open)} style={{ flex: 1, fontSize: 14.5 }}>Edit details</WPill>
-              <WPill kind="ghost" onClick={() => { if (!sure) { setSure(true); return; } const id = open.id; setSel(null); intake.saveSupps(x => ({ ...x, items: x.items.map(p => p.id === id ? { ...p, end: today } : p) })); }} style={{ flex: 1, fontSize: 14.5, color: WM.rose }}>{sure ? 'Remove from today?' : 'Remove'}</WPill>
+              <WPill kind="ghost" onClick={async () => { if (!sure) { setSure(true); return; } const id = open.id; if (shared[id] && !(await intake.shareSupp(open, false))) return; setSel(null); intake.saveSupps(x => ({ ...x, items: x.items.map(p => p.id === id ? { ...p, end: today } : p) })); }} style={{ flex: 1, fontSize: 14.5, color: WM.rose }}>{sure ? 'Remove from today?' : 'Remove'}</WPill>
             </div>
-            {sure && <span style={{ fontSize: 12, color: WM.ink3 }}>It leaves your list and today’s totals. Earlier days keep it.</span>}
+            {sure && <span style={{ fontSize: 12, color: WM.ink3 }}>{'It leaves your list and today’s totals. Earlier days keep it.' + (shared[open.id] ? ' Friends stop seeing it.' : '')}</span>}
           </div>
         </WSheet>
       )}
@@ -8647,6 +8726,7 @@ function SuppScreen({ intake, onClose, overlay }) {
             const c = { ...cleanSupp({ ...out, url: edit.url }), photo: out.photo || null };
             if (!edit.id) { setEdit(null); setSetup([{ ...c }]); return; }
             const ok = await intake.saveSupps(x => ({ ...x, items: x.items.map(y => y.id === edit.id ? { ...y, ...c } : y) }));
+            if (ok && shared[edit.id]) await intake.shareSupp({ ...edit, ...c }, !c.med || !!edit.med); // friends get the corrected product; one that turns out to be a medicine must be shared again, after the warning
             if (ok) { if (edit.photo && (!c.photo || c.photo.id !== edit.photo.id)) releasePhotos([edit.photo]); setEdit(null); }
           }} />
         </div>
@@ -8682,7 +8762,7 @@ function SuppDay({ intake, day, foodT }) {
       {head(isToday ? 'Supplements for today' : 'Supplements that day', need.length ? need.filter(x => x.q > 0).length + ' of ' + need.length + ' taken' : '')}
       {supps.length > 0 && <div role="list" aria-label="Supplements" style={{ background: WM.card, borderRadius: 12, padding: '4px 10px' }}>{supps.map(row)}</div>}
       {meds.length > 0 && <div style={{ background: WM.honeyT, borderRadius: 12, padding: '8px 10px 4px' }}>
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.honey2 }}>Medicines</span>
+        <SuppHead med small />
         <div role="list" aria-label="Medicines">{meds.map(row)}</div>
       </div>}
       {keys.length > 0 && <div role="group" aria-label="Nutrition from supplements, added up" style={{ background: WM.card, borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13, color: WM.ink }}>
