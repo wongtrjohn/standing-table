@@ -83,6 +83,8 @@ const WANT = { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 
   check('O7 as a goal: says there’s no official amount; others unchanged', /^no official amount; starts at 125 mg$/.test(g.epa) && !/official/.test(g.iron) && g.info, g);
   const v = await pg.evaluate(() => ({ s: PRODUCT_SAMPLES.find(x => x.id === 'sample-le-d3-25'), p: labelColumn(parseLabelText('Supplement Facts\nServing Size 1 Softgel\nAmount Per Serving % Daily Value\nVitamin D3 25 mcg 125%\n(as cholecalciferol)'), 0) }));
   check('V1 Life Extension Vitamin D3: 25 mcg per softgel, and its label pasted reads the same', eq(v.s.n, { vitd: 25 }) && v.s.serving === '1 softgel' && eq(v.p, { vitd: 25 }), v);
+  const h = await pg.evaluate(() => ({ d: hsaLine('vitd'), z: hsaLine('zinc'), mn: hsaLine('manganese'), epa: hsaLine('epa'), n: Object.keys(HSA_MAX).length, bare: Object.keys(NUT_INFO).filter(k => NUT_INFO[k].why.some(w => /(^|[.:] )Upper limit [\d]/.test(w))) }));
+  check('H1 Singapore’s HSA limits, first and named; none made up where there isn’t one; the others say whose they are', /Singapore’s limit \(HSA\).* 25 µg a day \(1,000 IU\)/.test(h.d) && / 15 mg a day/.test(h.z) && / 3\.5 mg a day/.test(h.mn) && h.epa === null && h.n === 25 && !h.bare.length, h);
   // the multivitamin
   const m = await pg.evaluate((l) => { const p = parseLabelText(l); return { s: PRODUCT_SAMPLES.find(x => x.id === 'sample-daily-mix'), p: labelColumn(p, 0), notes: p.notes,
     all: NUTS.filter(n => n.more).filter(n => !NUT_INFO[n.k] || !NUT_INFO[n.k].src.every(x => x && /^https:/.test(x[1])) || !IP[n.icon] || !LABEL_ORDERS.us.includes(n.k) || !(nutRec(n.k, null).goal > 0)).map(n => n.k),
@@ -113,5 +115,8 @@ const WANT = { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 
   await pg.getByLabel('Selenium in µg').fill('100'); await W(200); await pg.getByLabel('Selenium in µg').scrollIntoViewIfNeeded(); await t.shot('332-form');
   await pg.getByRole('button', { name: /^Save/ }).last().click(); await W(900);
   check('D6 an item with no calories can be saved', await db(() => (__db.products || []).some(p => p.name === 'Selenium tablets' && Number(p.n.selenium) === 100)), await db(() => (__db.products || []).map(p => [p.name, p.n])));
+  await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(800);
+  await pg.evaluate(() => { const el = document.createElement('div'); el.id = 'why'; el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;padding:16px;overflow:auto'; document.body.appendChild(el); ReactDOM.createRoot(el).render(React.createElement(NutWhy, { k: 'zinc', prof: {} })); }); await W(300);
+  check('H2 it leads the explanation, with its source', /Per kg[\s\S]*Singapore’s limit \(HSA\)[\s\S]*RDA[\s\S]*Sources\s*Singapore HSA/.test(await pg.locator('#why').innerText()), await pg.locator('#why').innerText()); await t.shot('337-why');
   check('no app errors', !t.errs.length, t.errs); await t.b.close();
 })().catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });

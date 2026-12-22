@@ -15,7 +15,8 @@ Photos of a pack in; a checked built-in item out, with every number on the label
 4. **It's a catalogue item**: an entry in `PRODUCT_SAMPLES` with `core: true` (no "sample" tag), not a logged food.
 5. **Add everything on the label.** A nutrient the app doesn't track yet becomes a new one.
 6. **Check official guidance for every new nutrient**, and explain the recommendation in the app like the others.
-7. **Push it live** when the tests pass, unless something looks risky.
+7. **Singapore's limits are the ones to use.** Compare with the Health Sciences Authority (HSA) maximums in `HSA_MAX`. Mention US or European limits only where HSA has none, or when they are much stricter and say why it matters.
+8. **Push it live** when the tests pass, unless something looks risky.
 
 ## Steps
 
@@ -33,15 +34,16 @@ Photos of a pack in; a checked built-in item out, with every number on the label
    - `NUTS`: in the `more: true` list, so forms stay short.
    - `LABEL_TAIL`: its place in the FDA's order; supplement extras after the minerals, before fluid.
    - `nutRec`: the US value by sex and age. If Singapore's HPB lists one, add that too, and the key to `SG_REC_KEYS`.
-   - `NUT_INFO`: `why` in plain words (amount, upper limits in the US and Europe, who should ask a doctor) and `src` links.
+   - `HSA_MAX`: Singapore's daily maximum for supplements, in the nutrient's own unit, with `HSA_NOTE` if it's for one form only. The app shows it first by itself. Source: HSA's Health Supplements Guidelines, tables 4 and 5 (https://file.go.gov.sg/hsa-hs-guidelines.pdf); check for a newer revision. If HSA has none, leave it out.
+   - `NUT_INFO`: `why` in plain words (amount, other countries' limits with the country named, who should ask a doctor) and `src` links.
    - No official amount? Add it to `NO_REC`, so the app never calls the starting goal recommended, and say in `why` where that number comes from.
    - `LABEL_SYN`: words that find it on a pasted label. Check it doesn't catch another nutrient's line.
    - A long name needs a break in `NUT_BREAK`.
-   - Official sources: NIH ODS health professional fact sheets, EFSA's upper-level summary, HealthHub's RDA page. If a page is blocked, search with `allowed_domains`.
+   - Official sources: HSA for limits, NIH ODS health professional fact sheets, EFSA's upper-level summary, HealthHub's RDA page. If a page is blocked, search with `allowed_domains`.
 5. **Other built-ins**: if their checked labels (`tests/e2e/24-labels.cjs`) list the new nutrient, fill it in there too.
 6. **Test**: extend `tests/e2e/33-supplements.cjs` with the item's numbers, the label text pasted in, and logging one serving. Look at a screenshot. Then run every test.
 7. **Go live** with a pull request, merged once its checks pass.
-8. **Reply** with the numbers added, what differed online, anything left blank or converted, and any nutrient over an official upper limit, on its own or together with the other built-in items. State the limit and suggest asking their doctor or pharmacist; don't tell them to stop.
+8. **Reply** with the numbers added, what differed online, anything left blank or converted, and any nutrient over Singapore's HSA limit, on its own or together with the other supplements in the catalogue, for the daily dose on the pack. HSA's limits are for supplements only, so don't add food. State the limit and suggest asking their doctor or pharmacist; don't tell them to stop.
 
 ## Privacy
 
