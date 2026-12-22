@@ -10772,6 +10772,16 @@ function notifAgo(t) {
   if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago';
   const dd = Math.floor(s / 86400); return dd === 1 ? 'yesterday' : dd < 7 ? dd + ' days ago' : dayLabel(String(t).slice(0, 10));
 }
+// an alert outside the app. Android only allows it through the service worker
+async function notifSystem(title, body, tag) {
+  try {
+    if (!window.Notification || Notification.permission !== 'granted') return false;
+    const o = { body, tag, icon: '/icon-192.png', badge: '/icon-192.png' };
+    const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg && reg.showNotification) await reg.showNotification(title, o); else new Notification(title, o);
+    return true;
+  } catch (e) { return false; }
+}
 function useNotifications(user, myName) {
   const [items, setItems] = React.useState(null);
   const [missing, setMissing] = React.useState(false);
@@ -10781,7 +10791,7 @@ function useNotifications(user, myName) {
   const nameRef = React.useRef({}); nameRef.current = names;
   const load = React.useCallback(async () => {
     const { data, error } = await sb.from('notifications').select('*').eq('recipient', user.id).order('created_at', { ascending: false }).limit(60);
-    if (error) { window.__notifyOk = false; if (intakeMissingTable(error)) setMissing(true); setItems(x => x || []); return; }
+    if (error) { const off = intakeMissingTable(error) || /does not exist/i.test(error.message || ''); window.__notifyOk = off ? false : window.__notifyOk; if (off) setMissing(true); setItems(x => x || []); return; }
     window.__notifyOk = true; setMissing(false);
     const rows = data || [];
     const need = Array.from(new Set(rows.map(r => r.sender))).filter(id => id && !nameRef.current[id]);
@@ -10789,25 +10799,23 @@ function useNotifications(user, myName) {
       const pf = await sb.from('profiles').select('id,name').in('id', need);
       if (!pf.error) setNames(prev => { const n = { ...prev }; (pf.data || []).forEach(x => { n[x.id] = x.name; }); return n; });
     }
-    // anything new since the last look pings
-    if (known.current) {
-      const fresh = rows.filter(r => !known.current.has(r.id) && !r.read_at);
-      if (fresh.length) {
-        setPing(fresh[0]);
-        try {
-          if (document.hidden && window.Notification && Notification.permission === 'granted') {
-            const v = notifView(fresh[0], nameRef.current[fresh[0].sender]);
-            new Notification(v.title, { body: v.body, tag: fresh[0].id, icon: '/icon-192.png' });
-          }
-        } catch (e) {}
-      }
+    // Anything new pops up once on this phone: as it arrives, and, if the app was closed then, when it's opened.
+    const seenKey = 'st7-popped-' + user.id;
+    let popped = []; try { popped = JSON.parse(localStorage.getItem(seenKey) || '[]') || []; } catch (e) {}
+    const recent = Date.now() - 21 * 864e5;
+    const fresh = rows.filter(r => !r.read_at && !r.answer && !popped.includes(r.id) && !(known.current && known.current.has(r.id)) && new Date(r.created_at).getTime() > recent);
+    if (fresh.length) {
+      setPing({ ...fresh[0], more: fresh.length - 1 });
+      try { localStorage.setItem(seenKey, JSON.stringify(fresh.map(r => r.id).concat(popped).slice(0, 200))); } catch (e) {}
+      if (document.hidden) { const v = notifView(fresh[0], nameRef.current[fresh[0].sender]); notifSystem(v.title, v.body, fresh[0].id); }
     }
     known.current = new Set(rows.map(r => r.id));
     setItems(rows);
   }, [user.id]);
   React.useEffect(() => {
     load();
-    const t = setInterval(() => { if (!document.hidden) load(); }, 60000);
+    // in the background too, once you've asked for alerts there
+    const t = setInterval(() => { if (!document.hidden || (window.Notification && Notification.permission === 'granted')) load(); }, 60000);
     const vis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', vis);
     window.addEventListener('focus', vis);
@@ -10821,6 +10829,7 @@ function useNotifications(user, myName) {
   const send = React.useCallback(async (recipient, kind, data) => {
     if (!recipient || recipient === user.id || window.__notifyOk === false) return false;
     const { error } = await sb.from('notifications').insert({ recipient, sender: user.id, kind, data: { by: myName || undefined, ...(data || {}) } });
+    window.__notifyErr = error ? error.message || 'unknown error' : null;
     return !error;
   }, [user.id, myName]);
   React.useEffect(() => { window.flNotify = send; return () => { if (window.flNotify === send) window.flNotify = null; }; }, [send]);
@@ -10858,14 +10867,14 @@ function NotifBell() {
 }
 // a new one while the app is open: a banner for a few seconds
 function NotifPing({ n, who, onOpen, onClose }) {
-  React.useEffect(() => { const t = setTimeout(onClose, 7000); return () => clearTimeout(t); }, [n && n.id]);
+  React.useEffect(() => { const t = setTimeout(onClose, n && NOTIF_ACT[n.kind] ? 20000 : 8000); return () => clearTimeout(t); }, [n && n.id]);
   if (!n) return null;
   const v = notifView(n, who);
   return (
     <div role="status" className="fade-up" style={{ position: 'fixed', top: 'calc(10px + env(safe-area-inset-top))', left: 10, right: 10, zIndex: 8500, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
       <div style={{ pointerEvents: 'auto', maxWidth: 460, width: '100%', display: 'flex', alignItems: 'center', gap: 10, background: WM.ink, color: WM.cream, borderRadius: 18, padding: '10px 10px 10px 14px', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontFamily: WM_SANS }}>
         <BellGlyph color={WM.cream} />
-        <button type="button" onClick={onOpen} style={{ ...wBtn, flex: 1, minWidth: 0, textAlign: 'left', color: WM.cream, fontSize: 13.5, fontWeight: 600, lineHeight: 1.35 }}>{v.title}<span style={{ display: 'block', fontSize: 12, fontWeight: 400, opacity: 0.75 }}>Tap to open</span></button>
+        <button type="button" onClick={onOpen} style={{ ...wBtn, flex: 1, minWidth: 0, textAlign: 'left', color: WM.cream, fontSize: 13.5, fontWeight: 600, lineHeight: 1.35 }}>{v.title}<span style={{ display: 'block', fontSize: 12, fontWeight: 400, opacity: 0.75 }}>{'Tap to open' + (n.more > 0 ? ' · ' + n.more + ' more in your notifications' : '')}</span></button>
         <button type="button" onClick={onClose} aria-label="Dismiss" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, color: WM.cream, fontSize: 18, background: 'rgba(255,255,255,0.12)' }}>×</button>
       </div>
     </div>
@@ -11456,9 +11465,41 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const mealTitle = (pi) => (v.meals.titles && v.meals.titles[pi]) || (v.people[pi].me && /^(me|you)$/i.test(v.people[pi].name) ? 'My meal' : v.people[pi].name + '’s meal');
 
   // adding someone: people on a shared list with you and people you've eaten with first, or any name
+  // who has been told about this visit: what was sent from here, opened or answered
+  const missed = React.useRef([]), whoRef = React.useRef(null);
+  const [tellMsg, setTellMsg] = React.useState(null);
+  const [sentTo, setSentTo] = React.useState(null); // uid → the notification
+  const [telling, setTelling] = React.useState(null);
+  const linkedIds = v.people.filter(p => !p.me && p.uid).map(p => p.uid).join();
+  const loadSent = async () => {
+    if (!v.id || !linkedIds || window.__notifyOk === false) return;
+    const { data, error } = await window.sb.from('notifications').select('id,recipient,read_at,answer,created_at').eq('sender', intake.uid).eq('kind', 'visit_tag').contains('data', { visit_id: v.id });
+    if (error) return;
+    const m = {}; (data || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).forEach(n => { m[n.recipient] = n; });
+    setSentTo(m);
+  };
+  React.useEffect(() => { if (intake && intake.uid) loadSent(); }, [v.id, linkedIds]);
+  React.useEffect(() => { if (intake && intake.listMates == null && intake.loadListMates && v.people.some(p => !p.me && !p.uid)) intake.loadListMates(); }, []);
+  const tellWhy = () => (/row-level security|policy/i.test(window.__notifyErr || '') ? 'You need to be on a shared list together.' : 'Check your connection, then tap Tell them.');
+  const tell = async (p) => {
+    if (telling) return;
+    setTelling(p.uid); setTellMsg(null);
+    try {
+      const old = sentTo && sentTo[p.uid];
+      const ok = window.flNotify ? await window.flNotify(p.uid, 'visit_tag', visitInviteData({ ...v, slot: v.slot || null }, place, p.uid, intake.uid, me)) : false;
+      if (!ok) { setTellMsg(p.name + ' wasn’t told. ' + tellWhy()); setTelling(null); return; }
+      if (old) await window.sb.from('notifications').delete().eq('id', old.id); // one per visit
+      const tagged = Array.from(new Set(((v.meals || {}).tagged || []).concat([p.uid])));
+      vRef.current = { ...vRef.current, meals: { ...(vRef.current.meals || {}), tagged } }; set({ meals: { ...(v.meals || {}), tagged } });
+      await loadSent(); flHaptic('success');
+    } catch (e) { setTellMsg(p.name + ' wasn’t told. ' + tellWhy()); }
+    setTelling(null);
+  };
   const [adding, setAdding] = React.useState(false);
   const [addName, setAddName] = React.useState('');
   const addPerson = (person) => {
+    // a typed name that is someone on a shared list with you is them
+    if (person && !person.uid) { const k = foodKey(person.name), m = ((intake && intake.listMates) || []).filter(x => foodKey(x.name) === k); if (k && m.length === 1 && !v.people.some(p => p.uid === m[0].id)) person = { ...person, name: m[0].name, uid: m[0].id }; }
     const n = v.people.length;
     const nm = String((person && person.name) || '').trim() || 'Guest ' + n;
     set({ people: v.people.concat([{ name: nm, ...(person && person.uid ? { uid: person.uid } : {}) }]), dishes: v.dishes.map(d => d.eaters && d.eaters.length === n ? { ...d, eaters: d.eaters.concat([n]) } : d) });
@@ -11481,18 +11522,24 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     // photos still uploading: wait for them (up to a minute) so they're saved too
     for (let i = 0; i < 300 && (vRef.current.photos || []).some(x => x._busy); i++) await new Promise(r => setTimeout(r, 200));
     const cur = vRef.current;
-    // people added from a shared list get a ping the first time the visit is saved with them
-    const myUid = intake && intake.uid;
-    const tagged0 = (cur.meals && cur.meals.tagged) || [];
-    const toPing = window.__notifyOk && window.flNotify ? Array.from(new Set(cur.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
-    const meals = toPing.length ? { ...(cur.meals || {}), tagged: tagged0.concat(toPing) } : cur.meals;
-    const out = { ...cur, slot: cur.slot || null, meals, ...(extra || {}), party: cur.people.length };
-    const saved = await onSave(out, visit && visit.legacy);
-    if (toPing.length) {
-      vRef.current = { ...vRef.current, id: saved && saved.id || vRef.current.id, meals: { ...(vRef.current.meals || {}), tagged: meals.tagged } };
-      setV(x => ({ ...x, meals: { ...(x.meals || {}), tagged: meals.tagged } }));
+    const out = { ...cur, slot: cur.slot || null, ...(extra || {}), party: cur.people.length };
+    let saved = await onSave(out, visit && visit.legacy);
+    // People linked to the app are told the first time the visit is saved with them. They count as told
+    // only once it has really gone; anyone missed is told next time, and it says so.
+    const myUid = intake && intake.uid, tagged0 = (out.meals && out.meals.tagged) || [];
+    const due = window.__notifyOk !== false && window.flNotify ? Array.from(new Set(out.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
+    missed.current = [];
+    if (due.length) {
       const sent = { ...out, id: (saved && saved.id) || out.id };
-      toPing.forEach(uid => { window.flNotify(uid, 'visit_tag', visitInviteData(sent, place, uid, myUid, me)).catch(() => {}); });
+      const ok = await Promise.all(due.map(uid => window.flNotify(uid, 'visit_tag', visitInviteData(sent, place, uid, myUid, me)).catch(() => false)));
+      const told = due.filter((_, i) => ok[i]);
+      missed.current = due.filter((_, i) => !ok[i]);
+      if (told.length) {
+        const meals = { ...(vRef.current.meals || {}), ...(out.meals || {}), tagged: tagged0.concat(told) };
+        vRef.current = { ...vRef.current, id: sent.id, meals };
+        setV(x => ({ ...x, id: x.id || sent.id, meals: { ...(x.meals || {}), tagged: meals.tagged } }));
+        try { saved = await onSave({ ...sent, meals }, visit && visit.legacy) || saved; } catch (e) {}
+      }
     }
     const now = cleanMealPhotos(out.photos);
     releasePhotos(savedPh.current.filter(x => !now.some(y => y.id === x.id)));
@@ -11505,7 +11552,14 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     savedPh.current = now;
     return saved;
   };
-  const save = async () => { if (!(visit && visit.legacy) && needMeal()) return; setBusy(true); try { await persist(); onClose(); } catch (e) { setBusy(false); } };
+  const save = async () => { if (!(visit && visit.legacy) && needMeal()) return; setBusy(true); try {
+    const sv = await persist();
+    if (!missed.current.length) { onClose(); return; }
+    set({ id: (sv && sv.id) || vRef.current.id });
+    const names = v.people.filter(p => missed.current.includes(p.uid)).map(p => p.name);
+    setTellMsg('Your visit is saved, but ' + names.join(' and ') + (names.length > 1 ? ' weren’t' : ' wasn’t') + ' told. ' + tellWhy());
+    if (whoRef.current) whoRef.current.scrollIntoView({ block: 'center', behavior: flReduced() ? 'auto' : 'smooth' });
+  } catch (e) {} setBusy(false); };
   const addMine = async () => {
     const items = mealFor(meIdx);
     if (!items.length || needMeal()) return;
@@ -11609,6 +11663,30 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
               <span style={{ fontSize: 11.5, color: WM.ink3 }}>{adding ? 'Close' : 'Add'}</span>
             </div>
           </div>
+          {window.__notifyOk !== false && v.people.some(p => !p.me) && (
+            <div ref={whoRef} role="group" aria-label="Who’s been told" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {v.people.map((p, pi) => {
+                if (p.me || /^guest \d+$/i.test(p.name)) return null;
+                const mate = p.uid ? null : (() => { const k = foodKey(p.name).split(/\s+/)[0], m = ((intake && intake.listMates) || []).filter(x => foodKey(x.name).split(/\s+/)[0] === k && !v.people.some(q => q.uid === x.id)); return k && m.length === 1 ? m[0] : null; })();
+                if (!p.uid && !mate) return null;
+                const n = p.uid && sentTo ? sentTo[p.uid] : null, told = !!n || ((v.meals || {}).tagged || []).includes(p.uid);
+                const text = !p.uid ? 'Is this ' + mate.name + ', on a list with you?'
+                  : n && n.answer === 'yes' ? p.name + ' said yes' : n && n.answer === 'no' ? p.name + ' said no, not there'
+                  : n && n.read_at ? p.name + ' has opened it' : n ? p.name + ' has been told, not opened yet'
+                  : !v.id || (!told && !sentTo) ? p.name + ' will be told when you save' : sentTo ? p.name + ' hasn’t been told' : p.name + ' has been told';
+                const act = !p.uid ? ['Yes, tell them', () => set({ people: v.people.map((q, i) => i === pi ? { ...q, name: mate.name, uid: mate.id } : q) })]
+                  : v.id && sentTo && !(n && (n.answer || n.read_at)) ? [n ? 'Send again' : 'Tell them', () => tell(p)] : null;
+                return (
+                  <div key={pi} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 36, fontSize: 12.5, color: WM.ink2 }}>
+                    <Ic d={n && (n.read_at || n.answer === 'yes') ? IP.check : IP.bell} size={14} c={n ? WM.olive2 : WM.ink3} sw={1.8} />
+                    <span style={{ flex: 1, minWidth: 0, lineHeight: 1.4 }}>{text}</span>
+                    {act && <button type="button" disabled={telling === p.uid && !!p.uid} onClick={act[1]} aria-label={act[0] + ': ' + p.name} style={{ ...wBtn, minHeight: 36, padding: '0 12px', borderRadius: 18, background: WM.peach2, fontSize: 12.5, fontWeight: 600, color: WM.clay2, flexShrink: 0 }}>{telling && telling === p.uid ? 'Sending…' : act[0]}</button>}
+                  </div>
+                );
+              })}
+              {tellMsg && <span role="alert" style={{ fontSize: 12.5, color: WM.rose, background: WM.roseT, borderRadius: 12, padding: '8px 10px', lineHeight: 1.45 }}>{tellMsg}</span>}
+            </div>
+          )}
           {adding && (
             <div role="group" aria-label="Who else came?" style={{ display: 'flex', flexDirection: 'column', gap: 10, background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '12px 12px 12px' }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink2 }}>Who else came?</span>
