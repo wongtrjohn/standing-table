@@ -34,36 +34,59 @@ const goals = async () => {
   await t2.b.close();
 };
 const friends = async () => {
-  // what a friend shared: on the Supplements screen only, never among foods
+  // what a friend shares with you: on their page in Social, never among foods
   const t3 = await open({ seed: `__db.shared_supps.push(
-    { owner: 'fr1', supp_id: 'x1', med: false, name: 'Friend Iron', brand: 'Test Co', serving: '1 tablet', n: { iron: 14 }, url: null, photo: null },
-    { owner: 'fr1', supp_id: 'x2', med: true, name: 'Friendipine 5 mg', brand: null, serving: '1 tablet', n: { zinc: 5 }, url: 'https://www.healthhub.sg/medication-devices-and-treatment/medications', photo: null });
-  __db.products.push({ id: 'f3', owner: 'fr1', name: 'Old Friend Fish Oil', brand: null, serving: '1 capsule', n: { epa: 300 }, note: null, from_sample: 'supp:x3', shared: true, created_at: '2026-12-01T00:00:00Z' });` });
-  const p3 = t3.pg, W3 = (ms) => p3.waitForTimeout(ms || 500);
+    { owner: 'f1', supp_id: 'x1', med: false, name: 'Friend Iron', brand: 'Test Co', serving: '1 tablet', n: { iron: 14, vitc: 60 }, url: null, photo: null },
+    { owner: 'f1', supp_id: 'x2', med: true, name: 'Friendipine 5 mg', brand: null, serving: '1 tablet', n: { zinc: 5 }, url: 'https://www.healthhub.sg/medication-devices-and-treatment/medications', photo: null });
+  __db.intake_viewers = (__db.intake_viewers || []).concat([{ owner: 'f1', viewer: 'me', active: true, summary: false, goal: false, goals: null, supps: ['x1', 'x2'], supps_until: null, created_at: '2026-12-18T00:00:00Z' }]);
+  __db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, activeSet: 's1', sets: [{ id: 's1', name: 'Mine', icon: 'leaf', main: 'kcal', show: [], items: [{ k: 'kcal', auto: true }] }] };` });
+  const p3 = t3.pg, W3 = (ms) => p3.waitForTimeout(ms || 500), mine = () => t3.db(() => __db.intake_settings[0].settings.supps.items);
   await p3.locator('[data-tour=tab-intake]').click(); await W3(900);
   await p3.getByRole('button', { name: 'Add to Breakfast' }).click(); await W3(600); await p3.getByRole('tab', { name: 'Items' }).click(); await W3();
-  t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine|Old Friend/).count() === 0);
+  t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine/).count() === 0);
   await p3.locator('.fl button').first().click(); await W3(600);
-  await p3.getByRole('region', { name: 'Supplements', exact: true }).getByRole('button').first().click(); await W3(600);
-  const fr = p3.getByRole('region', { name: 'Shared by friends' }), ft = await fr.innerText();
-  t3.check('F2 it’s on Supplements, by kind, saying who shared it', /Supplements\s*Friend Iron[\s\S]*from [\s\S]*Medicines[\s\S]*Prescribed for them, not for you[\s\S]*Friendipine 5 mg/.test(ft), ft); await t3.shot('351-friends');
-  await fr.getByRole('button', { name: 'Add Friendipine 5 mg to my list' }).click(); await W3();
+  const soc = p3.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W3(700);
+  await soc.getByRole('button', { name: /^Shared with You/ }).click(); await W3(500);
+  t3.check('F2 Social lists who shares supplements with you', /Alex\s*Supplements/.test(await soc.innerText()), await soc.innerText()); await soc.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W3(900);
+  const pgT = await p3.locator('.fl').last().innerText();
+  t3.check('F3 their page opens on their supplements, by kind', await p3.getByRole('tab', { name: 'Supplements' }).getAttribute('aria-selected') === 'true' && /Supplements\s*Friend Iron[\s\S]*Medicines[\s\S]*Prescribed for them, not for you[\s\S]*Friendipine 5 mg/.test(pgT), pgT); await t3.shot('351-friends');
+  await p3.getByRole('button', { name: 'Save Friend Iron to my list, not taking it' }).click(); await W3(900); let my = await mine();
+  t3.check('F4 Save keeps it in your list without taking it', my.length === 1 && my[0].plans[0].every === 'none' && my[0].fromFriend && !my[0].by && await p3.getByText('✓ Saved in your list, not taking it').count() === 1, my);
+  const gl = await t3.db(() => __db.intake_settings[0].settings.sets[0].items.length);
+  await p3.getByRole('button', { name: 'I take Friendipine 5 mg: add it with my dose' }).click(); await W3();
   const d3 = p3.getByRole('dialog', { name: 'Add to your supplements' }); await d3.getByRole('radio', { name: 'Once a day' }).click(); await d3.getByRole('button', { name: '1 servings each time: Friendipine 5 mg' }).click();
-  const sv = d3.getByRole('button').last(); t3.check('F3 a friend’s medicine needs your own doctor’s prescription', await sv.isDisabled() && /Confirm/.test(await sv.innerText())); await t3.shot('352-rx');
+  const sv = d3.getByRole('button').last(); t3.check('F5 a friend’s medicine needs your own doctor’s prescription', await sv.isDisabled() && /Confirm/.test(await sv.innerText())); await t3.shot('352-rx');
   await d3.getByRole('switch', { name: 'My own doctor prescribed this to me' }).click(); await sv.click(); await W3(900);
-  const my = await t3.db(() => __db.intake_settings[0].settings.supps.items);
-  t3.check('F4 added as your own, with your dose and no nutrients', my.length === 1 && my[0].med && !my[0].by && !my[0].key && !Object.keys(my[0].n).length && my[0].plans.length === 1 && await p3.getByText('In your list').count() === 1, my);
+  my = await mine(); t3.check('F6 added as your own, with your dose and no nutrients', my.length === 2 && my[1].med && !my[1].by && !Object.keys(my[1].n).length && my[1].plans[0].every === 'day', my);
+  await p3.getByRole('button', { name: 'Back to Intake' }).first().click(); await W3(700);
+  const slot = p3.getByRole('region', { name: 'Supplements', exact: true }), st = await slot.innerText();
+  t3.check('F7 one saved, not taking, isn’t above Breakfast or in your goals', !/Friend Iron/.test(st) && /Friendipine/.test(st) && await t3.db(() => __db.intake_settings[0].settings.sets[0].items.length) === gl, st);
+  await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W3(700);
+  const kept = p3.getByRole('region', { name: 'Saved, not taking' });
+  t3.check('F8 Supplements lists it under Saved, not taking', /Friend Iron\s*Saved · not taking it/.test(await kept.innerText()), await kept.innerText()); await t3.shot('356-kept');
+  t3.check('F9 and sends you to Alex’s page in Social for more', await p3.getByRole('button', { name: 'See the supplements Alex shares with you, in Social' }).count() === 1);
+  await kept.getByRole('button', { name: 'About Friend Iron' }).click(); await W3(500); await p3.getByRole('button', { name: 'Start taking it' }).click(); await W3(600);
+  const d4 = p3.getByRole('dialog', { name: 'How often you take it' }); await d4.getByRole('radio', { name: 'Once a day' }).click(); await d4.getByRole('button', { name: '1 servings each time: Friend Iron' }).click(); await d4.getByRole('button', { name: 'Save from today' }).click(); await W3(900);
+  my = await mine(); t3.check('F10 Start taking it gives it a plan from today', my[0].plans.length === 1 && my[0].plans[0].every === 'day' || (my[0].plans.length === 2 && my[0].plans[1].every === 'day'), my[0].plans);
   t3.check('no app errors (friends)', !t3.errs.length, t3.errs); await t3.b.close();
 };
-// no products table: the share screen says why instead of having no switches
+// before social_supps.sql: Share says which step to run, and ones shared the old way can be stopped
 const noTable = async () => {
-  const t4 = await open({ pre: 'window.__noSharedSupps = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };` });
-  await t4.pg.locator('[data-tour=tab-intake]').click(); await t4.pg.waitForTimeout(900);
-  const slot = t4.pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: __dirname + '/shots/354-pen.png' });
-  await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await t4.pg.waitForTimeout(600);
-  t4.check('P1 the pen by the header opens your supplements', await t4.pg.getByRole('button', { name: 'Add a supplement or medicine' }).count() === 1);
-  await t4.pg.locator('.fl button').first().click(); await t4.pg.waitForTimeout(600); await slot.getByRole('button').first().click(); await t4.pg.waitForTimeout(600);
-  await slot.getByRole('button', { name: 'Share supplements with friends' }).click(); await t4.pg.waitForTimeout(500);
-  t4.check('N1 it says why sharing can’t be used', /Sharing needs a one-time database step: run supabase\/shared_supps.sql/.test(await t4.pg.getByRole('dialog', { name: 'Share with friends' }).innerText())); await t4.b.close();
+  const t4 = await open({ pre: 'window.__noSuppSocial = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };
+  __db.shared_supps.push({ owner: 'me', supp_id: 'a1', med: false, name: 'Test Zinc', n: { zinc: 15 } });` });
+  const pg = t4.pg, W = (ms) => pg.waitForTimeout(ms || 500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(900);
+  const slot = pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: __dirname + '/shots/354-pen.png' });
+  await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W(600);
+  t4.check('P1 the pen by the header opens your supplements', await pg.getByRole('button', { name: 'Add a supplement or medicine' }).count() === 1);
+  t4.check('N1 one shared the old way says so', /Shared with everyone on your lists/.test(await pg.getByRole('button', { name: /^Share supplements in Social/ }).innerText()));
+  await pg.getByRole('button', { name: /^Share supplements in Social/ }).click(); await W(600);
+  t4.check('N2 Share says which step lets you pick people', /run supabase\/social_supps.sql/.test(await pg.getByRole('alert').first().innerText()));
+  await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(500); await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600);
+  const soc = pg.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W(600);
+  await soc.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(900);
+  await pg.getByRole('button', { name: 'Stop sharing supplements with everyone on your lists' }).click(); await W(200); await pg.getByRole('button', { name: /^Tap again: Stop sharing supplements with everyone/ }).click(); await W(800);
+  t4.check('N3 and they can be stopped there', !(await t4.db(() => __db.shared_supps.length)));
+  t4.check('no app errors (before the step)', !t4.errs.length, t4.errs); await t4.b.close();
 };
 Promise.all([goals(), friends(), noTable()]).catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });
