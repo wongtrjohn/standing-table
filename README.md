@@ -92,6 +92,11 @@ by side on a visit (after logging it) and "Save as a product" on any logged item
 from that food's photo. The first time the app opens after this SQL, the latest photo you took of Ensure
 Plus or MyProtein Clear Whey becomes that product's picture (on your own copy of it).
 
+**Search results and your versions.** A search result (hawker list, USDA, Open Food Facts) is a template: it has
+no picture and nothing changes it. A photo or changed numbers on a food logged from one, or on a visit's dish, become your own
+version under Items, told apart by place, photo and numbers, so two stalls' sliced fish porridge are two items. Foods from
+before this are sorted once, the next time Intake opens, and listed there to look over; nothing logged changes.
+
 In Today's meals, an open meal with two or more foods has a small Reorder button: drag a food by its
 handle, or tap ↑ to move it to the top. The highest food with a photo gives the meal its photo. The
 order is kept per day and meal in your Intake settings (`itemOrder`, the latest 150), so no SQL is needed.

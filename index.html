@@ -5850,6 +5850,10 @@ function useIntake(user) {
 
   const addItems = async (day, slot, items, meta) => {
     const m = meta || {};
+    // from a saved item: its picture goes with it (the same file), so two versions never mix
+    const picOf = intakePicFinder({ products: productsNow.current, friendProducts, settings });
+    const own = items.map(it => it.photos && it.photos.length ? it.photos : null);
+    items = items.map((it, i) => { const pic = own[i] || m.visit_id || isBuiltIn(it.name) ? null : it.photo && it.photo.t ? it.photo : picOf(it); return pic ? { ...it, photos: [{ id: pic.id, t: pic.t, f: pic.f }] } : it; });
     const rows = items.map(it => ({
       owner: user.id, day, slot, name: String(it.name || 'Something').slice(0, 160), qty: it.qty || 1,
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
@@ -5861,6 +5865,8 @@ function useIntake(user) {
     const { data, error } = await sb.from('intake_entries').insert(rows).select();
     if (error) { fail('Could not add to your day', error); throw error; }
     setEntries(prev => (prev || []).concat(data || []));
+    // a photo added to a search result as it was logged: that's your version
+    if (window.__photosReady) keepVersions((data || []).filter((r, i) => own[i] && srcName(r.src) !== 'Item').map(r => versionCand(r, placeOfRow(r))).filter(Boolean));
     return (data || []).map(r => r.id);
   };
   const removeEntries = async (ids) => {
@@ -5884,7 +5890,7 @@ function useIntake(user) {
     if (error) { fail('Could not change that', error); load(); }
   };
   const saveMeal = async (name, slot, items) => {
-    const row = { owner: user.id, name: String(name || 'My meal').slice(0, 120), slot: slot || null, items: items.slice(0, 60).map(it => { const ph = window.__photosReady ? cleanMealPhotos(it.photos) : []; return { name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null, ...(ph.length ? { photos: ph } : {}) }; }) };
+    const row = { owner: user.id, name: String(name || 'My meal').slice(0, 120), slot: slot || null, items: items.slice(0, 60).map(it => { let ph = window.__photosReady ? cleanMealPhotos(it.photos) : []; if (!ph.length && window.__photosReady && !isBuiltIn(it.name)) { const pic = intakePicFinder({ products: productsNow.current, friendProducts, settings })(it); if (pic) ph = cleanMealPhotos([pic]); } return { name: it.name, qty: it.qty || 1, base: it.base || {}, src: it.src || null, ...(ph.length ? { photos: ph } : {}) }; }) };
     const { data, error } = await sb.from('saved_meals').insert(row).select().single();
     if (error) { fail('Could not save the meal', error); throw error; }
     setSaved(prev => [data].concat(prev));
@@ -5924,11 +5930,54 @@ function useIntake(user) {
   const tableMode = prodRows !== null;
   const products = tableMode ? prodRows.filter(r => r.owner === user.id).map(prodShape) : (settings.products || []);
   const friendProducts = tableMode ? prodRows.filter(r => r.owner !== user.id).map(prodShape) : [];
+  const productsNow = React.useRef([]); productsNow.current = products;
+  // several new items in one write; returns them as saved
+  const addProducts = async (list) => {
+    if (!list.length) return [];
+    if (!tableMode) { await saveSettings({ products: list.concat(settingsRef.current.products || []) }); productsNow.current = list.concat(productsNow.current); return list; }
+    const { data, error } = await sb.from('products').insert(list.map(p => ({ owner: user.id, name: p.name, brand: p.brand || null, serving: p.serving || null, barcode: null, note: p.note || null, n: p.n || {}, from_sample: null, shared: false, ...(prodPhotoCol ? { photo: p.photo ? cleanMealPhotos([p.photo])[0] || null : null } : {}) }))).select();
+    if (error) throw error;
+    setProdRows(prev => (data || []).concat(prev || []));
+    const out = (data || []).map(prodShape);
+    productsNow.current = out.concat(productsNow.current);
+    return out;
+  };
+  // Keeps foods as your own versions (see intakePlanVersions), one batch at a time so nothing is
+  // added twice. The food logged stays exactly as it is, but is marked as that item.
+  const keepChain = React.useRef(Promise.resolve([]));
+  const keepVersions = (cands) => {
+    const run = keepChain.current.catch(() => {}).then(async () => {
+      if (!cands.length || (tableMode && !prodPhotoCol)) return [];
+      const plan = intakePlanVersions(productsNow.current, cands);
+      const add = plan.add.slice(0, Math.max(0, INTAKE_MAX_PRODUCTS - productsNow.current.length)), out = plan.add.slice(add.length);
+      const made = await addProducts(add);
+      for (const it of plan.fill) await saveProduct(it);
+      const ids = plan.rows.filter(x => !out.includes(x.item)).flatMap(x => x.ids);
+      if (ids.length) {
+        for (let i = 0; i < ids.length; i += 100) { const { error } = await sb.from('intake_entries').update({ src: 'Item' }).in('id', ids.slice(i, i + 100)); if (error) throw error; }
+        setEntries(prev => (prev || []).map(r => ids.includes(r.id) ? { ...r, src: 'Item' } : r));
+      }
+      return made;
+    });
+    keepChain.current = run;
+    return run.catch(e => { fail('Could not save your version under Items', e); return []; });
+  };
+  const placeOfRow = (r) => r.place_name || (r.place_id && window.placeNameOf(r.place_id)) || '';
+  // a logged food that got a photo or new numbers. One already logged from an item makes a new
+  // version only with a photo of its own at another place.
+  const versionCand = (r, place) => {
+    const photo = cleanMealPhotos(r.photos)[0] || null, isItem = srcName(r.src) === 'Item';
+    if (isItem && !((r.gone || []).length && photo)) {
+      const named = productsNow.current.filter(p => foodKey(p.name) === foodKey(r.name));
+      if (!photo || named.some(p => p.photo && p.photo.id === photo.id) || (named.some(p => p.photo) && (!place || named.some(p => foodKey(p.brand) === foodKey(place))))) return null;
+    }
+    return { name: r.name, place, base: intakeRowBase(r), photo: photo ? { id: photo.id, t: photo.t, f: photo.f } : null, day: r.day, serving: r.serving, was: r.was || null, gone: r.gone || [], ids: r.id && !isItem ? [r.id] : [] };
+  };
   const hideSample = (sid) => saveSettings({ hiddenSamples: (settings.hiddenSamples || []).filter(x => x !== sid).concat([sid]) });
   // returns the saved product, or null when the 300 limit stops it
   const saveProduct = async (prod) => {
     // in settings, read the latest list: two saves in a row must not overwrite each other
-    const now = tableMode ? products : (settingsRef.current.products || []);
+    const now = tableMode ? productsNow.current : (settingsRef.current.products || []);
     const isNew = !now.some(x => x.id === prod.id);
     const old = now.find(x => x.id === prod.id);
     if (old && old.photo && (!prod.photo || prod.photo.id !== old.photo.id)) releasePhotos([old.photo]);
@@ -6009,7 +6058,45 @@ function useIntake(user) {
     if (!row) { removeMealPhotoFiles(cleanMealPhotos(next).filter(p => !cleanMealPhotos(row && row.photos).some(x => x.id === p.id))); return; } // the item went meanwhile
     const clean = cleanMealPhotos(next);
     if (JSON.stringify(clean) === JSON.stringify(cleanMealPhotos(row.photos))) return;
+    const had = cleanMealPhotos(row.photos);
     updateEntry(id, { photos: clean });
+    if (clean.some(p => !had.some(x => x.id === p.id))) { const c = versionCand({ ...row, photos: clean.filter(p => !had.some(x => x.id === p.id)), gone: had.filter(p => !clean.some(x => x.id === p.id)).map(p => p.id) }, placeOfRow(row)); if (c) keepVersions([c]); }
+  };
+  // Once per account: every food and visit dish so far that has a photo or changed numbers becomes a
+  // saved item. Nothing logged changes, no photo is copied or removed, and what was added is
+  // listed (settings.versionsNew) for you to look over. If it's cut short, it starts again next time
+  // and picks up only what's missing.
+  const keepAllVersions = async () => {
+    await sgFoodsLoad();
+    const all = [];
+    const months = []; for (let d = dateOf(isoOf(new Date())), i = 0; i < 24; i++) { const a = new Date(d.getFullYear(), d.getMonth() - i, 1), b = new Date(d.getFullYear(), d.getMonth() - i + 1, 1); months.push([isoOf(a), isoOf(b)]); }
+    const get = async (q) => { const { data, error } = await q; if (error) throw error; return data || []; };
+    const work = months.slice();
+    await Promise.all([0, 1, 2, 3].map(async () => { while (work.length) { const [a, b] = work.shift(); (await get(sb.from('intake_entries').select('*').eq('owner', user.id).gte('day', a).lt('day', b))).forEach(r => all.push(r)); } }));
+    const visits = await get(sb.from('visits').select('*').eq('owner', user.id));
+    const names = {}; (await get(sb.from('places').select('id,name').eq('owner', user.id))).forEach(p => { names[p.id] = p.name; });
+    const visitOf = {}; visits.forEach(v => { visitOf[v.id] = v; });
+    const dishPhoto = (v, name) => cleanMealPhotos((v && v.photos) || []).find(p => foodKey(p.dish) === foodKey(name)) || null;
+    const cands = [];
+    visits.forEach(v => (v.dishes || []).forEach(d => {
+      if (!d || !d.name || d.item) return;
+      const photo = dishPhoto(v, d.name), t = templateOf(d.name), base = d.base && Object.keys(d.base).length ? d.base : t ? t.n : {};
+      if (!photo && !isEditedTemplate({ ...d, base })) return;
+      cands.push(versionCand({ name: d.name, src: d.src, base, day: v.day, photos: photo ? [photo] : [], serving: '1 dish' }, names[v.place_id] || ''));
+    }));
+    all.forEach(r => {
+      const own = cleanMealPhotos(r.photos), photo = own[0] || dishPhoto(visitOf[r.visit_id], r.name);
+      const row = { ...r, base: intakeRowBase(r) };
+      if (!photo && !isEditedTemplate(row)) return;
+      cands.push(versionCand({ ...row, photos: photo ? [photo] : [], serving: r.visit_id ? '1 dish' : '1 serving' }, r.place_name || names[r.place_id] || ''));
+    });
+    const list = cands.filter(Boolean).sort((a, b) => String(b.day).localeCompare(String(a.day)));
+    const before = productsNow.current.map(p => p.id);
+    let err = null;
+    keepChain.current = keepChain.current.catch(() => {});
+    const made = await new Promise(res => { const f = keepVersions(list); keepChain.current.catch(e => { err = e; }); f.then(res); });
+    if (err) return; // try again next time
+    await saveSettings({ itemVersions: 1, versionsNew: made.map(p => p.id).filter(id => !before.includes(id)) });
   };
   // once: a photo you took of a built-in product (Ensure Plus, MyProtein Clear Whey) on a logged
   // item becomes that product's picture, on your own copy of it, and comes off the items, which
@@ -6034,7 +6121,8 @@ function useIntake(user) {
           await updateEntry(r.id, { photos: cleanMealPhotos(r.photos).filter(x => x.id !== pic.id) });
         }
       }
-    })();
+      if (!settingsRef.current.itemVersions) await keepAllVersions();
+    })().catch(e => fail('Could not save your versions under Items', e));
   }, [entries, photosOk, prodLoaded, prodRows, prodPhotoCol]);
   // a removed item's photo files go a little later, so Undo can bring them back
   const phTimers = React.useRef({});
@@ -6044,7 +6132,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -6411,10 +6499,20 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
       Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = Math.round(v * 100) / 100; });
       base = scaleN(n, 1 / q);
     } else { base = base0; n = scaleN(base0, q); }
-    intake.updateEntry(row.id, { name: (name.trim() || row.name || 'Something').slice(0, 160), qty: q, slot, base, n });
+    const patch = { name: (name.trim() || row.name || 'Something').slice(0, 160), qty: q, slot, base, n };
+    intake.updateEntry(row.id, patch);
+    if (touched && ofItem && alsoItem) intake.saveProduct({ ...ofItem, n: scaleN(base, 1) });
+    else if (touched && fromTemplate && intake.keepVersions) intake.keepVersions([{ ...liveRow, ...patch }]);
     onClose();
   };
   const remove = () => { intake.removeEntries([row.id]); onRemoved && onRemoved([row]); onClose(); };
+  // from a search result: a photo or new numbers are kept as your version. From one of your items:
+  // new numbers can go on the item too
+  const liveRow = (intake.entries || []).find(r => r.id === row.id) || row;
+  const fromTemplate = srcName(liveRow.src) !== 'Item' && !isBuiltIn(liveRow.name) && (TEMPLATE_SRC.includes(liveRow.src) || !!templateOf(liveRow.name));
+  const found = intakeItemFinder(intake)(liveRow);
+  const ofItem = found && !found.sample && !found.by && !isBuiltIn(found.name) && srcName(liveRow.src) === 'Item' ? found : null;
+  const [alsoItem, setAlsoItem] = React.useState(true);
   const box = { width: '100%', minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
   return (
     <WSheet onClose={onClose} title="Change this item" fixed>
@@ -6428,7 +6526,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
               {reviewPhotos && reviewPhotos.length > 0 && <MealPhotoStrip photos={reviewPhotos} size={64} label={'From your review' + (reviewName ? ' of ' + reviewName : '')} />}
               {(() => {
                 // a product's picture shows on every item of it; your own photo of this one goes first
-                const pic = intakeProductPhotos(intake)[String(live.name || '').trim().toLowerCase()];
+                const pic = intakePicFinder(intake)(live);
                 if (!pic || cleanMealPhotos(intake.entryPhotos(live)).length) return null;
                 return (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -6453,8 +6551,10 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
         <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{touched ? 'Totals for the amount above, as you typed them.' : 'Totals for the amount above. Change any number to correct it.'}</span>
         <NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
         {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+        {touched && ofItem && <IntakeToggleRow title="Change the saved item too" sub={'“' + ofItem.name + '”' + (ofItem.brand ? ' · ' + ofItem.brand : '') + ' has these numbers next time.'} on={alsoItem} onChange={setAlsoItem} />}
+        {touched && fromTemplate && <span role="note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.box} size={15} c={WM.olive2} sw={1.9} />Kept as your own version under Items. The search result stays as it is.</span>}
         <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save changes</WPill>
-        {onSaveProduct && <KeepChoices title="Keep it for next time" onProduct={() => {
+        {ofItem ? <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600, color: WM.olive2 }}><Ic d={IP.check} size={14} c={WM.olive2} sw={2.4} />{'In your Items' + (ofItem.brand ? ' · ' + ofItem.brand : '')}</span> : onSaveProduct && <KeepChoices title="Keep it for next time" onProduct={() => {
           const live = (intake.entries || []).find(r => r.id === row.id) || row;
           const own = cleanMealPhotos(intake.entryPhotos(live));
           onSaveProduct(productDraftFrom({ name: name.trim() || row.name, base: base0, serving: '1 serving', photo: own[0] || (reviewPhotos || [])[0] || null, note: reviewName ? 'From ' + reviewName : '' }));
@@ -6742,6 +6842,43 @@ function KeepChoices({ onMeal, onProduct, mealSub, productSub, title }) {
 function productDraftFrom({ name, base, serving, photo, brand, note }) {
   return { name: String(name || '').slice(0, 120), brand: brand || '', serving: serving || '1 serving', n: { ...(base || {}) }, note: note || '', photo: photo ? { id: photo.id, t: photo.t, f: photo.f } : null };
 }
+// the foods that just became saved items, to look over: a card on Intake, and the list
+function VersionsNew({ intake }) {
+  const [open, setOpen] = React.useState(false);
+  const ids = (intake.settings && intake.settings.versionsNew) || [];
+  const list = (intake.products || []).filter(p => ids.includes(p.id));
+  if (!list.length) return null;
+  const N = list.length + (list.length === 1 ? ' dish' : ' dishes');
+  const done = () => { setOpen(false); intake.saveSettings({ versionsNew: [] }); };
+  return (
+    <section aria-label="Saved under Items" style={{ margin: '12px 16px 0' }}>
+      <div style={{ borderRadius: 20, background: WM.oliveT, boxShadow: 'inset 0 0 0 1px rgba(90,110,60,0.28)', padding: '12px 10px 12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.card, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.box} size={18} c={WM.olive2} sw={1.9} /></span>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 14.5, fontWeight: 600, color: WM.ink }}>{N + ' saved under Items'}</span>
+          <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.4 }}>The ones with your photos or your numbers.</span>
+        </span>
+        <button type="button" onClick={() => setOpen(true)} style={{ ...wBtn, minHeight: 40, padding: '0 16px', borderRadius: 20, background: WM.olive, color: WM.cream, fontSize: 13.5, fontWeight: 600 }}>See them</button>
+        <button type="button" onClick={done} aria-label="Close this note" style={{ ...wBtn, width: 34, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={13} c={WM.ink3} sw={2} /></button>
+      </div>
+      {open && (
+        <WSheet title={N + ' saved under Items'} onClose={() => setOpen(false)} fixed>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontFamily: WM_SANS, color: WM.ink }}>
+            <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>Each has its own photo and numbers. Search results stay plain, so you can start another version from one any time. Remove any you don’t need; what you logged stays.</span>
+            {list.map(p => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 11, minHeight: 60, padding: '8px 6px 8px 10px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
+                {p.photo && p.photo.t ? <PhotoPeek p={{ ...p.photo, caption: p.name }} size={44} radius={12} label={'View picture of ' + p.name} /> : <span style={{ width: 44, height: 44, borderRadius: 12, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bowl} size={20} c={WM.clay2} sw={1.6} /></span>}
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.3 }}>{p.name}</span><span style={{ fontSize: 12, color: WM.ink2 }}>{[p.brand, p.n && p.n.kcal != null ? fmtInt(p.n.kcal) + ' kcal' : 'No numbers yet'].filter(Boolean).join(' · ')}</span></span>
+                <button type="button" onClick={() => intake.deleteProduct(p)} aria-label={'Remove ' + p.name + (p.brand ? ', ' + p.brand : '') + ' from Items'} style={{ ...wBtn, minHeight: 44, padding: '0 10px', fontSize: 13, fontWeight: 600, color: WM.rose }}>Remove</button>
+              </div>
+            ))}
+            <WPill onClick={done} style={{ width: '100%', marginTop: 4 }}>Done</WPill>
+          </div>
+        </WSheet>
+      )}
+    </section>
+  );
+}
 function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sharedFor, journalFor, onAddWish, openLogSlot, onConsumedLog, onChrome, socialFocus }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState(today);
@@ -6801,13 +6938,13 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     const first = (slotRows || []).find(x => x.visit_id === r.visit_id);
     return list.filter(p => p.dish && dishes.includes(nm(p.dish)) ? nm(p.dish) === nm(r.name) : !!first && first.id === r.id);
   };
-  const prodPh = intakeProductPhotos(intake);
+  const picOfRow = intakePicFinder(intake);
   const [prodDraft, setProdDraft] = React.useState(null);
   const [kept, setKept] = React.useState(null);
   React.useEffect(() => { if (!kept) return; const t = setTimeout(() => setKept(null), 5000); return () => clearTimeout(t); }, [kept]);
   const itemPhotos = (r, slotRows) => {
     const own = intake.entryPhotos(r).filter(p => p.t || p._local).concat(reviewPhotosFor(r, slotRows));
-    const pp = prodPh[String(r.name || '').trim().toLowerCase()];
+    const pp = own.length ? null : picOfRow({ ...r, place_name: r.place_name || (r.place_id && window.placeNameOf(r.place_id)) });
     return own.length || !pp ? own : [pp];
   };
   const logUsual = async (slotK, u) => {
@@ -6910,6 +7047,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         </button>
         {!isToday && <button onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 40, padding: '0 10px', fontSize: 13.5, color: WM.clay2, fontWeight: 600 }}>Back to today</button>}
       </div>
+      <VersionsNew intake={intake} />
       {!G.set && <div style={{ padding: '12px 16px 0' }}>
         <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
       </div>}
@@ -7260,7 +7398,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
     if (phKey.current) mealPhotoAdd(files, { uid: intake.uid, setPhotos: itemPhotoSetter(phKey.current), alive: () => here.current, fields: { _new: true }, onError: setMsg });
   };
   const photosBusy = basket.some(b => (b.photos || []).some(p => p._busy));
-  const basketProdPh = intakeProductPhotos(intake);
+  const picOfLine = intakePicFinder(intake);
   const [fromSaved, setFromSaved] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [naming, setNaming] = React.useState(false);
@@ -7284,7 +7422,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
     const items = basketRef.current;
     try {
       committed.current = true;
-      await intake.addItems(day, slot, items.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src, photos: b.photos })));
+      await intake.addItems(day, slot, items.map(b => ({ name: b.name, qty: b.qty, base: b.base, src: b.src, item: b.item, photos: b.photos })));
       intakeBumpUsage(Array.from(new Set(basket.map(b => b.origin).concat(fromSaved ? ['m:' + fromSaved] : []))));
       flHaptic('success');
       if (onAdded) onAdded(slot); else onClose();
@@ -7301,7 +7439,7 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
     const saved = await intake.saveProduct(prod);
     setEditing(null); setTab('products'); setQ('');
     if (!saved) { setMsg('Not saved. You can keep up to ' + INTAKE_MAX_PRODUCTS + ' items; remove a few you no longer use, then try again.'); return; }
-    if (andAdd) { addItem({ name: saved.name, base: saved.n, src: 'Item', origin: 'p:' + saved.id }); setMsg('“' + saved.name + '” saved and added. Next time it’s one tap under Items.'); }
+    if (andAdd) { addItem({ name: saved.name, base: saved.n, src: 'Item', origin: 'p:' + saved.id, item: saved.id }); setMsg('“' + saved.name + '” saved and added. Next time it’s one tap under Items.'); }
     else setMsg('“' + saved.name + '” saved under Items.');
   };
   const deleteProduct = async (prod) => { setEditing(null); await intake.deleteProduct(prod); };
@@ -7387,8 +7525,8 @@ function IntakeLog({ intake, day, slot: slot0, onClose, onAdded, prefill, initia
         ) : basket.map((b, i) => (
           <div key={b.key || i} className="fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {intake.photosOk && !(b.photos || []).length && basketProdPh[String(b.name || '').trim().toLowerCase()] && <PhotoPeek p={{ ...basketProdPh[String(b.name || '').trim().toLowerCase()], caption: b.name }} size={32} radius={16} label={'View picture of ' + b.name} />}
-            {intake.photosOk && !(b.photos || []).length && !basketProdPh[String(b.name || '').trim().toLowerCase()] && <button onClick={() => { phKey.current = b.key; phInp.current && phInp.current.click(); }} aria-label={'Add a photo of ' + b.name} title="Add a photo" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.camera} size={15} c={WM.clay2} /></button>}
+            {intake.photosOk && !(b.photos || []).length && picOfLine(b) && <PhotoPeek p={{ ...picOfLine(b), caption: b.name }} size={32} radius={16} label={'View picture of ' + b.name} />}
+            {intake.photosOk && !(b.photos || []).length && !picOfLine(b) && <button onClick={() => { phKey.current = b.key; phInp.current && phInp.current.click(); }} aria-label={'Add a photo of ' + b.name} title="Add a photo" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.camera} size={15} c={WM.clay2} /></button>}
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.src ? <span style={{ color: WM.faint }}>{' · ' + srcName(b.src)}</span> : null}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <button onClick={() => setBasket(bs => bs.map((x, j) => j === i ? { ...x, qty: Math.max(0.25, Math.round((x.qty - 0.5) * 4) / 4 || 0.25) } : x))} aria-label={'Less ' + b.name} style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, background: WM.peach2 }}>−</button>
@@ -7477,16 +7615,89 @@ function intakeProducts(intake) {
   });
   return withMl.concat(friends, samples);
 }
-// product pictures by name (and a built-in's earlier names): an item logged from a product shows
-// its picture, the same file every time, so logging never uploads anything again
-function intakeProductPhotos(intake) {
-  const m = {};
-  intakeProducts(intake).forEach(p => {
-    if (!p.photo || !(p.photo.t || p.photo.f)) return;
-    [p.name].concat(p.aliases || []).forEach(nm => { const k = String(nm || '').trim().toLowerCase(); if (k && !m[k]) m[k] = { ...p.photo, dish: p.name }; });
-  });
-  return m;
+// ── Templates and your versions ─────────────────────────────────────────────
+// A search result (hawker list, USDA, Open Food Facts) is a template: it has no picture, and
+// nothing you do changes it. Add a photo to a food logged from one, or change its numbers, and
+// that becomes your own version, a saved item. Two versions of a dish (two places, or two photos)
+// stay apart, even with the same name and the same numbers.
+function foodKey(s) { return String(s || '').trim().toLowerCase(); }
+function isBuiltIn(name) { const k = foodKey(name); return PRODUCT_SAMPLES.some(x => [x.name].concat(x.aliases || []).some(n => foodKey(n) === k)); }
+// the hawker-list dish of that name, once the list has loaded
+let SG_BY_NAME = { list: null, map: {} };
+function templateOf(name) {
+  if (SG_BY_NAME.list !== SG_ALL) { const map = {}; SG_ALL.forEach(d => { const k = foodKey(d.name); if (!map[k]) map[k] = d; }); SG_BY_NAME = { list: SG_ALL, map }; }
+  return SG_BY_NAME.map[foodKey(name)] || null;
 }
+// numbers for one serving, the same but for rounding; ml is filled in by the app, so a missing one doesn't count
+function sameNumbers(a, b) {
+  const val = (o, k) => (o && o[k] != null && o[k] !== '' && isFinite(Number(o[k])) ? Number(o[k]) : null);
+  return NUTS.every(({ k }) => {
+    const x = val(a, k), y = val(b, k);
+    if (x == null && y == null) return true;
+    if (x == null || y == null) return k === 'fluid';
+    return Math.abs(x - y) <= Math.max(0.11, Math.abs(y) * 0.015);
+  });
+}
+// which saved item a logged food, a dish or a basket line is. r.item: the item it was picked from.
+// Several with one name: the one for that place, else the one with those numbers, else none:
+// no picture is better than the wrong one.
+function intakeItemFinder(intake) {
+  const by = {}, ids = {};
+  intakeProducts(intake).forEach(p => { ids[p.id] = p; [p.name].concat(p.aliases || []).forEach(n => { const k = foodKey(n); if (k) (by[k] = by[k] || []).push(p); }); });
+  return (r) => {
+    if (!r) return null;
+    if (r.item && ids[r.item]) return ids[r.item];
+    const all = by[foodKey(r.name)] || [];
+    if (!all.length || (srcName(r.src) !== 'Item' && !isBuiltIn(r.name))) return null;
+    if (all.length === 1) return all[0];
+    const place = foodKey(r.place_name), at = place ? all.filter(p => foodKey(p.brand) === place) : [];
+    if (at.length === 1) return at[0];
+    const same = (at.length ? at : all).filter(p => sameNumbers(p.n, r.base));
+    return same.length === 1 ? same[0] : null;
+  };
+}
+function intakePicFinder(intake) {
+  const find = intakeItemFinder(intake);
+  return (r) => { const p = find(r); return p && p.photo && (p.photo.t || p.photo.f) ? { ...p.photo, dish: p.name } : null; };
+}
+// for people you share with, who match pictures by name: only names that mean one thing
+function intakeNamePictures(intake) {
+  const seen = {}, out = {}, plain = {};
+  (intake.entries || []).forEach(r => { if (srcName(r.src) !== 'Item') plain[foodKey(r.name)] = 1; });
+  intakeProducts(intake).forEach(p => [p.name].concat(p.aliases || []).forEach(n => { const k = foodKey(n); if (k) (seen[k] = seen[k] || []).push(p); }));
+  Object.keys(seen).forEach(k => { const [p] = seen[k]; if (seen[k].length === 1 && p.photo && p.photo.t && (isBuiltIn(k) || (!plain[k] && !templateOf(k)))) out[k] = p.photo; });
+  return out;
+}
+// Foods to keep as versions, against the items you have. cand: { name, place, base, photo, day, serving, ids }.
+// Returns the items to add, the ones that get their first picture, and which foods are now which item.
+function intakePlanVersions(mine, cands) {
+  const pool = mine.map(p => ({ ...p })), add = [], fill = [], rows = [];
+  cands.forEach(c => {
+    const name = String(c.name || '').trim().slice(0, 120), place = String(c.place || '').trim().slice(0, 80);
+    if (!name || isBuiltIn(name)) return;
+    const named = pool.filter(p => foodKey(p.name) === foodKey(name));
+    const same = named.filter(p => sameNumbers(p.n, c.base) && foodKey(p.brand) === foodKey(place));
+    let hit = (c.photo && named.find(p => p.photo && p.photo.id === c.photo.id)) || (place ? same[0] : same.find(p => !p.photo || !c.photo));
+    const n = {}; Object.keys(c.base || {}).forEach(k => { if (NUT[k] && c.base[k] != null && isFinite(Number(c.base[k]))) n[k] = Math.round(Number(c.base[k]) * 100) / 100; });
+    // its photo swapped for another (c.gone: the ones taken off): the version that showed it follows
+    const swap = !hit && c.photo && (c.gone || []).length ? named.find(p => p.photo && c.gone.includes(p.photo.id)) : hit && c.photo && hit.photo && (c.gone || []).includes(hit.photo.id) ? hit : null;
+    if (swap) { hit = swap; hit.photo = c.photo; hit.n = n; if (!add.includes(hit) && !fill.includes(hit)) fill.push(hit); }
+    // numbers corrected again (c.was: before this change): the version that had them follows
+    const old = !hit && c.was && place ? named.find(p => foodKey(p.brand) === foodKey(place) && sameNumbers(p.n, c.was)) : null;
+    if (old) { hit = old; hit.n = n; if (c.photo && !hit.photo) hit.photo = c.photo; if (!add.includes(hit) && !fill.includes(hit)) fill.push(hit); }
+    if (!hit) {
+      // no place, and there's one of that name already: the day it was logged tells them apart
+      const brand = place || (named.some(p => !p.brand) && c.day ? 'Logged ' + intakeDayFull(String(c.day).slice(0, 10)) : '');
+      hit = { id: 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name, brand, serving: c.serving || '1 serving', barcode: '', note: 'Your version of ' + name + (place ? ' from ' + place : ''), n, photo: c.photo || null, shared: false };
+      pool.push(hit); add.push(hit);
+    } else if (!hit.photo && c.photo) { hit.photo = c.photo; if (!add.includes(hit)) fill.push(hit); }
+    if (c.ids && c.ids.length) rows.push({ item: hit, ids: c.ids });
+  });
+  return { add, fill, rows };
+}
+const TEMPLATE_SRC = ['SG FoodID', 'SG lab study', 'HealthHub', 'Hawker', 'USDA', 'Open Food Facts'];
+// numbers changed from the search result it came from (known for hawker dishes, by comparing)
+function isEditedTemplate(r) { const t = templateOf(r.name); return !!t && srcName(r.src) !== 'Item' && !!r.base && Object.keys(r.base).length > 0 && !sameNumbers(r.base, t.n); }
 // what you log most, kept on this device only (no database writes)
 function intakeUsage() { const u = prefGet('usage', {}); return u && typeof u === 'object' ? { ...u } : {}; }
 function intakeBumpUsage(keys) {
@@ -7515,7 +7726,7 @@ function intakeFavourites(intake, max) {
   const u = intakeUsage();
   const out = [];
   (intake.saved || []).forEach(m => out.push({ key: 'm:' + m.id, kind: 'meal', name: m.name, uses: u['m:' + m.id] || 0, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
-  intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Item' }] }));
+  intakeProducts(intake).forEach(p => out.push({ key: 'p:' + p.id, kind: 'product', name: p.name, uses: u['p:' + p.id] || 0, items: [{ name: p.name, qty: 1, base: p.n || {}, src: 'Item', item: p.id }] }));
   const hid = intakeHidden();
   const used = out.filter(x => x.uses > 0 && !hid[x.key]).sort((a, b) => b.uses - a.uses);
   const fill = out.filter(x => x.kind === 'meal' && !x.uses && !hid[x.key]);
@@ -7567,7 +7778,7 @@ function intakeUsuals(intake, slot, opts) {
     .filter(c => c.count >= 2 || c.last >= recentCut)
     .sort((a, b) => b.score - a.score || b.last.localeCompare(a.last))
     .map(c => {
-      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null }));
+      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null, ...(srcName(r.src) === 'Item' && r.photos && r.photos.length ? { photos: r.photos.slice(0, 1) } : {}) }));
       const m = savedBySig[c.sig];
       const top = Object.keys(c.slots).sort((a, b) => c.slots[b] - c.slots[a])[0];
       return { key: m ? 'm:' + m.id : 'h:' + c.sig, kind: m ? 'meal' : 'usual', name: m ? m.name : intakeComboName(items), items, count: c.count, here: c.here, top, last: c.last };
@@ -7599,7 +7810,7 @@ function intakeMostEaten(intake, max) {
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
     .slice(0, max || 10)
     .map(c => {
-      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null }));
+      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null, ...(srcName(r.src) === 'Item' && r.photos && r.photos.length ? { photos: r.photos.slice(0, 1) } : {}) }));
       const m = savedBySig[c.sig];
       const top = Object.keys(c.slots).sort((a, b) => c.slots[b] - c.slots[a])[0];
       return { key: m ? 'm:' + m.id : 'h:' + c.sig, kind: m ? 'meal' : 'usual', name: m ? m.name : intakeComboName(items), items, count: c.count, slot: top, last: c.last };
@@ -7993,7 +8204,7 @@ function ProductsList({ intake, onAdd, onEdit, onNew, added, foot }) {
       {list.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6, position: 'relative' }}>
           {p.photo && (p.photo.t || p.photo.f) && <span style={{ position: 'absolute', left: 8, top: 0, bottom: 0, display: 'flex', alignItems: 'center', zIndex: 1 }}><PhotoPeek p={{ ...p.photo, caption: p.name }} size={40} radius={10} label={'View picture of ' + p.name} /></span>}
-          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id, photo: p.photo || null })} aria-label={added ? (added.includes(p.name) ? p.name + ', added' : 'Add ' + p.name) : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id, item: p.id, photo: p.photo || null })} aria-label={added ? (added.includes(p.name) ? p.name + ', added' : 'Add ' + p.name) : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}{p.sample && !p.core && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span style={{ fontSize: 11.5, color: WM.ink3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productSub(p)}</span>
@@ -8046,9 +8257,9 @@ function SavedMealsList({ intake, onUse, activeId }) {
         return (
           <div key={m.id} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 ' + (activeId === m.id ? '2px ' + WM.clay : '1px ' + WM.line), padding: '10px 10px 10px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
             {(() => {
-              const pp = intakeProductPhotos(intake);
+              const pic = intakePicFinder(intake);
               const all = [];
-              (m.items || []).forEach(it => { const own = (it.photos || []).filter(x => x && x.t); const pr = pp[String(it.name || '').trim().toLowerCase()]; (own.length ? own : pr ? [pr] : []).forEach(x => { if (!all.some(y => y.id === x.id)) all.push({ ...x, caption: it.name }); }); });
+              (m.items || []).forEach(it => { const own = (it.photos || []).filter(x => x && x.t); const pr = pic(it); (own.length ? own : pr ? [pr] : []).forEach(x => { if (!all.some(y => y.id === x.id)) all.push({ ...x, caption: it.name }); }); });
               return all.length ? <PhotoPeek p={all[0]} list={all} size={38} radius={19} label={'View photos of ' + m.name} /> : <span style={{ width: 38, height: 38, borderRadius: 19, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bookmark} size={17} c={s.ink} /></span>;
             })()}
             {edit === m.id ? (
@@ -8074,10 +8285,19 @@ function SavedMealsList({ intake, onUse, activeId }) {
   );
 }
 function intakeMyFoods(intake) {
-  // distinct foods you've logged or saved, newest first
-  const seen = {}, out = [];
-  (intake.entries || []).slice().reverse().forEach(r => { const k = String(r.name).toLowerCase(); if (!seen[k] && r.base && Object.keys(r.base).length) { seen[k] = 1; out.push({ name: r.name, base: r.base, src: r.src || 'Yours' }); } });
-  (intake.saved || []).forEach(m => (m.items || []).forEach(it => { const k = String(it.name).toLowerCase(); if (!seen[k] && it.base) { seen[k] = 1; out.push({ name: it.name, base: it.base, src: it.src || 'Yours' }); } }));
+  // distinct foods you've logged or saved, newest first. A version of yours keeps its picture and
+  // is apart from the search result of that name, which always shows its own numbers
+  const seen = {}, out = [], pic = intakePicFinder(intake);
+  const put = (r) => {
+    const item = srcName(r.src) === 'Item', own = item ? cleanMealPhotos(r.photos)[0] || pic(r) : null;
+    const k = foodKey(r.name) + (item ? '|' + (own ? own.id : 'item') : '');
+    if (seen[k] || !r.base || !Object.keys(r.base).length) return;
+    seen[k] = 1;
+    const t = TEMPLATE_SRC.includes(r.src) ? templateOf(r.name) : null;
+    out.push({ name: r.name, base: t ? t.n : r.base, src: r.src || 'Yours', ...(own ? { photo: { id: own.id, t: own.t, f: own.f }, at: r.place_name || '' } : {}) });
+  };
+  (intake.entries || []).slice().reverse().forEach(put);
+  (intake.saved || []).forEach(m => (m.items || []).forEach(put));
   return out;
 }
 function RecentFoods({ intake, onAdd }) {
@@ -8085,13 +8305,14 @@ function RecentFoods({ intake, onAdd }) {
   if (!foods.length) return <div style={{ fontSize: 13.5, color: WM.ink2, padding: '12px 4px' }}>Nothing logged yet. Try Search or Quick add.</div>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {foods.map((f, i) => <FoodRow key={i} f={f} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+      {foods.map((f, i) => <FoodRow key={i} f={f} pic={f.photo} sub={f.at ? 'Item · ' + f.at : undefined} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src, ...(f.photo ? { photos: [f.photo] } : {}) })} />)}
     </div>
   );
 }
-function FoodRow({ f, onAdd, sub }) {
+function FoodRow({ f, onAdd, sub, pic }) {
   return (
     <button onClick={onAdd} style={{ ...wBtn, minHeight: 52, padding: '8px 10px 8px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+      {pic && pic.t && <img src={pic.t} alt="" loading="lazy" decoding="async" width={36} height={36} style={{ width: 36, height: 36, marginLeft: -6, borderRadius: 10, objectFit: 'cover', flexShrink: 0, background: WM.peach2 }} />}
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
         <span style={{ fontSize: 11.5, color: WM.ink3 }}>{sub || ((srcName(f.src) || 'Yours') + (f.base && f.base.protein != null ? ' · ' + fmtInt(f.base.protein) + ' g protein' : ''))}</span>
@@ -8371,9 +8592,9 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved }) {
       {meals.length > 0 && head('Saved meals', IP.bookmark)}
       {meals.map(m => <FoodRow key={m.id} f={{ name: m.name, base: intakeMealBase(m.items) }} sub={'Saved meal · ' + (m.items || []).length + ' item' + ((m.items || []).length === 1 ? '' : 's')} onAdd={() => onUseSaved(m)} />)}
       {prods.length > 0 && head('Items', IP.box)}
-      {prods.map(p => <FoodRow key={p.id} f={{ name: p.name, base: p.n }} sub={'Item · ' + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id })} />)}
+      {prods.map(p => <FoodRow key={p.id} pic={p.photo} f={{ name: p.name, base: p.n }} sub={'Item · ' + (p.brand ? p.brand + ' · ' : '') + (p.serving || 'per serving') + (p.by ? ' · from ' + p.by : '')} onAdd={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id, item: p.id, photo: p.photo || null })} />)}
       {foods.length > 0 && head('Your foods', IP.clock)}
-      {foods.map((f, i) => <FoodRow key={'f' + i} f={f} sub={(srcName(f.src) || 'Yours') + ' · as you logged it'} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src })} />)}
+      {foods.map((f, i) => <FoodRow key={'f' + i} f={f} pic={f.photo} sub={(srcName(f.src) || 'Yours') + (TEMPLATE_SRC.includes(f.src) && templateOf(f.name) ? '' : ' · as you logged it')} onAdd={() => onAdd({ name: f.name, base: f.base, src: f.src, ...(f.photo ? { photos: [f.photo] } : {}) })} />)}
       {hawk.length > 0 && head('Hawker & kopitiam · Singapore', IP.bowl)}
       {hawk.map(d => <FoodRow key={d.id} f={{ name: d.name, base: d.n }} sub={sgDishSub(d)} onAdd={() => onAdd(sgDishItem(d))} />)}
       {!meals.length && !prods.length && !foods.length && !hawk.length && <span style={{ fontSize: 13, color: WM.ink3, padding: '6px 2px' }}>Nothing of yours, and no hawker dish, matches “{q}”.</span>}
@@ -9138,14 +9359,18 @@ function intakeDaySummary(G, rows, order) {
   const t = sumN(rows);
   const by = {};
   rows.forEach(r => {
-    const key = String(r.name || '').trim().toLowerCase();
     const q = Number(r.qty) || 1;
-    const it = by[key] || (by[key] = { name: r.name, qty: 0, n: {}, slots: [] });
+    const ph = r.photo || (Array.isArray(r.photos) && r.photos[0] && (r.photos[0].t || r.photos[0]._local)) || null;
+    // the same food more than once is one line; another version of it (its own picture or numbers) isn't
+    const each = r.n && r.n.kcal != null ? Number(r.n.kcal) / q : null;
+    let i = 0, key = foodKey(r.name);
+    while (by[key] && ((ph && by[key].photo && ph !== by[key].photo) || (each != null && by[key].each != null && Math.abs(each - by[key].each) > Math.max(1.5, by[key].each * 0.03)))) key = foodKey(r.name) + '#' + (++i);
+    const it = by[key] || (by[key] = { name: r.name, qty: 0, n: {}, slots: [], each: null });
+    if (it.each == null) it.each = each;
     it.qty += q;
     Object.keys(r.n || {}).forEach(k => { const v = Number(r.n[k]); if (!isNaN(v)) it.n[k] = (it.n[k] || 0) + v; });
     if (!it.slots.includes(r.slot)) it.slots.push(r.slot);
     // its picture: the item's own photo (or, in a shared log, the one sent with it)
-    const ph = r.photo || (Array.isArray(r.photos) && r.photos[0] && (r.photos[0].t || r.photos[0]._local)) || null;
     if (ph && !it.photo) it.photo = ph;
   });
   const val = (it) => (it.n[mk] != null ? it.n[mk] : null);
@@ -9201,11 +9426,8 @@ function intakeShareSnapshot(intake, setIds) {
   // product pictures (thumbnails, public links), so a shared summary shows them too
   const pp = {};
   let pps = 0;
-  prods.forEach(p => {
-    const t = p && p.photo && p.photo.t;
-    if (!t || typeof t !== 'string' || t.length > 300 || pps > 3500) return;
-    [p.name].concat(p.aliases || []).forEach(nm => { const k = String(nm || '').trim().toLowerCase().slice(0, 80); if (k && !pp[k] && pps <= 3500) { pp[k] = t; pps += k.length + t.length + 8; } });
-  });
+  const namePics = intakeNamePictures(intake);
+  Object.keys(namePics).forEach(nm => { const t = namePics[nm].t, k = nm.slice(0, 80); if (typeof t === 'string' && t.length <= 300 && !pp[k] && pps <= 3500) { pp[k] = t; pps += k.length + t.length + 8; } });
   const out = Object.keys(ml).length ? { ...snap, ml } : { ...snap };
   if (Object.keys(pp).length) out.pp = pp;
   return out;
@@ -9406,7 +9628,7 @@ function IntakeDayBody({ s, isToday, children, order, onOrder, photoFor, who, sp
   // every food with a picture, so the viewer can swipe through the day
   const picOf = (it) => it.photo || (photoFor && photoFor(it.name)) || null;
   const pics = s.items.map(it => ({ it, src: picOf(it) })).filter(x => x.src && !/^blob:/.test(x.src));
-  const openPic = (it) => viewPhotos(pics.map(x => ({ id: 'd:' + x.it.name, t: x.src, f: photoFullFromThumb(x.src), dish: x.it.name })), pics.findIndex(x => x.it === it));
+  const openPic = (it) => viewPhotos(pics.map((x, i) => ({ id: 'd:' + i + x.it.name, t: x.src, f: photoFullFromThumb(x.src), dish: x.it.name })), pics.findIndex(x => x.it === it));
   const mainMet = s.main.st.state === 'met';
   const goalRow = (x) => {
     const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u;
@@ -9475,7 +9697,8 @@ function IntakeDaySummary({ intake, placesApi, day, rows, isToday, onLinks }) {
   const [copied, setCopied] = React.useState(false);
   React.useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(t); }, [copied]);
   const [order, setOrder] = usePref('goalOrder', 'set');
-  const s = intakeDaySummary(intakeGoals(intake), rows, order);
+  const picOf = intakePicFinder(intake);
+  const s = intakeDaySummary(intakeGoals(intake), rows.map(r => { if ((r.photos || []).some(x => x && (x.t || x._local))) return r; const p = picOf(r); return p ? { ...r, photo: p.t || p._local } : r; }), order);
   const mainMet = s.main.st.state === 'met';
   const when = isToday ? 'Today' : dayLabel(day);
   const head = when + ' · ' + (rows.length ? 'goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged');
@@ -9490,7 +9713,7 @@ function IntakeDaySummary({ intake, placesApi, day, rows, isToday, onLinks }) {
       <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': ' + (rows.length ? 'main goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
         {rows.length ? (
-          <IntakeDayBody s={s} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder} photoFor={(nm) => { const pp = intakeProductPhotos(intake)[String(nm || '').trim().toLowerCase()]; return pp ? pp.t || pp._local || null : null; }}>
+          <IntakeDayBody s={s} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder}>
             <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
               <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
             </button>
@@ -11125,6 +11348,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const photosOk = usePhotosReady();
   const vRef = React.useRef(v); vRef.current = v;
   const savedPh = React.useRef(cleanMealPhotos(v.photos));
+  const savedDishes = React.useRef(v.dishes);
   const dropPhoto = (ph) => { if (!savedPh.current.some(x => x.id === ph.id)) removeMealPhotoFiles([ph]); };
   React.useEffect(() => () => {
     const kept = savedPh.current.map(x => x.id);
@@ -11157,12 +11381,12 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const [dishSheet, setDishSheet] = React.useState(null); // {index} | {index:-1}
   // dishes from your saved items: their numbers and their picture come too
   const [itemSheet, setItemSheet] = React.useState(false);
-  const itemPics = intake ? intakeProductPhotos(intake) : {};
-  const itemPic = (name) => itemPics[String(name || '').trim().toLowerCase()] || null;
+  const picOfDish = intake ? intakePicFinder(intake) : () => null;
+  const itemPic = (d) => picOfDish({ ...d, place_name: place.name });
   const hasDish = (name) => v.dishes.some(d => d.name.trim().toLowerCase() === String(name || '').trim().toLowerCase());
   const addFromItem = (it) => {
     if (hasDish(it.name)) return;
-    setV(x => x.dishes.some(d => d.name.trim().toLowerCase() === it.name.trim().toLowerCase()) ? x : ({ ...x, dishes: x.dishes.concat([{ name: it.name, base: it.base || null, src: 'Item', eaters: x.people.map((_, i) => i) }]) }));
+    setV(x => x.dishes.some(d => d.name.trim().toLowerCase() === it.name.trim().toLowerCase()) ? x : ({ ...x, dishes: x.dishes.concat([{ name: it.name, base: it.base || null, src: 'Item', item: it.item || null, eaters: x.people.map((_, i) => i) }]) }));
     flHaptic('light');
   };
   const [renaming, setRenaming] = React.useState(null);
@@ -11219,6 +11443,12 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     }
     const now = cleanMealPhotos(out.photos);
     releasePhotos(savedPh.current.filter(x => !now.some(y => y.id === x.id)));
+    // a dish with a photo or changed numbers is your version of it, from this place
+    if (intake && !intake.missing && intake.keepVersions) intake.keepVersions(out.dishes.filter(d => !d.item).map(d => {
+      const ph = now.find(x => foodKey(x.dish) === foodKey(d.name)), t = templateOf(d.name);
+      return ph || isEditedTemplate(d) ? { name: d.name, src: d.src, base: d.base && Object.keys(d.base).length ? d.base : t ? t.n : {}, photos: ph ? [ph] : [], gone: savedPh.current.filter(x => foodKey(x.dish) === foodKey(d.name) && !now.some(y => y.id === x.id)).map(x => x.id), was: (savedDishes.current.find(x => foodKey(x.name) === foodKey(d.name)) || {}).base || null, place: place.name, day: out.day, serving: '1 dish' } : null;
+    }).filter(Boolean));
+    savedDishes.current = out.dishes;
     savedPh.current = now;
     return saved;
   };
@@ -11262,6 +11492,8 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
   const keepProduct = (name) => {
     const d = v.dishes.find(x => x.name === name);
     if (!d) return;
+    const have = intake && (intake.products || []).find(p => foodKey(p.name) === foodKey(name) && foodKey(p.brand) === foodKey(place.name) && sameNumbers(p.n, d.base));
+    if (have) { setKept('“' + name + '” from ' + place.name + ' is under Items already.'); return; }
     setProdDraft(productDraftFrom({ name: d.name, base: d.base || {}, serving: '1 dish', brand: place.name, photo: dishPics(d.name)[0] || null, note: 'From your visit to ' + place.name + ', ' + dayLabel(v.day) }));
   };
 
@@ -11360,7 +11592,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
           {v.dishes.map((d, di) => (
             <div key={di} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {itemPic(d.name) && !dishPhotos(d.name).length && <PhotoPeek p={{ ...itemPic(d.name), caption: d.name }} size={40} radius={10} label={'View picture of ' + d.name} />}
+                {itemPic(d) && !dishPhotos(d.name).length && <PhotoPeek p={{ ...itemPic(d), caption: d.name }} size={40} radius={10} label={'View picture of ' + d.name} />}
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 14.5, fontWeight: 600 }}>{d.name}</span>
                   <span style={{ fontSize: 11.5, color: WM.ink3 }}>{dishHasNums(d) ? (srcName(d.src) === 'Item' ? 'A serving · ' : 'Whole dish · ') + (srcName(d.src) || 'Yours') : 'No numbers yet'}</span>

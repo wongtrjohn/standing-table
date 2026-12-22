@@ -66,11 +66,9 @@ const seed = `(() => {
   check('P9 saved as a meal, with each dish’s photo', s && s.name === 'Candlenut' && s.items.find(i => i.name === 'Laksa').photos[0].id === 'lak' && s.items.find(i => i.name === 'Otah').photos[0].id === 'ota', s);
   await asProd.click(); await W(300);
   await pg.getByRole('group', { name: 'Which dish to save as an item' }).getByRole('button', { name: 'Otah' }).click(); await W(800);
-  check('P10 the product starts from the dish: name, numbers and its photo', await pg.getByLabel('Item name').inputValue() === 'Otah' && await pg.getByLabel('Brand').inputValue() === 'Candlenut' && /ota-t/.test(await pg.locator('img[src*="ota-t"]').first().getAttribute('src')));
-  await pg.getByRole('button', { name: /^Save item/ }).click(); await W(800);
-  s = await db(() => window.__db.products.find(p => p.name === 'Otah'));
-  check('P11 saved as a product with the dish’s photo', s && s.photo && s.photo.id === 'ota' && s.n.kcal === 120 && s.serving === '1 dish', s);
-  check('P12 it says where to find it', await pg.getByText(/“Otah” saved as an item\. Find it under Items/).count() === 1);
+  check('P10 a dish with a photo is under Items by itself: it says so instead of adding it twice', await pg.getByText('“Otah” from Candlenut is under Items already.').count() === 1);
+  s = await db(() => window.__db.products.filter(p => p.name === 'Otah'));
+  check('P11 …once, with the dish’s photo, its numbers and its place', s.length === 1 && s[0].photo && s[0].photo.id === 'ota' && s[0].n.kcal === 120 && s[0].serving === '1 dish' && s[0].brand === 'Candlenut', s);
 
   // remove Laksa's photo from the visit: the saved meal still shows it, so its files stay
   await pg.getByRole('button', { name: 'Remove photo of Laksa' }).click(); await W(300);
@@ -91,11 +89,10 @@ const seed = `(() => {
   const dn = pg.getByRole('button', { name: /^Dinner/ }).first();
   if (await dn.getAttribute('aria-expanded') !== 'true') { await dn.click(); await W(600); }
   await pg.getByRole('button', { name: /Change or remove Laksa/ }).last().click(); await W(600);
-  await pg.getByRole('button', { name: /^Save as an item/ }).click(); await W(800);
-  check('P15 an item opens as a new product with its photo', await pg.getByLabel('Item name').inputValue() === 'Laksa' && await pg.locator('img[src*="lak-t"]').count() >= 1);
-  await pg.getByRole('button', { name: /^Save item/ }).click(); await W(800);
-  s = await db(() => window.__db.products.find(p => p.name === 'Laksa'));
-  check('P16 saved with that photo', s && s.photo && s.photo.id === 'lak', s);
+  check('P15 a logged item that’s under Items says so', /In your Items · Candlenut/.test(await pg.getByRole('dialog', { name: 'Change this item' }).innerText()) && await pg.getByRole('button', { name: /^Save as an item/ }).count() === 0);
+  await pg.mouse.click(200, 20); await W(600);
+  s = await db(() => window.__db.products.filter(p => p.name === 'Laksa'));
+  check('P16 there once, with that photo', s.length === 1 && s[0].photo && s[0].photo.id === 'lak', s);
 
   // ── change a product's picture: the old one goes once nothing shows it ──
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);

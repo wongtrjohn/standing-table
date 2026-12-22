@@ -58,7 +58,7 @@ const seed = `(() => {
   await t.shot('202-log-items-tab');
   check('L4 the search says items, not products', await pg.getByLabel('Search meals, items and foods').count() === 1);
   await pg.getByLabel('Search meals, items and foods').fill('kopi o kosong'); await W(800);
-  check('L5 search results head “Items”, each “Item · …”', /Item · 1 can/.test(await body()));
+  check('L5 search results head “Items”, each “Item · …”', /Item · ([^·\n]+ · )?1 can/.test(await body()));
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
 })();
