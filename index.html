@@ -8655,28 +8655,49 @@ function SuppScreen({ intake, onClose, overlay }) {
     </div>
   );
 }
-// in your own Daily summary: what only you see, set apart from the food that's shared
+// in your own Daily summary: everything due that day, and all its nutrition added up; only you see it
 function SuppDay({ intake, day, foodT }) {
-  const sp = suppsOf(intake.settings), list = suppOn(sp, day); if (!list.length) return null;
-  const rows = suppRows(intake.settings, day), tot = sumN(rows), meds = list.filter(p => p.med), supps = list.filter(p => !p.med && suppTaken(sp, p, day) > 0);
-  const only = NUTS.map(d => d.k).filter(k => tot[k] > 0 && !(foodT[k] > 0)), over = NUTS.map(d => d.k).filter(k => suppOver(tot, k));
-  const cap = (t) => <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.olive2 }}>{t}</span>;
+  const sp = suppsOf(intake.settings), isToday = day === todayISO();
+  const list = suppOn(sp, day).map(p => ({ p, due: suppDue(p, day), q: suppTaken(sp, p, day) })).filter(x => x.due > 0 || x.q > 0);
+  if (!list.length) return null;
+  const meds = list.filter(x => x.p.med), supps = list.filter(x => !x.p.med), need = list.filter(x => x.due > 0);
+  const add = (f) => sumN(supps.map(x => ({ n: scaleN(x.p.n || {}, f(x)) })));
+  // full: the whole day's worth. When some is skipped (or more was taken), what was taken is beside it.
+  const full = add(x => x.due || x.q), took = add(x => x.q), split = supps.some(x => Math.abs((x.due || x.q) - x.q) > 1e-6);
+  const keys = NUTS.map(d => d.k).filter(k => full[k] > 0 || took[k] > 0), over = (k) => suppOver(full, k) || suppOver(took, k);
+  const amt = (t, k) => t[k] > 0 ? fmtAmt(t[k], k) + ' ' + NUT[k].u : '—';
+  const head = (t, r) => <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}><span style={{ fontFamily: WM_SERIF, fontSize: 18, fontWeight: 600, color: WM.ink }}>{t}</span>{r && <span style={{ fontSize: 12, color: WM.ink3, whiteSpace: 'nowrap' }}>{r}</span>}</span>;
+  const row = ({ p, due, q }) => (
+    <div key={p.id} role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
+      <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 10, background: q > 0 ? WM.olive : 'transparent', boxShadow: q > 0 ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{q > 0 && <Ic d={IP.check} size={11} c={WM.cream} sw={2.8} />}</span>
+      <SuppName p={p} sub={suppLine(p, day)} />
+      <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', color: q > 0 ? WM.olive2 : WM.ink3 }}>{q > 0 ? (due && Math.abs(q - due) > 1e-6 ? 'Took ' + (suppUnits(p, q) || fracLabel(q)) : 'Taken') : p.med ? 'Not ticked' : 'Skipped'}</span>
+    </div>
+  );
+  const cols = { display: 'grid', gridTemplateColumns: split ? 'minmax(0, 1fr) 72px 72px' : 'minmax(0, 1fr) auto', columnGap: 8, alignItems: 'center' };
+  const num = { textAlign: 'right', whiteSpace: 'nowrap' };
   return (
-    <section aria-label="Supplements and medicines, only you see this" style={{ background: WM.oliveT, borderRadius: 16, border: '1.5px dashed ' + WM.olive, padding: '12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.lock} size={14} c={WM.olive2} sw={2} />{cap('Only you see this')}</span>
-      {meds.length > 0 && <div style={{ background: WM.honeyT, borderRadius: 12, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: WM.honey2 }}>Medicines</span>
-        {meds.map(p => { const q = suppTaken(sp, p, day); return <span key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: WM.ink }}><span>{p.name}</span><span style={{ fontWeight: 600, whiteSpace: 'nowrap', color: q > 0 ? WM.olive2 : WM.ink3 }}>{q > 0 ? 'Taken' : 'Not ticked'}</span></span>; })}
+    <section aria-label="Supplements for the day, only you see this" style={{ background: WM.oliveT, borderRadius: 16, border: '1.5px dashed ' + WM.olive, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.olive2 }}><Ic d={IP.lock} size={14} c={WM.olive2} sw={2} />Only you see this</span>
+      {head(isToday ? 'Supplements for today' : 'Supplements that day', need.length ? need.filter(x => x.q > 0).length + ' of ' + need.length + ' taken' : '')}
+      {supps.length > 0 && <div role="list" aria-label="Supplements" style={{ background: WM.card, borderRadius: 12, padding: '4px 10px' }}>{supps.map(row)}</div>}
+      {meds.length > 0 && <div style={{ background: WM.honeyT, borderRadius: 12, padding: '8px 10px 4px' }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.honey2 }}>Medicines</span>
+        <div role="list" aria-label="Medicines">{meds.map(row)}</div>
       </div>}
-      {supps.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>Supplements</span>
-        {supps.map(p => <span key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: WM.ink }}><span>{p.name}</span><span style={{ whiteSpace: 'nowrap', color: WM.ink2 }}>{suppUnits(p, suppTaken(sp, p, day)) || fracLabel(suppTaken(sp, p, day)) + ' ×'}</span></span>)}
+      {keys.length > 0 && <div role="group" aria-label="Nutrition from supplements, added up" style={{ background: WM.card, borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13, color: WM.ink }}>
+        {head('Nutrition added up', keys.length + ' nutrient' + (keys.length === 1 ? '' : 's'))}
+        {split && <div style={{ ...cols, fontSize: 11.5, fontWeight: 600, color: WM.ink3 }}><span /><span style={num}>Taken</span><span style={num}>Full day</span></div>}
+        {keys.map(k => (
+          <div key={k} style={cols}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} /><span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}><span>{NUT[k].label}</span>
+              {over(k) ? <span style={{ fontSize: 11.5, fontWeight: 600, color: WM.rose }}>{(suppOver(took, k) || !split ? 'Over' : 'A full day is over') + ' Singapore’s ' + hsaAmt(k) + ' limit'}</span> : !(foodT[k] > 0) && <span style={{ fontSize: 11.5, color: WM.olive2 }}>None logged from food</span>}</span></span>
+            {split && <span style={{ ...num, fontWeight: 600, color: suppOver(took, k) ? WM.rose : WM.ink }}>{amt(took, k)}</span>}
+            <span style={{ ...num, fontWeight: split ? 400 : 600, color: suppOver(full, k) ? WM.rose : split ? WM.ink2 : WM.ink }}>{amt(full, k)}</span>
+          </div>
+        ))}
+        <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.45 }}>{(split ? 'Your goals count what was taken. ' : 'All of this counts in your goals below. ') + (keys.some(over) ? 'Limits are Singapore’s for supplements (HSA); ask your doctor or pharmacist about any that are over.' : '')}</span>
       </div>}
-      {only.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>From supplements alone, none from food</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>{only.map(k => <span key={k} style={{ fontSize: 12, background: WM.card, borderRadius: 10, padding: '3px 8px', color: WM.ink }}>{NUT[k].label} <strong>{fmtAmt(tot[k], k)} {NUT[k].u}</strong></span>)}</div>
-      </div>}
-      {over.length > 0 && <span style={{ fontSize: 12.5, color: WM.rose, lineHeight: 1.45 }}>{'Over Singapore’s limit for supplements: ' + over.map(k => NUT[k].label + ' (' + fmtAmt(tot[k], k) + ' of ' + hsaAmt(k) + ')').join(', ') + '. Ask your doctor or pharmacist.'}</span>}
     </section>
   );
 }
