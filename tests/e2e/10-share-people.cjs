@@ -112,8 +112,8 @@ const { open } = require('./lib.cjs');
   await sw.click(); await W();
   check('M5 turn off', (await pg.evaluate(() => window.__db.intake_viewers.find(x => x.owner === 'me').active)) === false);
   await sw.click(); await W();
-  await pg.getByRole('button', { name: 'Stop sharing' }).click(); await W(200);
-  await pg.getByRole('button', { name: 'Tap again to stop sharing' }).click(); await W();
+  await pg.getByRole('button', { name: 'Stop sharing all' }).click(); await W(200);
+  await pg.getByRole('button', { name: 'Tap again to stop sharing all' }).click(); await W();
   check('M6 stopped', !(await pg.evaluate(() => window.__db.intake_viewers.some(x => x.owner === 'me'))));
   await pg.getByRole('button', { name: 'Back' }).first().click(); await W();
 

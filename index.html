@@ -2232,7 +2232,7 @@ function AppDetail({ place: p, onBack, onEdit, onReview, onDelete, avgScores, on
     : onNewVisit ? { label: 'We went again', onClick: onNewVisit }
     : onAddTo ? { label: 'Add to a list', onClick: onAddTo } : null;
   const menuItems = [
-    (onAddTo && p.status !== 'reviewed') ? { label: 'Add to a list', onClick: onAddTo } : null,
+    (onAddTo && (p.status !== 'reviewed' || onNewVisit)) ? { label: 'Add to a list, or remove', onClick: onAddTo } : null,
     { label: 'Edit details', onClick: onEdit },
     onRemoveFromList ? { label: 'Remove from this list', onClick: onRemoveFromList } : null,
     { label: onRemoveFromList ? 'Delete from my journal' : 'Delete place', confirm: 'Tap again to delete', danger: true, onClick: onDelete },
@@ -4431,9 +4431,20 @@ const social = {
   // what's on these shared lists already (just enough to recognise a place)
   async fetchOnTables(tableIds) {
     if (!tableIds || !tableIds.length) return [];
-    const { data, error } = await window.sb.from('shared_places').select('id,table_id,name,address').in('table_id', tableIds);
+    const { data, error } = await window.sb.from('shared_places').select('id,table_id,name,address,created_by').in('table_id', tableIds);
     if (error) throw error;
     return data || [];
+  },
+  // how many other people left a verdict on it (they go with it)
+  async othersVerdicts(placeId, uid) {
+    const { data, error } = await window.sb.from('shared_reviews').select('user_id').eq('place_id', placeId).neq('user_id', uid);
+    if (error) throw error;
+    return (data || []).length;
+  },
+  async removeFromTable(placeId) {
+    const { data, error } = await window.sb.from('shared_places').delete().eq('id', placeId).select('id');
+    if (error) throw error;
+    if (!data || !data.length) throw new Error('Couldn’t remove it. Only the person who added it, or the list’s owner, may be able to.');
   },
   async copyPlaceToTable(tableId, p, uid) {
     // duplicate the photo FILES, not just their URLs — otherwise deleting the
@@ -7258,7 +7269,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
         <IntakeDaySummary intake={intake} placesApi={placesApi} day={viewDay} rows={dayRows} isToday={isToday} onLinks={() => setScreen({ kind: 'shares' })} />
         {isToday && <IntakeWeekCard intake={intake} today={today} />}
-        <IntakeSocial intake={intake} focus={socialFocus} onShare={() => setScreen({ kind: 'share' })} onOpen={(p) => setScreen({ kind: 'friend', person: p })} />
+        <IntakeSocial onManage={() => setScreen({ kind: 'shares' })} intake={intake} focus={socialFocus} onShare={() => setScreen({ kind: 'share' })} onOpen={(p) => setScreen({ kind: 'friend', person: p })} />
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
@@ -9845,6 +9856,25 @@ function IntakeShareItem({ title, range, active, onToggle, busy, children }) {
 function IntakeDeleteBtn({ armed, onArm, onDelete, label }) {
   return <button onClick={() => (armed ? onDelete() : onArm())} style={{ ...wBtn, minHeight: 38, padding: '0 10px', borderRadius: 19, background: armed ? WM.roseT : 'transparent', color: WM.rose, display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}><Ic d={IP.trash} size={14} c={WM.rose} />{armed ? 'Tap again to ' + label.toLowerCase() : label}</button>;
 }
+// stop one of the two things you share with someone; stopping the last one ends it
+function intakeStopSharing(intake, v, what) {
+  const other = what === 'goal' ? v.summary !== false : !!v.goal;
+  if (!other) return intake.deleteViewer(v.viewer);
+  return intake.updateViewer(v.viewer, what === 'goal'
+    ? { goal: false, goal_until: null, goals: intakeShareSnapshot(intake, null) }
+    : { summary: false, until_day: null, ...(intake.placesOk ? { places: false } : {}) });
+}
+// a row that asks once more before it stops something
+function StopRow({ title, sub, label, again, onStop, busy }) {
+  const [arm, setArm] = React.useState(false);
+  React.useEffect(() => { if (!arm) return; const t = setTimeout(() => setArm(false), 5000); return () => clearTimeout(t); }, [arm]);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, padding: '6px 0' }}>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14.5, fontWeight: 600, color: WM.ink }}>{title}</span>{sub && <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.4 }}>{sub}</span>}</span>
+      <button type="button" disabled={busy} onClick={() => { if (arm) { setArm(false); onStop(); } else setArm(true); }} aria-label={(arm ? 'Tap again: ' : '') + label} style={{ ...wBtn, flexShrink: 0, minHeight: 40, padding: '0 14px', borderRadius: 20, background: arm ? WM.rose : WM.roseT, color: arm ? WM.cream : WM.rose, fontSize: 13, fontWeight: 600 }}>{arm ? 'Tap again' : again || 'Stop'}</button>
+    </div>
+  );
+}
 function IntakeSharesScreen({ intake, onClose, onShareNew }) {
   const today = isoOf(new Date());
   const [busy, setBusy] = React.useState(false);
@@ -9899,10 +9929,16 @@ function IntakeSharesScreen({ intake, onClose, onShareNew }) {
                   <IntakeSetTicks sets={intake.settings.sets} activeId={intake.settings.activeSet} ids={intakeSharedSetIds(v.goals) || []} disabled={busy} onChange={(ids) => run(() => intake.updateViewer(v.viewer, { goals: intakeShareSnapshot(intake, ids) }))} />
                 </div>
               )}
+              {v.summary !== false && v.goal && (
+                <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid ' + WM.line2 }}>
+                  <StopRow title="Daily summary" label={'Stop sharing your daily summary with ' + nameOf(v.viewer)} busy={busy} onStop={() => run(() => intakeStopSharing(intake, v, 'summary'))} />
+                  <StopRow title="Nutrition goals" label={'Stop sharing your nutrition goals with ' + nameOf(v.viewer)} busy={busy} onStop={() => run(() => intakeStopSharing(intake, v, 'goal'))} />
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button onClick={() => setEditing('p:' + v.viewer)} style={intakeSmallBtn}><Ic d={IP.cal} size={14} c={WM.clay2} />Change start</button>
                 <span style={{ flex: 1 }} />
-                <IntakeDeleteBtn label="Stop sharing" armed={deleting === 'p:' + v.viewer} onArm={() => setDeleting('p:' + v.viewer)} onDelete={() => { setDeleting(null); run(() => intake.deleteViewer(v.viewer)); }} />
+                <IntakeDeleteBtn label={v.summary !== false && v.goal ? 'Stop sharing all' : 'Stop sharing'} armed={deleting === 'p:' + v.viewer} onArm={() => setDeleting('p:' + v.viewer)} onDelete={() => { setDeleting(null); run(() => intake.deleteViewer(v.viewer)); }} />
               </div>
             </React.Fragment>)}
           </IntakeShareItem>
@@ -10049,8 +10085,14 @@ function intakeSharedWhat(p, who) {
   return out.join(' · ');
 }
 const INTAKE_SOCIAL_UI = { open: false, openWith: false };
-function IntakeSocial({ intake, onShare, onOpen, focus }) {
-  const list = intake.sharedWithMe || [];
+function IntakeSocial({ intake, onShare, onOpen, onManage, focus }) {
+  // people you removed stay off the list until you bring them back, or they share anew
+  const [removed, setRemoved] = usePref('sharedHide', {});
+  const off = (p) => !!removed && removed[p.owner] === (p.since || '1');
+  const everyone = intake.sharedWithMe || [];
+  const list = everyone.filter(p => !off(p)), hiddenPeople = everyone.filter(off);
+  const bringBack = (p) => { const n = { ...(removed || {}) }; delete n[p.owner]; setRemoved(n); };
+  React.useEffect(() => { const p = focus && hiddenPeople.find(x => x.owner === focus.owner); if (p) bringBack(p); }, [focus && focus.nonce, hiddenPeople.length]);
   const mates = intake.listMates || [];
   const mine = (intake.viewers || []).filter(v => v.active);
   const nameOf = (id) => { const m = mates.find(x => x.id === id); return m ? m.name : null; };
@@ -10094,10 +10136,17 @@ function IntakeSocial({ intake, onShare, onOpen, focus }) {
       <FlCollapse open={open}>
         <div style={{ display: 'flex', flexDirection: 'column', paddingBottom: 6 }}>
           {row('share', 'Share', mine.length ? 'You share with ' + (sharingNames.length ? sharingNames.join(', ') : mine.length + (mine.length === 1 ? ' person' : ' people')) + '. Share more' : 'Your daily summary or your nutrition goals', onShare, { first: true, label: 'Share: your daily summary or your nutrition goals' })}
+          {mine.length > 0 && onManage && row('lock', 'Change or stop sharing', 'What you share, with whom, and for how long', onManage)}
           {row('people', 'Shared with You', list.length ? list.map(p => p.name).join(', ') : 'No one yet', () => setOpenWith(o => !o), { expanded: openWith, label: 'Shared with You: ' + (list.length ? list.length + (list.length === 1 ? ' person' : ' people') : 'no one yet') + '. ' + (openWith ? 'Hide' : 'Show') })}
           <FlCollapse open={openWith}>
             <div role="list" aria-label="Shared with you" style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '2px 0 6px 10px' }}>
-              {!list.length && <p style={{ margin: '2px 0 6px', fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>No one is sharing with you yet. When someone on one of your shared lists shares their daily summary or nutrition goals with you, they show here.</p>}
+              {hiddenPeople.map(p => (
+                <div key={'h' + p.owner} style={{ order: 1, display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '0 4px 0 6px' }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: WM.ink2 }}>{'You removed ' + p.name}</span>
+                  <button type="button" onClick={() => bringBack(p)} aria-label={'Show ' + p.name + ' again'} style={{ ...wBtn, minHeight: 40, padding: '0 12px', fontSize: 13, fontWeight: 600, color: WM.clay2 }}>Show again</button>
+                </div>
+              ))}
+              {!everyone.length && <p style={{ margin: '2px 0 6px', fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>No one is sharing with you yet. When someone on one of your shared lists shares their daily summary or nutrition goals with you, they show here.</p>}
               {list.map((p, i) => {
                 const lit = glow && (glow === p.owner || glow === '*');
                 return (
@@ -10398,6 +10447,10 @@ function IntakeFriendScreen({ intake, person, placesApi, onClose, onShareBack })
   // their goal sets: the ones shared with you, and any they share with everyone on their lists
   React.useEffect(() => { intake.loadFriendSets && intake.loadFriendSets(); }, [person.owner]);
   const goalSets = intakeFriendGoalSets(intake, person);
+  const [manage, setManage] = React.useState(false);
+  const [stopping, setStopping] = React.useState(false);
+  const stop = async (what) => { setStopping(true); try { await intakeStopSharing(intake, mineTo, what); flHaptic('success'); } catch (e) {} setStopping(false); };
+  const [, setRemoved] = usePref('sharedHide', {});
   // share yours back: what they share and you don't (yet)
   const mineTo = (intake.viewers || []).find(x => x.viewer === person.owner && x.active);
   const backKey = 'shareBackHide';
@@ -10414,7 +10467,24 @@ function IntakeFriendScreen({ intake, person, placesApi, onClose, onShareBack })
   else body = <FoodLogBody embedded placesApi={placesApi} data={data} more={!!data.more} loadingMore={busy} onMore={() => load(addDays(String(data.since).slice(0, 10), -1), data)} />;
   return (
     <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={person.name} backLabel="Back to Intake" />
+      <WTop onBack={onClose} title={person.name} backLabel="Back to Intake" right={<button type="button" onClick={() => setManage(true)} aria-label={'Manage sharing with ' + person.name} style={{ ...wBtn, minHeight: 40, padding: '0 15px', borderRadius: 20, background: WM.peach2, color: WM.clay2, fontSize: 13.5, fontWeight: 600, flexShrink: 0 }}>Manage</button>} />
+      {manage && (
+        <WSheet title={'Sharing with ' + first} onClose={() => setManage(false)} fixed>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontFamily: WM_SANS, color: WM.ink }}>
+            <section aria-label="What you share" style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '12px 14px 6px' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink2 }}>{'You share with ' + first}</span>
+              {mineTo && mineTo.summary !== false && <StopRow title="Daily summary" sub={first + ' stops seeing it at once.'} label={'Stop sharing your daily summary with ' + first} busy={stopping} onStop={() => stop('summary')} />}
+              {mineTo && mineTo.goal && <StopRow title="Nutrition goals" sub="Goals already copied stay copied." label={'Stop sharing your nutrition goals with ' + first} busy={stopping} onStop={() => stop('goal')} />}
+              {!mineTo && <p style={{ margin: '8px 0 10px', fontSize: 13.5, color: WM.ink2 }}>Nothing right now.</p>}
+            </section>
+            <section aria-label="What’s shared with you" style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '12px 14px 6px' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.ink2 }}>{first + ' shares with you'}</span>
+              <StopRow title="Remove from Shared with you" sub={'It leaves your list. ' + first + ' isn’t told, and you can bring it back.'} again="Remove" label={'Remove ' + person.name + ' from Shared with you'} onStop={() => { setRemoved({ ...(prefGet('sharedHide', {}) || {}), [person.owner]: person.since || '1' }); setManage(false); onClose(); }} />
+            </section>
+            <WPill kind="soft" onClick={() => setManage(false)} style={{ width: '100%' }}>Done</WPill>
+          </div>
+        </WSheet>
+      )}
       <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 24 }}>
         <div style={{ margin: '0 16px 12px', padding: '12px 14px', borderRadius: 20, background: 'linear-gradient(160deg, ' + WM.peach + ', ' + WM.honeyT + ')', display: 'flex', alignItems: 'center', gap: 12 }}>
           <WAvatar name={person.name} i={0} size={42} />
@@ -11893,7 +11963,8 @@ function useOnce() {
     try { const text = await fn(); if (text) setMsg({ ok: true, text }); mark(key, keep ? 'done' : null); if (!keep) lock.current[key] = false; }
     catch (e) { lock.current[key] = false; mark(key, null); setMsg({ ok: false, text: (e && e.message) || 'Something went wrong. Try again.' }); }
   };
-  return { st, msg, go, anyBusy: Object.values(st).includes('busy') };
+  const reset = (key) => { lock.current[key] = false; mark(key, null); };
+  return { st, msg, go, reset, anyBusy: Object.values(st).includes('busy') };
 }
 function OnceBtn({ state, label, busy, done, onClick, dark, name }) {
   const isDone = state === 'done', isBusy = state === 'busy';
@@ -11918,7 +11989,8 @@ function useOnTables(tables) {
     return () => { on = false; };
   }, [ids]);
   const has = (list, tableId, p) => !!journalMatch(list.filter(r => r.table_id === tableId), p);
-  return { has: (tableId, p) => has(rows, tableId, p), missing: async (tableId, ps) => { const r = await ask.current; return ps.filter(p => !has(r, tableId, p)); }, add: (r) => { ask.current = ask.current.then(x => x.concat(r)); setRows(x => x.concat(r)); } };
+  return { has: (tableId, p) => has(rows, tableId, p), missing: async (tableId, ps) => { const r = await ask.current; return ps.filter(p => !has(r, tableId, p)); }, add: (r) => { ask.current = ask.current.then(x => x.concat(r)); setRows(x => x.concat(r)); },
+    find: (tableId, p) => journalMatch(rows.filter(r => r.table_id === tableId), p), drop: (id) => { ask.current = ask.current.then(x => x.filter(r => r.id !== id)); setRows(x => x.filter(r => r.id !== id)); } };
 }
 
 // ── linked places: journal ↔ shared lists (supabase/links.sql) ────────────
@@ -12507,7 +12579,8 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
   // Actions wait for its save (lists point at the saved row; copies need its uploaded photos).
   const place = (latest && latest()) || place0;
   const [newName, setNewName] = React.useState('');
-  const { st, msg, go, anyBusy } = useOnce();
+  const { st, msg, go, reset, anyBusy } = useOnce();
+  const [arm, setArm] = React.useState(null); // the list a removal is waiting on: { id, others }
   const lists = org.lists || [];
   const tables = org.tables || [];
   const inList = (l) => (l.placeIds || []).includes(place.id);
@@ -12519,9 +12592,20 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
     await saved();
     const p = (latest && latest()) || place;
     if (!(await onT.missing(t.id, [p])).length) return 'It’s on ' + t.name + ' already.';
-    await org.copyToTable(t.id, p);
-    onT.add({ table_id: t.id, name: p.name, address: p.address });
+    const sp = await org.copyToTable(t.id, p);
+    onT.add({ id: sp && sp.id, created_by: org.uid, table_id: t.id, name: p.name, address: p.address });
   });
+  // take it off a shared list: only a copy you put there. The first tap checks what goes with it
+  const takeOff = async (t, row) => {
+    if (arm && arm.id === row.id) {
+      setArm(null);
+      go('r:' + t.id, async () => { await org.removeFromTable(row.id); onT.drop(row.id); reset('t:' + t.id); return 'Removed from ' + t.name + '. It’s still in your journal.'; }, false);
+      return;
+    }
+    let others = 0;
+    try { others = await org.othersVerdicts(row.id); } catch (e) {}
+    setArm({ id: row.id, others });
+  };
   const picked = lists.filter(inList).length + tables.filter(t => st['t:' + t.id] === 'done').length;
   const rowS = { display: 'flex', alignItems: 'center', gap: 10, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '11px 13px', width: '100%', cursor: 'pointer', textAlign: 'left' };
   return (
@@ -12562,12 +12646,19 @@ function AddToSheet({ place: place0, org, onClose, fresh, ready, latest }) {
           ? 'Copies this place and your verdict into a shared list and keeps them linked: your later visits and verdicts carry across.'
           : 'Copies this place and your verdict into a shared list — a snapshot, not a live link.'}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 9 }}>
-          {tables.map(t => (
-            <div key={t.id} style={{ ...rowS, cursor: 'default' }}>
-              <span className="sans" style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{t.name}</span>
-              <OnceBtn name={t.name} state={st['t:' + t.id] || (onT.has(t.id, place) ? 'done' : null)} label="Copy" busy="Copying…" done={st['t:' + t.id] === 'done' ? 'Copied' : 'On this list'} onClick={() => copy(t)} />
-            </div>
-          ))}
+          {tables.map(t => {
+            const row = onT.find(t.id, place), mine = row && row.id && row.created_by === org.uid, on = arm && row && arm.id === row.id;
+            return (
+              <div key={t.id} style={{ ...rowS, cursor: 'default', flexWrap: 'wrap' }}>
+                <span className="sans" style={{ flex: 1, minWidth: 100, fontSize: 14, color: 'var(--ink)' }}>{t.name}</span>
+                {st['r:' + t.id] === 'busy'
+                  ? <OnceBtn name={t.name} state="busy" busy="Removing…" />
+                  : <OnceBtn name={t.name} state={st['t:' + t.id] || (row ? 'done' : null)} label="Copy" busy="Copying…" done={st['t:' + t.id] === 'done' ? 'Copied' : 'On this list'} onClick={() => copy(t)} />}
+                {mine && st['r:' + t.id] !== 'busy' && <button type="button" onClick={() => takeOff(t, row)} aria-label={(on ? 'Tap again to remove from ' : 'Remove from ') + t.name} className="sans" style={{ minHeight: 36, padding: '0 10px', borderRadius: 999, border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, background: on ? 'var(--spot-soft)' : 'transparent', color: 'var(--spot-2)' }}>{on ? 'Tap again' : 'Remove'}</button>}
+                {on && <span className="sans" role="alert" style={{ flexBasis: '100%', fontSize: 12.5, color: 'var(--spot-2)', lineHeight: 1.45 }}>{'Everyone on ' + t.name + ' loses it' + (arm.others ? ', with ' + (arm.others === 1 ? 'someone else’s verdict' : arm.others + ' other people’s verdicts') : '') + '. It stays in your journal.'}</span>}
+              </div>
+            );
+          })}
           {!tables.length && <span className="serif" style={{ fontSize: 13.5, fontStyle: 'italic', color: 'var(--ink-3)' }}>You're not at any shared lists yet.</span>}
         </div>
 
@@ -14424,7 +14515,10 @@ function SignedApp({ user }) {
     addToList: async (listId, placeId) => { await window.socialApi.addToList(listId, placeId); await refreshLists(); },
     removeFromList: async (listId, placeId) => { await window.socialApi.removeFromList(listId, placeId); await refreshLists(); },
     addManyToList: async (listId, placeIds) => { await window.socialApi.addManyToList(listId, placeIds); await refreshLists(); },
-    copyToTable: async (tableId, place) => { const sp = await window.socialApi.copyPlaceToTable(tableId, place, user.id); await links.onCopiedToShared(place, sp); },
+    copyToTable: async (tableId, place) => { const sp = await window.socialApi.copyPlaceToTable(tableId, place, user.id); await links.onCopiedToShared(place, sp); return sp; },
+    removeFromTable: async (id) => { await window.socialApi.removeFromTable(id); links.reload(); },
+    othersVerdicts: (id) => window.socialApi.othersVerdicts(id, user.id),
+    uid: user.id,
     deleteTable: async (id) => { await window.socialApi.deleteTable(id); await refreshTables(); },
     leaveTable: async (id) => { await window.socialApi.leaveTable(id, user.id); await refreshTables(); },
   };
