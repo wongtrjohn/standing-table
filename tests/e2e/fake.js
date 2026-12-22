@@ -35,6 +35,7 @@
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noSocial && this.name === 'intake_viewers' && /summary/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.summary does not exist' } };
+    if ((window.__noSocial || window.__noSummaryPlaces) && this.name === 'intake_viewers' && /places/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.places does not exist' } };
     if (window.__noNotifications && this.name === 'notifications') return { data: null, error: { message: 'relation "public.notifications" does not exist' } };
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
     if (window.__noProductsTable && this.name === 'products') return { data: null, error: { message: 'relation "public.products" does not exist' } };
@@ -109,9 +110,14 @@
         if (g.from_day && lo < add(g.from_day, -1)) lo = add(g.from_day, -1);
         const mine = tbl('intake_entries').filter(e => e.owner === a.p_owner);
         const me = tbl('profiles').find(p => p.id === a.p_owner);
-        return { data: JSON.parse(JSON.stringify({ name: me ? me.name : null, from: g.from_day, until: g.until_day || null, goals: g.goals, since: add(lo, 1),
+        // summary_places.sql: each food's place, only when the person sharing shows places
+        const seen = mine.filter(e => e.day > lo && e.day <= hi), spots = {};
+        const keyOf = (e) => !g.places || window.__noSummaryPlaces ? null : e.place_id ? 'p:' + e.place_id : e.shared_place_id ? 's:' + e.shared_place_id : e.place_name ? 'n:' + e.place_name : null;
+        seen.forEach(e => { const k = keyOf(e); if (!k) return; const p = e.place_id ? tbl('places').find(x => x.id === e.place_id && x.owner === a.p_owner) : e.shared_place_id ? tbl('shared_places').find(x => x.id === e.shared_place_id) : { name: e.place_name };
+          if (p) spots[k] = Object.fromEntries(['name', 'cuisine', 'hood', 'address', 'price', 'lat', 'lng', 'website', 'hours'].filter(f => p[f] != null).map(f => [f, p[f]])); });
+        return { data: JSON.parse(JSON.stringify({ ...(window.__noSummaryPlaces ? {} : { places: spots }), name: me ? me.name : null, from: g.from_day, until: g.until_day || null, goals: g.goals, since: add(lo, 1),
           more: mine.some(e => e.day <= lo && (!g.from_day || e.day >= g.from_day)),
-          entries: mine.filter(e => e.day > lo && e.day <= hi).map(e => ({ day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n, ...(window.__noSocial ? {} : { photo: (e.photos && e.photos[0] && e.photos[0].t) || null }) })) })), error: null };
+          entries: seen.map(e => ({ ...(keyOf(e) ? { place: keyOf(e) } : {}), day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n, ...(window.__noSocial ? {} : { photo: (e.photos && e.photos[0] && e.photos[0].t) || null }) })) })), error: null };
       }
       // joining a shared list with its code (the database function the app calls)
       if (fn === 'join_table_by_code') {
