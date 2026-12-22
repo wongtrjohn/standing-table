@@ -1,0 +1,66 @@
+const { open } = require('./lib.cjs');
+// Nutrient colours and icons. The Intake screen keeps its status colours (met, over, on the way)
+// and gives each nutrient its own icon, with a tick or "!" for met or over. Elsewhere a nutrient
+// keeps its own colour: the list that opens when you tap it, and the boxes where you type its
+// numbers, which line up in columns even on a narrow phone.
+(async () => {
+  const seed = `(() => {
+    const db = window.__db;
+    const iso = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    const T = iso(0);
+    const e = (id, slot, name, n) => ({ id, owner: 'me', day: T, slot, name, qty: 1, base: n, n, created_at: T + 'T1' + id.length + ':00:00Z' });
+    db.intake_entries = [
+      e('a1', 'lunch', 'Chicken rice', { kcal: 600, protein: 30, carbs: 70, fat: 20, sugar: 3, sodium: 2400, iron: 1.5 }),
+      e('a2', 'snack', 'Orange', { kcal: 62, protein: 1.2, carbs: 15, fat: 0.2, sugar: 12, sodium: 0, vitc: 70 }),
+    ];
+    db.intake_settings = [{ owner: 'me', settings: { setup: true, activeSet: 's1', sets: [{ id: 's1', name: 'Mine', icon: 'leaf', main: 'kcal', show: ['protein', 'carbs', 'fat', 'sodium'],
+      items: [{ k: 'kcal', goal: 2000, type: 'target' }, { k: 'protein', goal: 60, type: 'min' }, { k: 'carbs', goal: 260, type: 'max' }, { k: 'fat', goal: 70, type: 'max' }, { k: 'sodium', goal: 2000, type: 'max' }, { k: 'iron', goal: 8, type: 'min' }, { k: 'vitc', goal: 60, type: 'min' }] }] } }];
+  })();`;
+  const t = await open({ seed }); const { pg, check } = t;
+  const W = (ms) => pg.waitForTimeout(ms || 600);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+
+  // ── the tiles under the ring ──
+  const tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
+  const tile = (n) => tiles.getByRole('button', { name: new RegExp('^' + n + ' ') });
+  check('A1 a met or over tile says so', /, met\./.test(await tile('Carbs').getAttribute('aria-label')) && /, over\./.test(await tile('Sodium').getAttribute('aria-label')) && !/, (met|over)\./.test(await tile('Protein').getAttribute('aria-label')));
+  const look = (n) => tile(n).evaluate(b => ({ icon: [...b.querySelectorAll('path')].map(p => p.getAttribute('d')).join('|'), ring: b.querySelectorAll('circle')[2].getAttribute('stroke'), badge: b.querySelectorAll(':scope > span[aria-hidden="true"]').length }));
+  const carbs = await look('Carbs'), fat = await look('Fat'), protein = await look('Protein'), sodium = await look('Sodium');
+  check('A2 Carbs and Fat, both met, keep the same status colour but show different icons', carbs.ring === fat.ring && carbs.icon !== fat.icon, { carbs, fat });
+  check('A3 met and over tiles get a corner mark; one on the way does not', carbs.badge === 1 && sodium.badge === 1 && protein.badge === 0, { carbs, sodium, protein });
+
+  // ── the goals in the set: each nutrient's own icon, status colours kept ──
+  await pg.getByRole('button', { name: /^Your nutrition goals/ }).click(); await W(800);
+  const icons = await pg.evaluate(() => {
+    const out = {};
+    for (const s of document.querySelectorAll('span')) {
+      const name = s.textContent.trim();
+      if (!['Iron', 'Vitamin C', 'Fat', 'Fluid'].includes(name) || s.children.length) continue;
+      const p = s.parentElement.querySelector('svg path'); if (p && !out[name]) out[name] = p.getAttribute('d');
+    }
+    return out;
+  });
+  check('A4 iron and vitamin C have icons of their own, not the drop or leaf they shared', icons.Iron && icons['Vitamin C'] && new Set([icons.Iron, icons['Vitamin C'], icons.Fat]).size === 3, icons);
+
+  // ── tap Protein: its list takes protein's colour ──
+  await tile('Protein').click(); await W(800);
+  const bar = await pg.locator('.fl-bar-fill').evaluateAll(els => els.map(e => getComputedStyle(e).backgroundColor));
+  check('A5 the bars in Protein’s list are in protein’s colour', bar.includes('rgb(2, 140, 123)'), bar);
+  await tile('Protein').click(); await W(500);
+
+  // ── the boxes where you type numbers ──
+  await pg.setViewportSize({ width: 360, height: 860 }); await W(300);
+  await pg.getByRole('button', { name: /Chicken rice/ }).first().click(); await W(600); // opens Lunch
+  await pg.getByRole('button', { name: 'Change or remove Chicken rice' }).click(); await W(800);
+  const sh = pg.getByRole('dialog', { name: 'Change this item' });
+  await sh.getByRole('button', { name: 'All nutrients' }).click(); await W(400);
+  const grid = await sh.locator('input[aria-label$=" in kcal"], input[aria-label$=" in g"], input[aria-label$=" in mg"], input[aria-label$=" in ml"], input[aria-label$=" in µg"]').evaluateAll(ins => ins.map(i => { const b = i.getBoundingClientRect(); const name = i.previousElementSibling; return { l: Math.round(b.left), w: Math.round(b.width), nameRight: Math.round(name.getBoundingClientRect().right), over: name.scrollWidth > name.clientWidth + 1 }; }));
+  const lefts = new Set(grid.map(x => x.l)), widths = new Set(grid.map(x => x.w));
+  check('A6 at 360 px every box lines up in two columns, all the same width', grid.length === 24 && lefts.size === 2 && widths.size === 1 && grid[0].w >= 46, { n: grid.length, lefts: [...lefts], widths: [...widths] });
+  check('A7 no name runs into its box or out of its space', grid.every(x => !x.over && x.nameRight <= x.l - 4), grid.filter(x => x.over || x.nameRight > x.l - 4));
+  await sh.getByText('Sodium', { exact: true }).click(); await W(200);
+  check('A8 tapping a name still puts you in its box', await pg.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label')) === 'Sodium in mg');
+
+  check('A9 no page errors', t.errs.length === 0, t.errs);
+  await t.b.close();
+})();
