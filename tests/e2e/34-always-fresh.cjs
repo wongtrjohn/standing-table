@@ -40,7 +40,7 @@ const minimised = async () => {
   t.v = 'off'; check('A2 offline: left as it is', !(await t.away(3600, 1500)) && !(await t.banner()));
   t.v = NEW; await pg.locator('[data-tour=tab-intake]').click(); await t.W(800);
   check('A3 a new version, hours away: still not reloaded, offered', !(await t.away(36000)) && await t.banner() === 1);
-  await t.shot('330-new-version');
+  await t.shot('340-new-version');
   await pg.getByRole('button', { name: 'Refresh', exact: true }).click(); await t.W(3500);
   check('A4 …Refresh loads it, on the tab you were on', !(await pg.evaluate(() => window.__same)) && await pg.locator('[data-tour=tab-intake]').getAttribute('aria-current') === 'page');
   await t.end('minimised');
@@ -64,7 +64,7 @@ const account = async () => {
   const go = pg.getByRole('button', { name: /^Refresh the app/ }); check('D1 Account has it, with the version', /This is version [0-9a-f]{6}\./.test(await go.innerText()), await go.innerText());
   t.v = 'off'; await pg.evaluate(() => { window.__same = true; }); await go.click(); await t.W(1500);
   check('D2 offline: says so, and stays', await pg.evaluate(() => window.__same) === true && await pg.getByText(/Couldn’t reach the app/).count() === 1);
-  t.v = null; await go.scrollIntoViewIfNeeded(); await t.shot('331-account-refresh'); await go.click(); await t.W(3000);
+  t.v = null; await go.scrollIntoViewIfNeeded(); await t.shot('341-account-refresh'); await go.click(); await t.W(3000);
   check('D3 online: loads again, back on Account', !(await pg.evaluate(() => window.__same)) && await pg.locator('[data-tour=tab-account]').getAttribute('aria-current') === 'page');
   await t.end('account');
 };
