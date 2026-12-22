@@ -44,6 +44,11 @@ product’s picture; a food icon otherwise; tap a picture to see it big and swip
 offers to share yours back. A notification that someone shared opens Intake with Social open on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
+Staying up to date: closed and opened again, the app loads everything fresh, and as it opens it reads `version.json`
+(written by the build): if an older saved copy was what loaded, it loads itself again at once. Only minimised, it never
+reloads, so your place is kept: coming back quietly fetches a friend's latest summary, tries again any food picture that
+didn't load, and shows a Refresh button if there's a new version. Account → Refresh the app does it by hand and shows the version.
+
 Pictures: the one you see on a food, from its saved item or its visit, is kept on the logged food (`auto` in its photos),
 so people you share your Daily summary with see it too. Someone you add to a visit gets each dish's photo and numbers, and
 their own copy of the photos when they add it.

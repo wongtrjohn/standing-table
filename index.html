@@ -2847,7 +2847,17 @@ Object.assign(window, { AppForm, AFField, AFInput, AFName, AFNote, AFSaveBottom,
 const SUPA_URL = 'https://wgtvajhtqubcujqzqkyc.supabase.co';
 const SUPA_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndndHZhamh0cXViY3VqcXpxa3ljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDI2MDEsImV4cCI6MjA5NjY3ODYwMX0.NDZvae4SlsoXmKUTwTDEebqHlbQSdLHvY6cks7nsJ40';
 
-const sb = window.supabase.createClient(SUPA_URL, SUPA_ANON);
+// Every request goes through here, so the app knows when something is still being saved (a sign-in
+// being renewed counts too) and never refreshes itself in the middle of it.
+const FL_NET = { saving: 0, last: 0 };
+function flFetch(input, init) {
+  const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+  if (m === 'GET' || m === 'HEAD') return fetch(input, init);
+  const done = () => { FL_NET.saving--; FL_NET.last = Date.now(); };
+  FL_NET.saving++;
+  return fetch(input, init).then(r => { done(); return r; }, e => { done(); throw e; });
+}
+const sb = window.supabase.createClient(SUPA_URL, SUPA_ANON, { global: { fetch: flFetch } });
 
 // ── shape mapping: DB row ↔ app place ─────────────────────────────────────
 function cloudIsISODate(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d); }
@@ -3693,6 +3703,10 @@ function AppSettingsCloud({ places, userEmail, profile, onSaveProfile, onClose, 
           <input ref={importRef} type="file" accept="application/json,.json" onChange={pickImport} style={{ display: 'none' }} />
           <SettingsRow title="Import from a spreadsheet" desc="A CSV with Name, Category, Notes, Address — matched on Google Maps." disabled={busy} onClick={() => csvRef.current && csvRef.current.click()} />
           <input ref={csvRef} type="file" accept=".csv,text/csv" onChange={pickCSV} style={{ display: 'none' }} />
+        </SettingsSection>
+
+        <SettingsSection title="This app" blurb="Close it and open it again, and it loads everything fresh. This does the same without closing it.">
+          <SettingsRow title="Refresh the app" desc={'Load everything again now.' + (window.flAppVersion() ? ' This is version ' + window.flAppVersion() + '.' : '')} disabled={busy} onClick={() => runTask('Refreshing…', async () => { if (!(await window.flRefreshNow())) setMsg('Couldn’t reach the app. Check your connection and try again.'); })} />
         </SettingsSection>
 
         {onShrinkPhotos && photosOk && (
@@ -9599,6 +9613,18 @@ function FoodImg({ src, size, onFail }) {
 function IntakeFoodIcon({ src: src0, slot, size = 34, onOpen, name }) {
   const [bad, setBad] = React.useState(null);
   const src = bad === src0 ? null : src0;
+  // A picture that didn't load (a phone's connection drops easily) is tried again: twice soon after,
+  // then whenever the connection or the app comes back. The icon stays until it has really loaded.
+  React.useEffect(() => {
+    if (!bad || bad !== src0) return;
+    let on = true, asking = false;
+    const urls = [src0, photoFullFromThumb(src0)].filter((u, i, a) => u && a.indexOf(u) === i);
+    const ask = (i) => { const im = new Image(); im.onload = () => { if (on) setBad(null); }; im.onerror = () => { if (on && i + 1 < urls.length) ask(i + 1); else asking = false; }; im.src = urls[i]; };
+    const again = () => { if (on && !asking && !document.hidden) { asking = true; ask(0); } };
+    const t = [setTimeout(again, 2500), setTimeout(again, 10000)];
+    window.addEventListener('online', again); window.addEventListener('fl-fresh', again);
+    return () => { on = false; t.forEach(clearTimeout); window.removeEventListener('online', again); window.removeEventListener('fl-fresh', again); };
+  }, [bad, src0]);
   const sl = SLOT[slot] || null;
   const box = { width: size, height: size, borderRadius: 10, flexShrink: 0, overflow: 'hidden', background: sl ? sl.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' };
   if (src && onOpen) return (
@@ -10579,6 +10605,22 @@ function IntakeFriendScreen({ intake, person, placesApi, onClose, onShareBack })
     setData({ ...r, places: { ...((prev && prev.places) || {}), ...(r.places || {}) }, entries: (prev ? prev.entries : []).concat(r.entries || []) });
   };
   React.useEffect(() => { if (person.summary) load(isoOf(new Date())); }, [person.owner]);
+  // back in the app: their latest food, with any earlier days you'd opened kept
+  React.useEffect(() => {
+    if (!person.summary) return;
+    let on = true;
+    const again = async () => {
+      const r = await intake.fetchSharedMeals(person.owner, isoOf(new Date()), INTAKE_FRIEND_PAGE);
+      if (!on || r === undefined) return; // couldn't ask: keep what's shown
+      setData(prev => {
+        if (!r || !prev || typeof prev !== 'object') return r;
+        const from = String(r.since).slice(0, 10), older = (prev.entries || []).filter(e => String(e.day).slice(0, 10) < from);
+        return older.length ? { ...r, since: prev.since, more: prev.more, places: { ...(prev.places || {}), ...(r.places || {}) }, entries: (r.entries || []).concat(older) } : r;
+      });
+    };
+    window.addEventListener('fl-fresh', again);
+    return () => { on = false; window.removeEventListener('fl-fresh', again); };
+  }, [person.owner, person.summary]);
   // their goal sets: the ones shared with you, and any they share with everyone on their lists
   React.useEffect(() => { intake.loadFriendSets && intake.loadFriendSets(); }, [person.owner]);
   const goalSets = intakeFriendGoalSets(intake, person);
@@ -10601,7 +10643,7 @@ function IntakeFriendScreen({ intake, person, placesApi, onClose, onShareBack })
   else if (!data) body = <div style={{ padding: '10px 20px', fontSize: 14, color: WM.ink2 }}>{first + ' turned sharing off, or you no longer share a list.'}</div>;
   else body = <FoodLogBody embedded placesApi={placesApi} data={data} more={!!data.more} loadingMore={busy} onMore={() => load(addDays(String(data.since).slice(0, 10), -1), data)} />;
   return (
-    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+    <div className="fl" data-refresh-ok={person.owner} style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       <WTop onBack={onClose} title={person.name} backLabel="Back to Intake" right={<button type="button" onClick={() => setManage(true)} aria-label={'Manage sharing with ' + person.name} style={{ ...wBtn, minHeight: 40, padding: '0 15px', borderRadius: 20, background: WM.peach2, color: WM.clay2, fontSize: 13.5, fontWeight: 600, flexShrink: 0 }}>Manage</button>} />
       {manage && (
         <WSheet title={'Sharing with ' + first} onClose={() => setManage(false)} fixed>
@@ -14677,6 +14719,92 @@ function TourOverlay({ step, index, count, onNext, onBack, onSkip, onTab, onActi
   );
 }
 
+// ── Always the latest when it's opened ─────────────────────────────────────
+// Closed and opened again, the app loads everything fresh. As it opens it also reads version.json
+// (written by build.mjs), and if a saved copy of an older version was what loaded, it loads itself
+// again at once. Only minimised, a phone just pauses it: coming back never reloads the page, so your
+// place is kept. It then only asks quietly for what's new ('fl-fresh'), and if there's a new
+// version, shows a Refresh button.
+const FL_APP_FILE = (() => { const s = document.querySelector('script[src*="/app."]'); const m = s && /app\.[0-9a-f]{12}\.js$/.exec(s.getAttribute('src')); return m ? m[0] : null; })();
+window.flAppVersion = () => FL_APP_FILE ? FL_APP_FILE.slice(4, 10) : '';
+// the newest version's file name; null when it can't be reached
+async function flLatestApp() {
+  try {
+    const r = await Promise.race([fetch('/version.json', { cache: 'no-store' }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 8000))]);
+    const j = r.ok ? await r.json() : null;
+    return j && /^app\.[0-9a-f]{12}\.js$/.test(j.app) ? j.app : null;
+  } catch (e) { return null; }
+}
+const FL_TYPED = new Set();
+document.addEventListener('input', (e) => { if (e.target && e.target.matches && e.target.matches('input,textarea,select')) FL_TYPED.add(e.target); }, true);
+// nothing typed, open or uploading that loading again would lose
+function flNothingOpen() {
+  FL_TYPED.forEach(x => { if (!x.isConnected) FL_TYPED.delete(x); });
+  return !document.querySelector('[role="dialog"],textarea,img[src^="blob:"]')
+    && ![...FL_TYPED].some(x => x.type === 'file' || x.value);
+}
+async function flSaved() {
+  for (let i = 0; i < 40; i++) { if (!FL_NET.saving && Date.now() - FL_NET.last > 800) return true; await new Promise(r => setTimeout(r, 200)); }
+  return false;
+}
+function flReload(target) {
+  try {
+    const t = document.querySelector('[data-tour^="tab-"][aria-current="page"]'), f = document.querySelector('[data-refresh-ok]');
+    sessionStorage.setItem('st-back-to', JSON.stringify({ tab: f ? 'intake' : t ? t.getAttribute('data-tour').slice(4) : null, friend: f ? f.getAttribute('data-refresh-ok') : null, at: Date.now() }));
+    if (target) sessionStorage.setItem('st-refreshed-to', target);
+  } catch (e) {}
+  window.location.reload();
+}
+function flTakeBackTo() {
+  try {
+    const x = JSON.parse(sessionStorage.getItem('st-back-to') || 'null');
+    setTimeout(() => sessionStorage.removeItem('st-back-to'), 0);
+    return x && Date.now() - x.at < 60000 && ['overview', 'tables', 'map', 'intake', 'account'].includes(x.tab) ? x : null;
+  } catch (e) { return null; }
+}
+// Account → Refresh the app. False when offline: the page stays as it is
+window.flRefreshNow = async () => { const v = await flLatestApp(); if (!v && FL_APP_FILE) return false; await flSaved(); flReload(v); return true; };
+function AppFreshness() {
+  const [ready, setReady] = React.useState(null); // a new version waiting for you
+  React.useEffect(() => {
+    let on = true, touched = false;
+    const touch = () => { touched = true; };
+    const newer = async () => { const v = FL_APP_FILE ? await flLatestApp() : null; return v && v !== FL_APP_FILE ? v : null; };
+    // just opened
+    (async () => {
+      const v = await newer();
+      if (!v || !on) return;
+      let tried = null; try { tried = sessionStorage.getItem('st-refreshed-to'); } catch (e) {}
+      const calm = () => on && !touched && flNothingOpen();
+      // once per version, so a slow roll-out can't make it go round and round
+      if (tried !== v && calm() && await flSaved() && calm()) { flReload(v); return; }
+      if (on) setReady(v);
+    })();
+    // back after being minimised
+    const back = async () => {
+      if (document.hidden) return;
+      window.dispatchEvent(new Event('fl-fresh'));
+      const v = await newer();
+      if (v && on) setReady(v);
+    };
+    const shown = (e) => { if (e.persisted) back(); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('pageshow', shown);
+    window.addEventListener('pointerdown', touch, true); window.addEventListener('keydown', touch, true);
+    return () => { on = false; document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', shown); window.removeEventListener('pointerdown', touch, true); window.removeEventListener('keydown', touch, true); };
+  }, []);
+  if (!ready) return null;
+  return (
+    <div role="status" className="fade-up" style={{ position: 'fixed', top: 'calc(10px + env(safe-area-inset-top))', left: 10, right: 10, zIndex: 8400, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+      <div style={{ pointerEvents: 'auto', maxWidth: 460, width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 10, background: WM.ink, color: WM.cream, borderRadius: 18, padding: '10px 10px 10px 16px', boxShadow: '0 10px 30px rgba(0,0,0,0.25)', fontFamily: WM_SANS }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, lineHeight: 1.35 }}>A new version is ready<span style={{ display: 'block', fontSize: 12, fontWeight: 400, opacity: 0.75 }}>Save what you’re doing first.</span></span>
+        <button type="button" onClick={async () => { await flSaved(); flReload(ready); }} style={{ ...wBtn, minHeight: 40, padding: '0 16px', borderRadius: 20, background: WM.clay, color: WM.cream, fontSize: 13.5, fontWeight: 600 }}>Refresh</button>
+        <button type="button" onClick={() => setReady(null)} aria-label="Not now" style={{ ...wBtn, width: 32, height: 32, borderRadius: 16, color: WM.cream, fontSize: 18, background: 'rgba(255,255,255,0.12)' }}>×</button>
+      </div>
+    </div>
+  );
+}
+
 function SignedApp({ user }) {
   const col = window.useCloudCollection(user);
   const intake = useIntake(user);
@@ -14684,7 +14812,8 @@ function SignedApp({ user }) {
   const [profileName, setProfileName] = React.useState('');
   const notif = useNotifications(user, profileName);
   const [inbox, setInbox] = React.useState(false);
-  const [socialFocus, setSocialFocus] = React.useState(null); // {owner, nonce}: open Intake → Social on that person
+  const [back] = React.useState(flTakeBackTo);         // where you were when the app refreshed itself
+  const [socialFocus, setSocialFocus] = React.useState(() => back && back.friend ? { owner: back.friend, nonce: Date.now() } : null); // {owner, nonce}: open Intake → Social on that person
   const [invite, setInvite] = React.useState(null);  // a visit_tag notification being answered
   React.useEffect(() => { const h = () => setInbox(true); window.addEventListener('fl-open-inbox', h); return () => window.removeEventListener('fl-open-inbox', h); }, []);
   window.useShrinkOldPhotos(user.id); // older, bigger photos get shrunk once, in the background
@@ -14692,7 +14821,7 @@ function SignedApp({ user }) {
   const [profile, setProfile] = React.useState(null);
   const [tables, setTables] = React.useState([]);
   const [lists, setLists] = React.useState([]);
-  const [tab, setTab] = React.useState('overview');
+  const [tab, setTab] = React.useState((back && back.tab) || 'overview');
   const [chrome, setChrome] = React.useState(true);
   const [pendingPlace, setPendingPlace] = React.useState(null);
   const [pendingTable, setPendingTable] = React.useState(null);
@@ -14968,7 +15097,7 @@ function App() {
 function Stage() {
   return (
     <div className="app-stage">
-      <div className="app-col" data-screen-label="Food Logger App"><App /><window.PhotoLightbox /><window.PhotoViewerHost /></div>
+      <div className="app-col" data-screen-label="Food Logger App"><App /><AppFreshness /><window.PhotoLightbox /><window.PhotoViewerHost /></div>
     </div>
   );
 }
