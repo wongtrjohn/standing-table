@@ -20,7 +20,7 @@ Photos of a pack in; a checked item out, with every number on the label. **Food 
 
 ## Supplements and medicines
 
-Private and not shareable: `settings.supps`, shown above Breakfast in Intake. They count in the user's own totals, goals and Daily summary, and are left out of everything shared. Never put a product's name, or that the user takes it, in code, tests, notes, commits, branch names or pull requests.
+Private: `settings.supps`, shown above Breakfast in Intake. They count in the user's own totals, goals and Daily summary, and are left out of shared summaries, goals and meals. The user can switch on sharing for one product in the app (a `products` row marked `supp:` or `med:`, product details only). Never switch it on for them. Never put a product's name, or that the user takes it, in code, tests, notes, commits, branch names or pull requests.
 
 1. Read and check the pack as in steps 1–3. A new nutrient still goes into the app (step 4), tested with an invented product.
 2. Crop each photo to the nutrition label, or to the drug name and strength. Look at the crop: no patient name, number or date.
