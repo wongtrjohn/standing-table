@@ -5253,6 +5253,8 @@ const IP = {
   avocado: 'M10 2.8c2.7 0 4.3 3.4 4.9 6.5.7 3.8-1.6 7.9-4.9 7.9s-5.6-4.1-4.9-7.9C5.7 6.2 7.3 2.8 10 2.8zM10 10.2a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4',
   cube: 'M10 3.2l5.8 3.1v7.4L10 16.8l-5.8-3.1V6.3zM4.2 6.3L10 9.4l5.8-3.1M10 9.4v7.4',
   magnet: 'M5 3.5V10a5 5 0 0 0 10 0V3.5h-3.2V10a1.8 1.8 0 0 1-3.6 0V3.5zM5 6.4h3.2M11.8 6.4H15',
+  fish: 'M2.8 10c2-3.2 4.8-4.8 7.7-4.8 2.3 0 4 1.6 5 3.3L18 6.4v7.2l-2.5-2.1c-1 1.7-2.7 3.3-5 3.3-2.9 0-5.7-1.6-7.7-4.8zM6.8 9.2h.01',
+  capsule: 'M4.6 15.4a3.6 3.6 0 0 1 0-5.1l5.7-5.7a3.6 3.6 0 0 1 5.1 5.1l-5.7 5.7a3.6 3.6 0 0 1-5.1 0zM7.5 7.5l5 5',
   citrus: 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14M10 5.3v9.4M5.9 7.65l8.2 4.7M5.9 12.35l8.2-4.7',
 };
 function Ic({ d, size = 18, c = WM.ink2, sw = 1.7, fill = 'none', style, label }) {
@@ -5291,7 +5293,21 @@ const NUTS = [
   { k: 'copper', label: 'Copper', short: 'Cu', u: 'mg', type: 'min', goal: 0.9, icon: 'leaf' },
   { k: 'manganese', label: 'Manganese', short: 'Mn', u: 'mg', type: 'min', goal: 2.3, icon: 'leaf' },
   { k: 'vita', label: 'Vitamin A', short: 'A', u: 'µg', type: 'min', goal: 900, icon: 'leaf' },
+  // mostly on supplement labels. more: kept folded away on forms until a food has them
+  ...[
+    ['vite', 'Vitamin E', 'E', 'mg', 15, 'leaf'], ['b1', 'Thiamin (B1)', 'B1', 'mg', 1.2, 'leaf'], ['b2', 'Riboflavin (B2)', 'B2', 'mg', 1.3, 'leaf'],
+    ['niacin', 'Niacin (B3)', 'B3', 'mg', 16, 'leaf'], ['biotin', 'Biotin (B7)', 'B7', 'µg', 30, 'leaf'], ['panto', 'Vitamin B5', 'B5', 'mg', 5, 'leaf'],
+    ['iodine', 'Iodine', 'Iodine', 'µg', 150, 'leaf'], ['selenium', 'Selenium', 'Se', 'µg', 55, 'leaf'], ['chromium', 'Chromium', 'Cr', 'µg', 35, 'leaf'],
+    ['molybdenum', 'Molybdenum', 'Mo', 'µg', 45, 'leaf'], ['boron', 'Boron', 'Boron', 'mg', 3, 'leaf'],
+    ['fishoil', 'Fish oil', 'Fish oil', 'mg', 1000, 'capsule'], ['epa', 'EPA (omega-3)', 'EPA', 'mg', 125, 'fish'], ['dha', 'DHA (omega-3)', 'DHA', 'mg', 125, 'fish'],
+    ['inositol', 'Inositol', 'Inositol', 'mg', 50, 'capsule'], ['lipoic', 'Alpha-lipoic acid', 'ALA', 'mg', 25, 'capsule'], ['mixtoc', 'Mixed tocopherols', 'Tocopherols', 'mg', 20, 'capsule'],
+    ['quercetin', 'Quercetin', 'Quercetin', 'mg', 5, 'capsule'], ['lutein', 'Lutein', 'Lutein', 'mg', 10, 'eye'], ['zeaxanthin', 'Zeaxanthin', 'Zeaxanthin', 'µg', 2000, 'eye'],
+    ['apigenin', 'Apigenin', 'Apigenin', 'mg', 5, 'capsule'], ['lycopene', 'Lycopene', 'Lycopene', 'mg', 1, 'capsule'],
+  ].map(([k, label, short, u, goal, icon]) => ({ k, label, short, u, type: 'min', goal, icon, more: true })),
 ];
+// no health body sets a daily amount for these on their own, so a goal starts from a number
+// that's never called recommended
+const NO_REC = { boron: 1, fishoil: 1, epa: 1, dha: 1, inositol: 1, lipoic: 1, mixtoc: 1, quercetin: 1, lutein: 1, zeaxanthin: 1, apigenin: 1, lycopene: 1 };
 const NUT = {};
 NUTS.forEach(n => { NUT[n.k] = n; });
 // Each headline nutrient's own colour, kept warm and muted to sit with the rest of the app.
@@ -5325,9 +5341,14 @@ function NutWell({ k, size = 22, style }) {
 // name never breaks inside a word except these long ones, at a syllable with a hyphen (not
 // every phone hyphenates by itself). box(k) is the input, or the number to read; group(k),
 // when given, names each row for a screen reader in place of the input's own label.
-const NUT_BREAK = { satfat: 'Satu\u00ADrated fat', potassium: 'Potas\u00ADsium', magnesium: 'Magne\u00ADsium', phosphorus: 'Phos\u00ADphorus', manganese: 'Manga\u00ADnese' };
-function NutNumGrid({ keys, box, group }) {
-  return (
+const NUT_BREAK = { satfat: 'Satu\u00ADrated fat', potassium: 'Potas\u00ADsium', magnesium: 'Magne\u00ADsium', phosphorus: 'Phos\u00ADphorus', manganese: 'Manga\u00ADnese', molybdenum: 'Molyb\u00ADdenum', epa: 'EPA', dha: 'DHA', mixtoc: 'Mixed tocoph\u00ADerols', zeaxanthin: 'Zeaxan\u00ADthin' };
+// has(k): the food has a number for it. With has, the supplement-label nutrients it doesn't have
+// stay behind a button.
+function NutNumGrid({ keys: all, box, group, has }) {
+  const [open, setOpen] = React.useState(false);
+  const tucked = has ? all.filter(k => NUT[k].more && !has(k)) : [];
+  const keys = open || !tucked.length ? all : all.filter(k => !tucked.includes(k));
+  const grid = (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, auto minmax(min-content, 1fr) minmax(46px, 64px) 24px)', columnGap: 5, rowGap: 8, alignItems: 'center', fontSize: 12.5, color: WM.ink2 }}>
       {keys.map((k, i) => {
         const cells = (
@@ -5342,6 +5363,13 @@ function NutNumGrid({ keys, box, group }) {
           ? <div key={k} role="group" aria-label={group(k)} style={{ display: 'contents' }}>{cells}</div>
           : <label key={k} style={{ display: 'contents' }}>{cells}</label>;
       })}
+    </div>
+  );
+  if (!tucked.length) return grid;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {grid}
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} style={{ ...wBtn, minHeight: 40, padding: '0 9px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.clay2, textAlign: 'left' }}><FlChev open={open} size={14} c={WM.clay2} />{open ? 'Fewer' : 'More vitamins, minerals and supplements (' + tucked.length + ')'}</button>
     </div>
   );
 }
@@ -5363,6 +5391,12 @@ const SRC = {
   hpbRda: ['Singapore HPB recommended dietary allowances (HealthHub)', 'https://www.healthhub.sg/well-being-and-lifestyle/food-diet-and-nutrition/recommended_dietary_allowances'],
   hpbLess: ['Singapore HealthHub: eat less salt and sugar', 'https://www.healthhub.sg/programmes/nutrition-hub/eat-less'],
   aafp: ['AAFP 2021, nutrition support therapy (fluid by age)', 'https://www.aafp.org/pubs/afp/issues/2021/1200/p580.html'],
+  efsaUl: ['EFSA: upper intake levels for vitamins and minerals, summary (2024)', 'https://www.efsa.europa.eu/sites/default/files/2024-05/ul-summary-report.pdf'],
+  efsaB6: ['EFSA: upper intake level for vitamin B6 (2023)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10189633/'],
+  efsaAla: ['EFSA: alpha-lipoic acid and insulin autoimmune syndrome (2021)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8173454/'],
+  efsaLyco: ['EFSA: lycopene as a food colour (2008)', 'https://www.efsa.europa.eu/en/press/news/080414'],
+  areds: ['US National Eye Institute: AREDS2 questions and answers', 'https://www.nei.nih.gov/eye-health-information/clinical-trials/age-related-eye-disease-studies-aredsareds2/aredsareds2-frequently-asked-questions'],
+  efsaOmega: ['EFSA: safety of long-chain omega-3 fatty acids (2012)', 'https://www.efsa.europa.eu/en/press/news/120727'],
   efsaWater: ['EFSA water reference values', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4473081/table/Tab1'],
   whoSugar: ['WHO 2015 guideline: sugars intake for adults and children', 'https://www.who.int/publications/i/item/9789241549028'],
   whoFats: ['WHO 2023 guidelines on fats and carbohydrates', 'https://www.who.int/news/item/17-07-2023-who-updates-guidelines-on-fats-and-carbohydrates'],
@@ -5382,7 +5416,7 @@ function profOf(st) { const p = (st && st.profile) || {}; return { sex: p.sex ==
 // Which recommended values to use: 'us' (US National Academies and WHO, the
 // default) or 'sg' (Singapore HPB, from HealthHub's RDA tables, Nov 2022).
 // Singapore publishes values for these; the rest stay on the US/WHO values.
-const SG_REC_KEYS = { protein: 1, sodium: 1, sugar: 1, calcium: 1, vitd: 1, vitc: 1, b6: 1, folate: 1, b12: 1, iron: 1, vita: 1 };
+const SG_REC_KEYS = { protein: 1, sodium: 1, sugar: 1, calcium: 1, vitd: 1, vitc: 1, b6: 1, folate: 1, b12: 1, iron: 1, vita: 1, b1: 1, b2: 1, niacin: 1 };
 const REC_STD = { us: 'US & WHO', sg: 'Singapore HPB' };
 function recFrom(k, prof) { return prof && prof.std === 'sg' && SG_REC_KEYS[k] ? 'sg' : 'us'; }
 // the recommended item for a nutrient: { type, perKg | pct | per1000 | goal }
@@ -5395,6 +5429,10 @@ function nutRec(k, prof) {
       case 'vitc': return { type: 'min', goal: f ? 85 : 105 };
       case 'iron': return { type: 'min', goal: f && a < 60 ? 18 : 8 };
       case 'vita': return { type: 'min', goal: 750 };
+      // by age: 18–29, 30–59, 60 and over
+      case 'b1': return { type: 'min', goal: (f ? [0.84, 0.86, 0.8] : [1.18, 1.16, 0.98])[a < 30 ? 0 : a < 60 ? 1 : 2] };
+      case 'b2': return { type: 'min', goal: (f ? [1.26, 1.29, 1.2] : [1.77, 1.74, 1.47])[a < 30 ? 0 : a < 60 ? 1 : 2] };
+      case 'niacin': return { type: 'min', goal: (f ? [13.9, 14.2, 13.2] : [19.5, 19.1, 16.2])[a < 30 ? 0 : a < 60 ? 1 : 2] };
       default: break; // protein, sodium, sugar, B6, folate, B12: Singapore's values match the ones below
     }
   }
@@ -5423,12 +5461,19 @@ function nutRec(k, prof) {
     case 'copper': return { type: 'min', goal: 0.9 };
     case 'manganese': return { type: 'min', goal: f ? 1.8 : 2.3 };
     case 'vita': return { type: 'min', goal: f ? 700 : 900 };
+    case 'b1': return { type: 'min', goal: f ? 1.1 : 1.2 };
+    case 'b2': return { type: 'min', goal: f ? 1.1 : 1.3 };
+    case 'niacin': return { type: 'min', goal: f ? 14 : 16 };
+    case 'chromium': return { type: 'min', goal: (f ? 25 : 35) - (a > 50 ? 5 : 0) };
     default: return { type: NUT[k] ? NUT[k].type : 'min', goal: NUT[k] ? NUT[k].goal : 0 };
   }
 }
 // kg: is there research for setting it per kg of body weight?
 //   'yes' (calories, protein, fluid), 'athletes' (carbs), or 'no'
 // why: plain-language summary of the evidence, by group; src: where it comes from
+const OMEGA_WHY = ['There’s no official amount for EPA or DHA alone. EFSA (Europe) gives 250 mg a day of the two together for healthy adults, so each starts at half of that: 125 mg.', 'Supplements: up to 5 g a day of EPA and DHA together is considered safe for adults (EFSA, US FDA). Ask your doctor first if you take blood thinners.'];
+const MIX_START = 'The goal starts at what one serving of a daily multivitamin (Enhanced Daily Mix) has; change it to suit you.';
+const AREDS_WHY = ['Plant pigments that collect in the eye. No recommended amount is set.', 'The goals start at the doses in the US National Eye Institute’s AREDS2 study: 10 mg lutein with 2 mg (2,000 µg) zeaxanthin. That was for people who already had macular degeneration, not a general recommendation.'];
 const NUT_INFO = {
   kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.', 'For comparison, Singapore HPB’s average needs at moderate activity: men 2,700 kcal (18–29), 2,590 (30–59), 2,235 (60+); women 2,070, 2,035 and 1,865. Low activity is about 15% less. Its tables assume 63.5 kg (men) and 54 kg (women), so per kg they run about 35–43 kcal.'], src: [SRC.espen, SRC.hpbRda] },
   fluid: { kg: 'yes', why: ['Adults need about 30–35 ml per kg a day (35–40 under 30, about 30 from 55 to 65, 25 over 65). More with fever, heat, diarrhoea or exercise.', 'Fixed alternative: EFSA’s 2.0 L (women) or 2.5 L (men) of total water a day, about 80% of it from drinks.', 'Only what you log counts here, so log water and drinks. Some heart and kidney conditions need a fluid limit set by a doctor.'], src: [SRC.aafp, SRC.efsaWater] },
@@ -5444,7 +5489,7 @@ const NUT_INFO = {
   vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70. Upper limit 100 µg (4,000 IU).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda] },
   vitk: { kg: 'no', why: ['Adequate intake: 120 µg (men), 90 µg (women). No upper limit set.', 'If you take warfarin, keep vitamin K steady day to day rather than raising it; ask your doctor.'], src: [ods('Vitamin K', 'VitaminK')] },
   vitc: { kg: 'no', why: ['US RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Singapore HPB: 105 mg (men), 85 mg (women).', 'Upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC'), SRC.hpbRda] },
-  b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women). Singapore HPB uses the same values.', 'Upper limit 100 mg (nerve damage at high supplement doses).'], src: [ods('Vitamin B6', 'VitaminB6'), SRC.hpbRda] },
+  b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women). Singapore HPB uses the same values.', 'Upper limit: 100 mg (US), 12 mg (EFSA 2023, Europe). Too much for a long time can damage nerves, starting with numb or tingling hands and feet.'], src: [ods('Vitamin B6', 'VitaminB6'), SRC.hpbRda, SRC.efsaB6] },
   folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy). Singapore HPB: 400 µg too.', 'Upper limit 1,000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate'), SRC.hpbRda] },
   b12: { kg: 'no', why: ['RDA: 2.4 µg for adults, in the US and Singapore.', 'Absorption falls with age and with metformin or acid-reducing drugs, so over-50s are advised to get some from fortified foods or supplements. No upper limit.'], src: [ods('Vitamin B12', 'VitaminB12'), SRC.hpbRda] },
   magnesium: { kg: 'no', why: ['RDA: men 400 mg (19–30) or 420 mg (31+); women 310 mg or 320 mg.', 'The 350 mg upper limit applies to supplements and medicines only, not food.'], src: [ods('Magnesium', 'Magnesium')] },
@@ -5454,6 +5499,28 @@ const NUT_INFO = {
   copper: { kg: 'no', why: ['RDA: 0.9 mg (900 µg) for adults. Upper limit 10 mg.'], src: [ods('Copper', 'Copper')] },
   manganese: { kg: 'no', why: ['Adequate intake: 2.3 mg (men), 1.8 mg (women). Upper limit 11 mg.'], src: [ods('Manganese', 'Manganese')] },
   vita: { kg: 'no', why: ['US RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Singapore HPB: 750 µg for all adults.', 'Upper limit 3,000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA'), SRC.hpbRda] },
+  vite: { kg: 'no', why: ['RDA: 15 mg for adults, counting only alpha-tocopherol.', 'Upper limit from supplements: 1,000 mg (US), 300 mg (EFSA, Europe). High doses can raise bleeding risk; ask your doctor if you take blood thinners.', 'On older labels 1 IU is 0.67 mg if natural (d-alpha) or 0.45 mg if synthetic (dl-alpha).'], src: [ods('Vitamin E', 'VitaminE'), SRC.efsaUl] },
+  b1: { kg: 'no', why: ['US RDA: 1.2 mg (men), 1.1 mg (women).', 'Singapore HPB: about 1.2 mg (men) and 0.85 mg (women), a little less from 60.', 'No upper limit set. Supplements often have many times the RDA.'], src: [ods('Thiamin', 'Thiamin'), SRC.hpbRda] },
+  b2: { kg: 'no', why: ['US RDA: 1.3 mg (men), 1.1 mg (women).', 'Singapore HPB: about 1.75 mg (men) and 1.3 mg (women), less from 60.', 'No upper limit set. High doses turn urine bright yellow, which is harmless.'], src: [ods('Riboflavin', 'Riboflavin'), SRC.hpbRda] },
+  niacin: { kg: 'no', why: ['US RDA: 16 mg (men), 14 mg (women), in niacin equivalents (NE).', 'Singapore HPB: about 19 mg (men) and 14 mg (women), less from 60.', 'Upper limit from supplements: 35 mg (US), set for the flushing nicotinic acid causes. Europe sets 10 mg for nicotinic acid but 900 mg for nicotinamide (niacinamide), the form in most multivitamins.'], src: [ods('Niacin', 'Niacin'), SRC.hpbRda, SRC.efsaUl] },
+  biotin: { kg: 'no', why: ['Adequate intake: 30 µg for adults. No upper limit set.', 'Biotin from supplements can make some blood tests wrong, including heart (troponin) and thyroid tests. Tell your doctor before a test.'], src: [ods('Biotin', 'Biotin')] },
+  panto: { kg: 'no', why: ['Pantothenic acid. Adequate intake: 5 mg for adults. No upper limit set.'], src: [ods('Pantothenic acid', 'PantothenicAcid')] },
+  iodine: { kg: 'no', why: ['RDA: 150 µg for adults (more in pregnancy). Upper limit 1,100 µg.', 'If you have a thyroid condition, ask your doctor before taking more.'], src: [ods('Iodine', 'Iodine')] },
+  selenium: { kg: 'no', why: ['RDA: 55 µg for adults.', 'Upper limit from everything you eat and take: 400 µg (US), 255 µg (EFSA 2023, Europe). A 200 µg supplement uses most of the European limit.'], src: [ods('Selenium', 'Selenium'), SRC.efsaUl] },
+  chromium: { kg: 'no', why: ['US adequate intake: 35 µg (men) and 25 µg (women) to age 50, then 30 and 20 µg.', 'No upper limit set.'], src: [ods('Chromium', 'Chromium')] },
+  molybdenum: { kg: 'no', why: ['RDA: 45 µg for adults.', 'Upper limit: 2,000 µg (US), 600 µg (EFSA, Europe).'], src: [ods('Molybdenum', 'Molybdenum'), SRC.efsaUl] },
+  boron: { kg: 'no', why: ['Not known to be essential, so there’s no recommended amount. ' + MIX_START, 'Upper limit: 20 mg (US), 10 mg (EFSA, Europe).'], src: [ods('Boron', 'Boron'), SRC.efsaUl] },
+  inositol: { kg: 'no', why: ['Your body makes it and food has it, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
+  lipoic: { kg: 'no', why: ['Your body makes it, so no recommended amount is set. ' + MIX_START, 'EFSA (2021): in people with certain genes, supplements may rarely trigger very low blood sugar (insulin autoimmune syndrome). It couldn’t name a safe dose. Ask your doctor first if you have diabetes.'], src: [SRC.efsaAla] },
+  mixtoc: { kg: 'no', why: ['The other forms of vitamin E (gamma, delta, beta). They don’t count towards the vitamin E recommendation, and have none of their own. ' + MIX_START], src: [ods('Vitamin E', 'VitaminE')] },
+  quercetin: { kg: 'no', why: ['A plant compound, not an essential nutrient, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
+  lutein: { kg: 'no', why: AREDS_WHY, src: [SRC.areds] },
+  zeaxanthin: { kg: 'no', why: AREDS_WHY, src: [SRC.areds] },
+  apigenin: { kg: 'no', why: ['A plant compound, not an essential nutrient, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
+  lycopene: { kg: 'no', why: ['The red in tomatoes. Not an essential nutrient, so no recommended amount is set. ' + MIX_START, 'EFSA’s acceptable daily intake is up to 0.5 mg per kg of body weight, about 30 mg at 60 kg.'], src: [SRC.efsaLyco] },
+  fishoil: { kg: 'no', why: ['No health body sets a daily amount of fish oil. 1,000 mg, one ordinary capsule, is only a place to start.', 'What matters is the EPA and DHA in it, and that varies a lot between products, so those are the better ones to set a goal for.'], src: [ods('Omega-3', 'Omega3FattyAcids')] },
+  epa: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
+  dha: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
 };
 const KG_STATUS = { yes: 'Per kg of body weight: researched', athletes: 'Per kg: researched for training and sport', no: 'Per kg: no guideline sets it this way' };
 // what a basis value means, e.g. "10% of calories", "1.2 g/kg"
@@ -5568,7 +5635,7 @@ function goalStatus(v, g) {
 //   sg: Singapore's Nutrition Information Panel (HPB): energy, protein, fat, saturated fat,
 //       carbohydrate with sugar under it, dietary fibre, sodium. Singapore sets no order for
 //       vitamins and minerals, so they follow in the US order
-const LABEL_TAIL = ['vitd', 'calcium', 'iron', 'potassium', 'vita', 'vitc', 'vitk', 'b6', 'folate', 'b12', 'phosphorus', 'magnesium', 'zinc', 'copper', 'manganese', 'fluid'];
+const LABEL_TAIL = ['vitd', 'calcium', 'iron', 'potassium', 'vita', 'vitc', 'vite', 'vitk', 'b1', 'b2', 'niacin', 'b6', 'folate', 'b12', 'biotin', 'panto', 'phosphorus', 'iodine', 'magnesium', 'zinc', 'selenium', 'copper', 'manganese', 'chromium', 'molybdenum', 'boron', 'fishoil', 'epa', 'dha', 'inositol', 'lipoic', 'mixtoc', 'quercetin', 'lutein', 'zeaxanthin', 'apigenin', 'lycopene', 'fluid'];
 const LABEL_ORDERS = {
   us: ['kcal', 'fat', 'satfat', 'sodium', 'carbs', 'fiber', 'sugar', 'protein'].concat(LABEL_TAIL),
   sg: ['kcal', 'protein', 'fat', 'satfat', 'carbs', 'sugar', 'fiber', 'sodium'].concat(LABEL_TAIL),
@@ -6600,7 +6667,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
           {SLOTS.map(x => <button key={x.k} role="radio" aria-checked={slot === x.k} onClick={() => setSlot(x.k)} style={{ ...wBtn, minHeight: 38, padding: '0 14px', borderRadius: 19, fontSize: 13, fontWeight: 600, background: slot === x.k ? WM.ink : WM.card, color: slot === x.k ? WM.cream : WM.ink2, boxShadow: slot === x.k ? 'none' : 'inset 0 0 0 1px ' + WM.line }}>{x.label}</button>)}
         </div>
         <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{touched ? 'Totals for the amount above, as you typed them.' : 'Totals for the amount above. Change any number to correct it.'}</span>
-        <NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
+        <NutNumGrid keys={keys} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
         {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
         {touched && ofItem && <IntakeToggleRow title="Change the saved item too" sub={'“' + ofItem.name + '”' + (ofItem.brand ? ' · ' + ofItem.brand : '') + ' has these numbers next time.'} on={alsoItem} onChange={setAlsoItem} />}
         {touched && fromTemplate && <span role="note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 12px', borderRadius: 14, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.box} size={15} c={WM.olive2} sw={1.9} />Kept as your own version under Items. The search result stays as it is.</span>}
@@ -6640,7 +6707,7 @@ function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
           {(it.slots || []).filter(k => SLOT[k]).map(k => <span key={k} style={{ minHeight: 32, padding: '0 12px', borderRadius: 16, fontSize: 12.5, fontWeight: 600, background: WM.ink, color: WM.cream, display: 'inline-flex', alignItems: 'center' }}>{SLOT[k].label}</span>)}
         </div>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />{'Totals for this amount, as ' + (who || 'they') + ' logged it. Only ' + (who || 'they') + ' can change it.'}</span>
-        <NutNumGrid keys={keys} group={k => NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} box={k => <span style={{ ...box, width: '100%', minWidth: 0 }}>{val(k)}</span>} />
+        <NutNumGrid keys={keys} has={k => n[k] != null} group={k => NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} box={k => <span style={{ ...box, width: '100%', minWidth: 0 }}>{val(k)}</span>} />
         {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
         <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
       </div>
@@ -7614,12 +7681,12 @@ const PRODUCT_SAMPLES = [
   {
     id: 'sample-ensure-plus', sample: true, core: true, name: 'Ensure Plus (vanilla)', brand: 'Abbott', serving: '1 pack · 237 ml',
     // checked line by line against the pack (per 237 ml column), 21 Dec 2026
-    n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 },
-    note: 'From the Singapore pack label, per 237 ml, as printed except three values in other units: vitamin A 692 IU retinol (palmitate) × 0.3 = 207.6 µg, plus 692 IU beta-carotene × 0.6 = 415.2 µg beta-carotene ÷ 6 = 69.2 µg, so 276.8 µg RE; vitamin D 159 IU ÷ 40 = 3.975 µg; copper 427 mcg = 0.427 mg. Fluid is the 237 ml you drink (the pack gives no water content). Fibre isn’t listed, so it stays blank.',
+    n: { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54, b1: 0.36, b2: 0.64, niacin: 6.2, panto: 2.6, biotin: 14, iodine: 52, selenium: 19.7, chromium: 17.8, molybdenum: 38 },
+    note: 'From the Singapore pack label, per 237 ml, as printed except three values in other units: vitamin A 692 IU retinol (palmitate) × 0.3 = 207.6 µg, plus 692 IU beta-carotene × 0.6 = 415.2 µg beta-carotene ÷ 6 = 69.2 µg, so 276.8 µg RE; vitamin D 159 IU ÷ 40 = 3.975 µg; copper 427 mcg = 0.427 mg. Fluid is the 237 ml you drink (the pack gives no water content). Fibre isn’t listed, so it stays blank. Vitamin E is printed as 8.5 IU without saying natural or synthetic, which convert differently, so it stays blank too.',
   },
   {
     id: 'sample-resource-2', sample: true, name: 'Resource 2.0 (vanilla)', brand: 'Nestlé Health Science', serving: '1 bottle · 200 ml',
-    n: { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 },
+    n: { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54, vite: 7, b1: 0.34, b2: 0.38, niacin: 5.2, panto: 1.54, biotin: 12.2, iodine: 32, selenium: 12.4, chromium: 6.4, molybdenum: 17.4 },
     note: 'From the Singapore bottle label, per 200 ml, as printed (checked line by line, 21 Dec 2026). One unit change: manganese 560 µg = 0.56 mg. Vitamin A is already in µg RE on the label. Fluid is the 200 ml you drink; the label’s water content is 140 ml (70 g per 100 ml).',
   },
   {
@@ -7638,6 +7705,17 @@ const PRODUCT_SAMPLES = [
     id: 'sample-water', sample: true, name: 'Water', brand: '', serving: '1 glass · 250 ml',
     n: { kcal: 0, fluid: 250 },
     note: 'For counting fluid. Change the serving to suit your glass or bottle.',
+  },
+  {
+    id: 'sample-omegarx', sample: true, core: true, name: 'OmegaRx Fish Oil (Dr. Sears Zone)', brand: 'Zone Labs', serving: '4 capsules',
+    aliases: ['OmegaRx'],
+    n: { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 },
+    note: 'From the bottle’s Supplement Facts, per serving of 4 capsules, as printed (22 Dec 2026). Protein is printed as “<1 g” (2% of the daily value) and counted as 1 g. Saturated fat, carbs and sodium aren’t listed, so they stay blank. Online, a shop lists the same amounts; the older OmegaRx 2 is a different product, with 3,000 mg of EPA and DHA.',
+  },
+  {
+    id: 'sample-daily-mix', sample: true, core: true, name: 'Enhanced Daily Mix', brand: 'Physician’s Series', serving: '2 capsules',
+    n: { vita: 1500, vitc: 470, vitd: 50, vite: 67, b1: 75, b2: 50, niacin: 50, b6: 75, folate: 680, b12: 300, biotin: 300, panto: 50, iodine: 150, magnesium: 100, zinc: 25, selenium: 200, manganese: 2, chromium: 200, molybdenum: 100, boron: 3, inositol: 50, lipoic: 25, mixtoc: 20, quercetin: 5, lutein: 5, zeaxanthin: 155, apigenin: 5, lycopene: 1 },
+    note: 'From the bottle’s Supplement Facts, per serving of 2 capsules, as printed (22 Dec 2026). The bottle says 1 capsule twice a day after food. Two unit changes: vitamin A 5,000 IU × 0.3 = 1,500 µg (the same for its retinol and its beta-carotene); vitamin D 2,000 IU ÷ 40 = 50 µg. Niacin is in NE and folate in DFE, as printed. Quercetin is the 5 mg inside a 14 mg Bio-Quercetin blend (with 4 mg galactomannans); lutein and zeaxanthin are inside 11.12 mg of marigold extract. Calories aren’t listed, so they stay blank. This brand isn’t listed online, so the bottle is the only source.',
   },
 ];
 function intakeProducts(intake) {
@@ -7681,7 +7759,7 @@ function sameNumbers(a, b) {
   return NUTS.every(({ k }) => {
     const x = val(a, k), y = val(b, k);
     if (x == null && y == null) return true;
-    if (x == null || y == null) return k === 'fluid';
+    if (x == null || y == null) return k === 'fluid' || !!NUT[k].more; // tracked later than the rest
     return Math.abs(x - y) <= Math.max(0.11, Math.abs(y) * 0.015);
   });
 }
@@ -7972,6 +8050,11 @@ const LABEL_SYN = [
   ['vitd', /vit(?:amin|\.)?\s*d\d?\b|cholecalciferol/], ['vitk', /vit(?:amin|\.)?\s*k\d?\b|phylloquinone/],
   ['vitc', /vit(?:amin|\.)?\s*c\b|ascorbic/], ['b12', /\bb\s*-?\s*12\b|cobalamin/], ['b6', /\bb\s*-?\s*6\b|pyridoxine/],
   ['folate', /folate|folic|\bb\s*-?\s*9\b/], ['vita', /vit(?:amin|\.)?\s*a\b|retinol/],
+  ['fishoil', /\bfish\s*oil/], ['epa', /\bepa\b|eicosapenta/], ['dha', /\bdha\b|docosahexa/],
+  ['mixtoc', /mixed\s*tocopherols/], ['vite', /vit(?:amin|\.)?\s*e\b|alpha.?tocopher/], ['b1', /thiamin|\bb\s*-?\s*1\b/], ['b2', /riboflavin|\bb\s*-?\s*2\b/],
+  ['niacin', /niacin|nicotin|\bb\s*-?\s*3\b/], ['biotin', /biotin|\bb\s*-?\s*7\b/], ['panto', /pantothen|\bb\s*-?\s*5\b/], ['iodine', /\biodine\b/],
+  ['selenium', /selenium/], ['chromium', /chromium/], ['molybdenum', /molybd/], ['boron', /\bboron\b/], ['inositol', /inositol/], ['lipoic', /lipoic/],
+  ['quercetin', /quercetin/], ['lutein', /\blutein/], ['zeaxanthin', /zeaxanthin/], ['apigenin', /apigenin/], ['lycopene', /lycopene/],
 ];
 const UNIT_RE = /(kcal|kj|mcg|µg|μg|ug|mg|g|iu)(?![a-z])/;
 function labelUnitFactor(from, k) {
@@ -7987,7 +8070,8 @@ function labelUnitFactor(from, k) {
   return g[from] / g[to];
 }
 function parseLabelText(text) {
-  const norm = String(text || '').replace(/\r/g, '').replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+  const norm = String(text || '').replace(/\r/g, '').replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/\([^()\n]*\)|\[[^\[\]\n]*\]|[(\[][^)\]\n]*?\.{2,}/g, m => m.replace(/[,;·]/g, ' ')); // "(as beta-carotene, acetate)" is one name
   const chunks = [];
   norm.split('\n').forEach(line => line.split(/;|·|,\s+(?=[A-Za-z0-9~])/).forEach(c => { if (c.trim()) chunks.push(c); }));
   const rows = {}, fromKj = {};
@@ -8002,14 +8086,27 @@ function parseLabelText(text) {
     return n.trim().slice(0, 60) || String(raw).trim().slice(0, 60);
   };
   chunks.forEach(raw => {
-    const betaCar = /beta|β|carotene/.test(raw.toLowerCase());
-    let s = raw.toLowerCase().replace(/\(\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)\s*\)/g, ' $1 ').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ');
+    // a supplement's beta-carotene ("as beta-carotene", or mixed with retinol) counts like retinol: 0.3 µg per IU
+    const low = raw.toLowerCase(), betaCar = /beta|β|carotene/.test(low) && !/\bas\b.*(beta|β|carotene)|acetate|palmitate|retin/.test(low);
+    let s = raw.toLowerCase().replace(/\(\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)\s*\)/g, ' $1 ').replace(/\([^)]*\)/g, ' ').replace(/\[[^\]]*\]/g, ' ')
+      .replace(/[(\[][^)\]]*?(?=\s*\.{2,})/, ' ') // a name in brackets that carries on to the next line
+      .replace(/^[^(\[]*[)\]]/, ' '); // …and the end of it
+    // a blend's or an extract's weight isn't its ingredient's
+    if (/\b(blend|extract)\b/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
     if (/\btrans\b/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
     if (/per\s*100|serving size|servings per/.test(s) && !/\d\s*(kcal|kj|mg|mcg|µg|g)\b/.test(s.replace(/per\s*100\s*(g|ml)/g, ''))) return;
+    // one number for EPA and DHA together can't be split between them
+    if (/\bepa\b|eicosapenta/.test(s) && /\bdha\b|docosahexa/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
     let best = null;
     LABEL_SYN.forEach(([k, re]) => { const m = s.match(re); if (m && (best == null || m.index < best.i)) best = { k, i: m.index }; });
     if (!best) { if (/\d/.test(s) && UNIT_RE.test(s) && !/per\s*\d|serving|servings|unit\b/.test(s)) untracked.push(nameOf(raw)); return; }
     const k = best.k;
+    // vitamin E in IU: natural (d-) is 0.67 mg, synthetic (dl-) 0.45; not said, not guessed
+    if (k === 'vite' && /iu\b/.test(s)) {
+      const f = /\bdl-|all-rac|synthetic/.test(low) ? 0.45 : /\bd-|rrr|natural/.test(low) ? 0.67 : 0;
+      if (!f) { untracked.push(nameOf(raw)); return; }
+      s = s.replace(/(\d+(?:\.\d+)?)/g, (x) => String(Math.round(Number(x) * f * 100) / 100)).replace(/iu\b/g, 'mg');
+    }
     const hasKj = /kj/.test(s), hasKcal = /kcal/.test(s);
     if (k === 'kcal' && hasKj && hasKcal && !/\d\s*kcal/.test(s)) s = s.slice(s.lastIndexOf('kcal'));
     // drop name tokens that carry digits (B12, D3, K1) and %DV columns
@@ -8032,6 +8129,8 @@ function parseLabelText(text) {
     const less = /<\s*\d/.test(s);
     if (k === 'vita') { const f = betaCar ? 'beta' : 'ret'; if (!vitA[f] || nums.length > vitA[f].length) { vitA[f] = nums; lineOf['vita_' + f] = raw; if (less) lessOf.vita = raw; } return; }
     if (k === 'salt') { if (!salt || nums.length > salt.length) salt = nums; return; }
+    // niacin given twice: the equivalents (NE) are what the goal counts
+    if (k === 'niacin' && rows.niacin && /\bne\b|equivalent/.test(low)) { rows.niacin = nums; lineOf.niacin = raw; return; }
     // keep the fullest row; a real kcal row beats one converted from kJ
     if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; lineOf[k] = raw; if (less) lessOf[k] = raw; else delete lessOf[k]; if (k === 'kcal') fromKj.kcal = kj; }
   });
@@ -8181,7 +8280,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   };
   const n = {};
   Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = v; });
-  const ok = name.trim() && n.kcal != null && !photoBusy;
+  const ok = name.trim() && Object.keys(n).some(k => n[k] != null) && !photoBusy; // a supplement may list no calories
   const save = (andAdd) => {
     if (!ok) return;
     savedRef.current = true;
@@ -8268,7 +8367,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
             <WInput value={serving} onChange={setServing} placeholder="Serving, e.g. 1 bottle · 200 ml" label="One serving" />
           </div>
           <span style={{ fontSize: 12.5, color: WM.ink2 }}>Nutrients for <strong>one serving</strong>. Blank means unknown.</span>
-          <div style={{ margin: '0 -9px' }}><NutNumGrid keys={NUTS.map(d => d.k)} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
+          <div style={{ margin: '0 -9px' }}><NutNumGrid keys={NUTS.map(d => d.k)} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, color: WM.ink2 }}>Typed it per 100 g/ml? One serving is</span>
             <WInput value={per100} onChange={setPer100} inputMode="decimal" label="Serving size in grams or ml" placeholder="237" style={{ width: 74, flex: '0 0 auto', minHeight: 38 }} />
@@ -8759,7 +8858,7 @@ function QuickAdd({ onAdd, initialName }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <WInput value={name} onChange={setName} placeholder="What was it? e.g. Chicken rice, less rice" label="Food name" />
-      <div style={{ margin: '0 0' }}><NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
+      <div style={{ margin: '0 0' }}><NutNumGrid keys={keys} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
       <button onClick={() => setMore(m => !m)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{more ? 'Fewer nutrients' : 'More nutrients (vitamins, minerals)'}</button>
       <WPill onClick={add} disabled={!ok}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to the list below</WPill>
       <span style={{ fontSize: 11.5, color: WM.ink3 }}>Blank stays blank — it shows as “—”, never as zero.</span>
@@ -8929,6 +9028,7 @@ const BASIS_LABEL = { day: 'Per day', kg: 'Per kg', pct: '% of kcal', per1000: '
 // "at least 1.2 g per kg (87 g)"
 function recSummary(k, ctx) {
   const r = nutRec(k, ctx.prof), g = goalFromItem({ k, auto: true }, k, ctx), u = NUT[k].u;
+  if (NO_REC[k]) return 'no official amount; starts at ' + basisLabel(r, k);
   return GOAL_TYPES[r.type] + ' ' + basisLabel(r, k) + (g.basis !== 'day' ? ' (' + fmtAmt(g.goal, k) + ' ' + u + ')' : '');
 }
 function profLabel(prof) {
@@ -8943,7 +9043,7 @@ function NutWhy({ k, prof }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', background: WM.bg, borderRadius: 12 }}>
       <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <span style={{ ...chipSt(info.kg === 'no' ? WM.peach2 : WM.oliveT, info.kg === 'no' ? WM.ink2 : WM.olive2), minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{KG_STATUS[info.kg]}</span>
-        <span style={{ ...chipSt(from === 'sg' ? WM.duskT : WM.peach2, from === 'sg' ? WM.dusk : WM.ink2), minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{'Recommended uses ' + REC_STD[from] + (sgAsked && from !== 'sg' ? ' (Singapore sets none)' : '')}</span>
+        <span style={{ ...chipSt(from === 'sg' ? WM.duskT : WM.peach2, from === 'sg' ? WM.dusk : WM.ink2), minHeight: 24, fontSize: 11.5, padding: '0 9px' }}>{NO_REC[k] ? 'No official daily amount' : 'Recommended uses ' + REC_STD[from] + (sgAsked && from !== 'sg' ? ' (Singapore sets none)' : '')}</span>
       </span>
       {info.why.map((w, i) => <span key={i} style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5 }}>{w}</span>)}
       <span style={{ fontSize: 11.5, color: WM.ink3, marginTop: 2 }}>Sources</span>
@@ -9130,7 +9230,7 @@ function IntakeGoalsScreen({ intake, name, onClose }) {
         </button>
         <FlCollapse open={srcOpen}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5, margin: '0 4px 4px' }}>Only calories, protein and fluid (and carbs for sport) are set per kg of body weight in the research. Sugar, fat, saturated fat, carbs and fibre are set as a share of calories, so they follow your calorie goal, which follows your weight. Vitamins, minerals, sodium and potassium are fixed daily amounts by sex and age.</span>
+            <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.5, margin: '0 4px 4px' }}>Only calories, protein and fluid (and carbs for sport) are set per kg of body weight in the research. Sugar, fat, saturated fat, carbs and fibre are set as a share of calories, so they follow your calorie goal, which follows your weight. Vitamins, minerals, sodium and potassium are fixed daily amounts by sex and age. Fish oil, EPA, DHA and other supplement extras have no official amount.</span>
             {NUTS.map(n => (
               <div key={n.k} style={{ background: WM.card, borderRadius: 16, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <button onClick={() => setWhy(w => w === n.k ? null : n.k)} aria-expanded={why === n.k} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', minHeight: 36 }}>
@@ -9268,8 +9368,8 @@ function IntakeSetEditor({ intake, set, onClose }) {
         </div>
         {b !== 'day' && <span style={{ fontSize: 12, color: WM.ink3 }}>{b === 'kg' ? fmtAmt(g.goal, k) + ' ' + n.u + ' a day at ' + (body.kg ? kg.toFixed(1) + ' kg' : '70 kg (add your weight)') : fmtAmt(g.goal, k) + ' ' + n.u + ' a day on your ' + fmtInt(ctx.kcal) + ' kcal goal'}</span>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ flex: 1, minWidth: 160, fontSize: 12, color: !off ? WM.olive2 : WM.ink2, lineHeight: 1.4 }}>{(!off ? '✓ Recommended' : 'Recommended') + (ctx.prof.sex || ctx.prof.age ? ' for you' : '') + ': ' + recSummary(k, ctx)}</span>
-          {!it.auto && off && <button onClick={() => useRec(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: WM.oliveT, color: WM.olive2, fontSize: 11.5, fontWeight: 600 }}>Use recommended</button>}
+          <span style={{ flex: 1, minWidth: 160, fontSize: 12, color: !off ? WM.olive2 : WM.ink2, lineHeight: 1.4 }}>{NO_REC[k] ? 'There’s ' + recSummary(k, ctx) : (!off ? '✓ Recommended' : 'Recommended') + (ctx.prof.sex || ctx.prof.age ? ' for you' : '') + ': ' + recSummary(k, ctx)}</span>
+          {!it.auto && off && <button onClick={() => useRec(k)} style={{ ...wBtn, minHeight: 30, padding: '0 10px', borderRadius: 15, background: WM.oliveT, color: WM.olive2, fontSize: 11.5, fontWeight: 600 }}>{NO_REC[k] ? 'Use ' + basisLabel(r, k) : 'Use recommended'}</button>}
           <button onClick={() => setWhy(w => w === k ? null : k)} aria-expanded={why === k} style={{ ...wBtn, minHeight: 30, padding: '0 4px', fontSize: 11.5, fontWeight: 600, color: WM.clay2 }}>{why === k ? 'Hide why' : 'Why & sources'}</button>
         </div>
         {why === k && <NutWhy k={k} prof={ctx.prof} />}
@@ -12155,7 +12255,7 @@ function DishNutEdit({ current, shareNote, onSave }) {
   return (
     <div role="group" aria-label="Nutrition" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{(isItem ? 'For one serving' : 'For the whole dish') + (current && current.src ? ', from ' + (touched ? 'you' : srcName(current.src)) : '') + '. Change any number to correct it.'}{shareNote ? ' ' + shareNote : ''}</span>
-      <NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
+      <NutNumGrid keys={keys} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
       {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
       <WPill onClick={save} style={{ width: '100%' }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />Save numbers</WPill>
     </div>
