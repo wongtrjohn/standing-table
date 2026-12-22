@@ -5378,6 +5378,7 @@ const SRC = {
   hpbLess: ['Singapore HealthHub: eat less salt and sugar', 'https://www.healthhub.sg/programmes/nutrition-hub/eat-less'],
   aafp: ['AAFP 2021, nutrition support therapy (fluid by age)', 'https://www.aafp.org/pubs/afp/issues/2021/1200/p580.html'],
   efsaUl: ['EFSA: upper intake levels for vitamins and minerals, summary (2024)', 'https://www.efsa.europa.eu/sites/default/files/2024-05/ul-summary-report.pdf'],
+  efsaVitd: ['EFSA: upper intake level for vitamin D (2023)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10407748/'],
   efsaB6: ['EFSA: upper intake level for vitamin B6 (2023)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10189633/'],
   efsaAla: ['EFSA: alpha-lipoic acid and insulin autoimmune syndrome (2021)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8173454/'],
   efsaLyco: ['EFSA: lycopene as a food colour (2008)', 'https://www.efsa.europa.eu/en/press/news/080414'],
@@ -5472,7 +5473,7 @@ const NUT_INFO = {
   sodium: { kg: 'no', why: ['WHO and Singapore HPB: under 2,000 mg a day (5 g of salt, about one teaspoon). The US limit for lowering chronic disease risk is 2,300 mg.', '95% of Singapore residents go over; the average is about 4,000 mg. Sauces, soups and gravies are the big sources.'], src: [SRC.whoSodium, SRC.hpbLess, SRC.nasemNaK] },
   potassium: { kg: 'no', why: ['US adequate intake: 3,400 mg (men), 2,600 mg (women). WHO: at least 3,510 mg for adults.', 'Raising potassium alongside cutting sodium helps blood pressure. People with kidney disease or on some blood-pressure drugs may need to limit it.'], src: [SRC.nasemNaK, SRC.whoPotassium] },
   calcium: { kg: 'no', why: ['US: 1,000 mg at 19–50 and for men 51–70; 1,200 mg for women over 50 and everyone over 70. Upper limit 2,500 mg (2,000 mg over 50), from all sources.', 'Singapore HPB: 800 mg at 19–50, 1,000 mg from 51.'], src: [ods('Calcium', 'Calcium'), SRC.hpbRda] },
-  vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70. Upper limit 100 µg (4,000 IU).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda] },
+  vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70.', 'Upper limit, from food and supplements together: 100 µg (4,000 IU), in the US and in Europe (EFSA 2023).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda, SRC.efsaVitd] },
   vitk: { kg: 'no', why: ['Adequate intake: 120 µg (men), 90 µg (women). No upper limit set.', 'If you take warfarin, keep vitamin K steady day to day rather than raising it; ask your doctor.'], src: [ods('Vitamin K', 'VitaminK')] },
   vitc: { kg: 'no', why: ['US RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Singapore HPB: 105 mg (men), 85 mg (women).', 'Upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC'), SRC.hpbRda] },
   b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women). Singapore HPB uses the same values.', 'Upper limit: 100 mg (US), 12 mg (EFSA 2023, Europe). Too much for a long time can damage nerves, starting with numb or tingling hands and feet.'], src: [ods('Vitamin B6', 'VitaminB6'), SRC.hpbRda, SRC.efsaB6] },
@@ -7702,6 +7703,11 @@ const PRODUCT_SAMPLES = [
     id: 'sample-daily-mix', sample: true, core: true, name: 'Enhanced Daily Mix', brand: 'Physician’s Series', serving: '2 capsules',
     n: { vita: 1500, vitc: 470, vitd: 50, vite: 67, b1: 75, b2: 50, niacin: 50, b6: 75, folate: 680, b12: 300, biotin: 300, panto: 50, iodine: 150, magnesium: 100, zinc: 25, selenium: 200, manganese: 2, chromium: 200, molybdenum: 100, boron: 3, inositol: 50, lipoic: 25, mixtoc: 20, quercetin: 5, lutein: 5, zeaxanthin: 155, apigenin: 5, lycopene: 1 },
     note: 'From the bottle’s Supplement Facts, per serving of 2 capsules, as printed (22 Dec 2026). The bottle says 1 capsule twice a day after food. Two unit changes: vitamin A 5,000 IU × 0.3 = 1,500 µg (the same for its retinol and its beta-carotene); vitamin D 2,000 IU ÷ 40 = 50 µg. Niacin is in NE and folate in DFE, as printed. Quercetin is the 5 mg inside a 14 mg Bio-Quercetin blend (with 4 mg galactomannans); lutein and zeaxanthin are inside 11.12 mg of marigold extract. Calories aren’t listed, so they stay blank. This brand isn’t listed online, so the bottle is the only source.',
+  },
+  {
+    id: 'sample-le-d3-25', sample: true, core: true, name: 'Vitamin D3 25 mcg (1,000 IU)', brand: 'Life Extension', serving: '1 softgel',
+    n: { vitd: 25 },
+    note: 'From the bottle’s Supplement Facts, per serving of 1 softgel, as printed (22 Dec 2026): 25 mcg as cholecalciferol, 125% of the US daily value. The maker’s label online says the same. Nothing else is listed, so calories and the rest stay blank.',
   },
 ];
 function intakeProducts(intake) {
