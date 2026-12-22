@@ -81,6 +81,8 @@ const WANT = { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 
   check('O6 its sheet shows fish oil, EPA and DHA', /Fish oil/.test(sheet) && /EPA/.test(sheet) && /DHA/.test(sheet), sheet.slice(0, 500)); await t.shot('331-sheet');
   const g = await pg.evaluate(() => ({ epa: recSummary('epa', { prof: {} }), iron: recSummary('iron', { prof: {} }), info: ['fishoil', 'epa', 'dha'].every(k => NUT_INFO[k] && NUT_INFO[k].src.length && IP[NUT[k].icon]) }));
   check('O7 as a goal: says there’s no official amount; others unchanged', /^no official amount; starts at 125 mg$/.test(g.epa) && !/official/.test(g.iron) && g.info, g);
+  const v = await pg.evaluate(() => ({ s: PRODUCT_SAMPLES.find(x => x.id === 'sample-le-d3-25'), p: labelColumn(parseLabelText('Supplement Facts\nServing Size 1 Softgel\nAmount Per Serving % Daily Value\nVitamin D3 25 mcg 125%\n(as cholecalciferol)'), 0) }));
+  check('V1 Life Extension Vitamin D3: 25 mcg per softgel, and its label pasted reads the same', eq(v.s.n, { vitd: 25 }) && v.s.serving === '1 softgel' && eq(v.p, { vitd: 25 }), v);
   // the multivitamin
   const m = await pg.evaluate((l) => { const p = parseLabelText(l); return { s: PRODUCT_SAMPLES.find(x => x.id === 'sample-daily-mix'), p: labelColumn(p, 0), notes: p.notes,
     all: NUTS.filter(n => n.more).filter(n => !NUT_INFO[n.k] || !NUT_INFO[n.k].src.every(x => x && /^https:/.test(x[1])) || !IP[n.icon] || !LABEL_ORDERS.us.includes(n.k) || !(nutRec(n.k, null).goal > 0)).map(n => n.k),
@@ -94,6 +96,8 @@ const WANT = { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 
   await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W();
+  const d3 = pg.locator('button', { hasText: 'Vitamin D3 25 mcg (1,000 IU)' }).first(); await d3.scrollIntoViewIfNeeded(); await t.shot('336-d3');
+  check('V2 it’s in Items', /Life Extension · 1 softgel/.test(await d3.innerText()) && !/sample/.test(await d3.innerText()));
   const dm = pg.locator('button', { hasText: 'Enhanced Daily Mix' }).first(); await dm.scrollIntoViewIfNeeded(); await dm.click(); await W(400); await t.shot('333-mix-picked');
   await pg.getByRole('button', { name: /^Add to breakfast/ }).click(); await W(900);
   const b2 = pg.getByRole('button', { name: /^Breakfast/ }).first(); if (await b2.getAttribute('aria-expanded') !== 'true') { await b2.click(); await W(600); }
