@@ -6751,11 +6751,12 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
   );
 }
 // a food in someone else's log: the same numbers as your own item's sheet, to look at only
-function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
+// supp: one of your supplements or medicines, { tags, dose, note } to show in place of the meal's
+function IntakeFoodInfoSheet({ it, src, who, supp, onClose, onPhoto, children }) {
   const [more, setMore] = React.useState(false);
   const n = it.n || {};
   const main = ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
-  const keys = more ? NUTS.map(x => x.k) : main.concat(Object.keys(n).filter(k => NUT[k] && !main.includes(k)));
+  const keys = more ? NUTS.map(x => x.k) : supp ? NUTS.map(x => x.k).filter(k => n[k] != null) : main.concat(Object.keys(n).filter(k => NUT[k] && !main.includes(k)));
   const val = (k) => n[k] == null || !isFinite(Number(n[k])) ? '—' : fmtAmt(Number(n[k]), k);
   const box = { width: 76, minHeight: 40, borderRadius: 10, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, color: WM.ink, boxSizing: 'border-box' };
   return (
@@ -6768,15 +6769,16 @@ function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 40 }}>
-          <span style={{ fontSize: 13.5, color: WM.ink2, flex: 1 }}>Amount (servings)</span>
+          <span style={{ fontSize: 13.5, color: WM.ink2, flex: 1 }}>Amount (servings){supp && supp.dose && <span style={{ display: 'block', fontSize: 12, color: WM.ink3 }}>{supp.dose}</span>}</span>
           <span style={{ ...box, width: 70, justifyContent: 'center' }}>{fracLabel(Number(it.qty) || 1)}</span>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(it.slots || []).filter(k => SLOT[k]).map(k => <span key={k} style={{ minHeight: 32, padding: '0 12px', borderRadius: 16, fontSize: 12.5, fontWeight: 600, background: WM.ink, color: WM.cream, display: 'inline-flex', alignItems: 'center' }}>{SLOT[k].label}</span>)}
+          {(supp ? supp.tags : (it.slots || []).filter(k => SLOT[k]).map(k => SLOT[k].label)).map(t => <span key={t} style={{ minHeight: 32, padding: '0 12px', borderRadius: 16, fontSize: 12.5, fontWeight: 600, background: WM.ink, color: WM.cream, display: 'inline-flex', alignItems: 'center' }}>{t}</span>)}
         </div>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />{'Totals for this amount, as ' + (who || 'they') + ' logged it. Only ' + (who || 'they') + ' can change it.'}</span>
-        <NutNumGrid keys={keys} has={k => n[k] != null} group={k => NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} box={k => <span style={{ ...box, width: '100%', minWidth: 0 }}>{val(k)}</span>} />
-        {!more && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}><Ic d={IP.lock} size={13} c={WM.ink3} sw={1.6} />{supp ? supp.note : who ? 'Totals for this amount, as ' + who + ' logged it. Only ' + who + ' can change it.' : 'Totals for this amount. To change it, tap it under its meal.'}</span>
+        {(!supp || more || keys.length > 0) && <NutNumGrid keys={keys} has={k => n[k] != null} group={k => NUT[k].label + ': ' + val(k) + (val(k) === '—' ? '' : ' ' + NUT[k].u)} box={k => <span style={{ ...box, width: '100%', minWidth: 0 }}>{val(k)}</span>} />}
+        {!more && !supp && <button onClick={() => setMore(true)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>All nutrients</button>}
+        {children}
         <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
       </div>
     </WSheet>
@@ -7499,7 +7501,7 @@ function MetricFoods({ k, rows }) {
           <div key={r.id || i} role="listitem" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{r.supp ? 'Supplement · only you see it' : SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{r.sub ? r.sub : r.supp ? 'Supplement · only you see it' : SLOT[r.slot] ? SLOT[r.slot].label : ''}{!r.sub && Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
             </span>
             <WBar frac={top ? Number(r.n[k]) / top : 0} color={nutTone(k).mark} track={WM.peach2} h={4} />
             <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink, whiteSpace: 'nowrap', textAlign: 'right' }}>{intakeMainAmt(Number(r.n[k]), k)}</span>
@@ -8598,6 +8600,7 @@ function SuppSlot({ intake, day, onManage }) {
         <div style={{ padding: '10px 14px 14px', borderTop: '1px solid ' + WM.line2, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {list.some(p => p.photo) && <div style={{ display: 'flex', gap: 8, overflowX: 'auto' }}>{list.filter(p => p.photo).map((p, i, a) => <PhotoPeek key={p.id} list={a.map(x => ({ ...x.photo, dish: x.name }))} index={i} p={{ ...p.photo, dish: p.name }} size={56} radius={12} label={'View the label of ' + p.name} />)}</div>}
           <SuppNutrients rows={suppRows(intake.settings, day)} />
+          <SuppShareBtn intake={intake} style={{ marginBottom: 8 }} />
           <WPill kind="soft" onClick={onManage} style={{ minHeight: 44, fontSize: 14 }}>Add or change supplements</WPill>
         </div>
       </FlCollapse>}
@@ -8605,6 +8608,52 @@ function SuppSlot({ intake, day, onManage }) {
   );
 }
 // the list itself: add, change how often, details, stop
+// Sharing one product with the people on your shared lists: off until switched on, and a medicine asks first
+function SuppShare({ intake, p, brief }) {
+  const [ask, setAsk] = React.useState(false), [busy, setBusy] = React.useState(false);
+  const on = !!(intake.suppShared || {})[p.id], small = { minHeight: 44, fontSize: 14, flex: 1 };
+  const go = async (v) => { if (busy) return; setBusy(true); await intake.shareSupp(p, v); setBusy(false); setAsk(false); };
+  if (!intake.productsShared) return brief ? null : <span style={{ fontSize: 12.5, color: WM.ink3, lineHeight: 1.45 }}>{SUPP_NO_SHARE}</span>;
+  return (
+    <div style={{ background: p.med ? WM.honeyT : WM.oliveT, borderRadius: 18, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44 }}>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink }}>{brief ? p.name : 'Share this ' + (p.med ? 'medicine' : 'supplement') + ' with friends'}</span>
+          <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>{busy ? (on ? 'Stopping…' : 'Sharing…') : brief ? (on ? 'Shared with friends' : 'Only you see it') : SUPP_SHARED_WHAT}</span>
+        </span>
+        <IntakeToggle on={on} disabled={busy} onChange={(v) => { if (v && p.med) setAsk(true); else go(v); }} label={(brief ? 'Share ' + p.name : 'Share this ' + (p.med ? 'medicine' : 'supplement')) + ' with friends'} />
+      </div>
+      {ask && !on && (<>
+        <span role="alert" style={{ fontSize: 13, color: WM.ink, lineHeight: 1.45 }}>Friends will see your name beside this medicine, so they’ll likely guess you take it.{p.photo ? ' Check the label picture shows no name.' : ''}</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <WPill kind="soft" onClick={() => setAsk(false)} style={small}>Keep private</WPill>
+          <WPill onClick={() => go(true)} disabled={busy} style={small}>{busy ? 'Sharing…' : 'Share it'}</WPill>
+        </div>
+      </>)}
+      {!brief && intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
+    </div>
+  );
+}
+const SUPP_SHARED_WHAT = 'People on your shared lists see the product, its label picture and your name, and can add it to their own list. Your doses, days and notes aren’t shared.';
+const SUPP_NO_SHARE = 'Sharing isn’t available right now. Check your connection and reopen the app. If it stays like this, the database step supabase/products.sql hasn’t been run.';
+// all of them, each with its switch
+function SuppShareSheet({ intake, onClose }) {
+  const items = suppNow(suppsOf(intake.settings));
+  return (
+    <WSheet fixed title="Share with friends" onClose={onClose}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{!items.length ? 'Add your supplements first. Then you can switch on sharing for each one here.' : intake.productsShared ? 'Switch on the ones to share. ' + SUPP_SHARED_WHAT + ' They find it in Intake, under Supplements → Shared by friends.' : SUPP_NO_SHARE}</span>
+        {intake.productsShared && [false, true].map(med => { const l = items.filter(p => !!p.med === med); return l.length > 0 && <div key={String(med)} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}><SuppHead med={med} small />{l.map(p => <SuppShare key={p.id} intake={intake} p={p} brief />)}</div>; })}
+        {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
+        <WPill onClick={onClose} style={{ width: '100%' }}>Done</WPill>
+      </div>
+    </WSheet>
+  );
+}
+function SuppShareBtn({ intake, style }) {
+  const [open, setOpen] = React.useState(false), n = suppNow(suppsOf(intake.settings)).filter(p => (intake.suppShared || {})[p.id]).length;
+  return <><WPill kind="soft" onClick={() => setOpen(true)} label="Share supplements with friends" style={{ minHeight: 44, fontSize: 14, ...style }}><Ic d={IP.share} size={15} c={WM.ink2} sw={2} />{'Share with friends' + (n ? ' · ' + n + ' on' : '')}</WPill>{open && <SuppShareSheet intake={intake} onClose={() => setOpen(false)} />}</>;
+}
 function SuppScreen({ intake, onClose, overlay }) {
   const today = todayISO(), sp = suppsOf(intake.settings), items = suppNow(sp);
   const [sel, setSel] = React.useState(null);     // the one whose details are open
@@ -8613,10 +8662,7 @@ function SuppScreen({ intake, onClose, overlay }) {
   const [sure, setSure] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [bad, setBad] = React.useState('');
-  const [askMed, setAskMed] = React.useState(false); // about to share a medicine
-  const [sharing, setSharing] = React.useState(false);
   const shared = intake.suppShared || {}, nShared = items.filter(p => shared[p.id]).length, friends = intake.friendSupps || [];
-  const share = async (p, on) => { if (sharing) return; setSharing(true); await intake.shareSupp(p, on); setSharing(false); setAskMed(false); };
   const have = {}; items.forEach(p => { have[suppKey(p)] = 1; });
   const open = items.find(p => p.id === sel);
   const file = async (e) => {
@@ -8653,9 +8699,10 @@ function SuppScreen({ intake, onClose, overlay }) {
         {[false, true].map(med => { const l = items.filter(p => !!p.med === med); return l.length > 0 && <section key={String(med)} aria-label={med ? 'Medicines' : 'Supplements'} style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}><SuppHead med={med} n={l.length} />{l.map(p => (
           <div key={p.id} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px 8px 12px' }}>
             {p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={44} radius={10} label={'View the label of ' + p.name} /> : <span style={{ width: 44, height: 44, borderRadius: 10, background: suppLook(p.med).bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={suppLook(p.med).icon} size={19} c={suppLook(p.med).c} /></span>}
-            <button onClick={() => { setSel(p.id); setSure(false); setAskMed(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 50, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}><SuppName p={p} sub={suppLine(p, today)} />{shared[p.id] && <span style={{ ...chipSt(WM.peach2, WM.clay2), minHeight: 22, fontSize: 11, padding: '0 8px', flexShrink: 0 }}>Shared</span>}<Ic d={IP.chev} size={13} c={WM.faint} /></button>
+            <button onClick={() => { setSel(p.id); setSure(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 50, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}><SuppName p={p} sub={suppLine(p, today)} />{shared[p.id] && <span style={{ ...chipSt(WM.peach2, WM.clay2), minHeight: 22, fontSize: 11, padding: '0 8px', flexShrink: 0 }}>Shared</span>}<Ic d={IP.chev} size={13} c={WM.faint} /></button>
           </div>
         ))}</section>; })}
+        {items.length > 0 && <SuppShareBtn intake={intake} />}
         <div style={{ display: 'flex', gap: 8 }}>
           <WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ ...small, flex: 1, padding: '0 10px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>
           <label style={{ flex: 1, minHeight: 44, borderRadius: 25, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Add from a file<input type="file" accept=".json,application/json" aria-label="Add from a file" onChange={file} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} /></label>
@@ -8698,19 +8745,7 @@ function SuppScreen({ intake, onClose, overlay }) {
             {Object.keys(open.n || {}).length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '5px 12px' }}><strong style={{ color: WM.ink, gridColumn: '1 / -1' }}>In 1 serving</strong>{NUTS.filter(d => open.n[d.k] != null).map(d => <React.Fragment key={d.k}><span>{d.label}</span><span style={{ fontWeight: 600, color: WM.ink }}>{fmtAmt(open.n[d.k], d.k)} {d.u}</span></React.Fragment>)}</div>}
             {open.note && <span style={{ whiteSpace: 'pre-line' }}>{open.note}</span>}
             {open.url && <a href={open.url} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>Read more on HealthHub ↗</a>}
-            {intake.productsShared && (
-              <div style={{ background: open.med ? WM.honeyT : WM.oliveT, borderRadius: 18, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <IntakeToggleRow title={'Share this ' + (open.med ? 'medicine' : 'supplement') + ' with friends'} sub={'People on your shared lists see the product, your name' + (open.photo ? ' and the label picture' : '') + ', and can add it to their own list. Your doses, days and note aren’t shared.'} on={!!shared[open.id]} onChange={(on) => { if (on && open.med) setAskMed(true); else share(open, on); }} />
-                {askMed && !shared[open.id] && (<>
-                  <span role="alert" style={{ fontSize: 13, color: WM.ink, lineHeight: 1.45 }}>Friends will see your name beside this medicine, so they’ll likely guess you take it.{open.photo ? ' Check the label picture shows no name.' : ''}</span>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <WPill kind="soft" onClick={() => setAskMed(false)} style={{ ...small, flex: 1 }}>Keep private</WPill>
-                    <WPill onClick={() => share(open, true)} disabled={sharing} style={{ ...small, flex: 1 }}>{sharing ? 'Sharing…' : 'Share it'}</WPill>
-                  </div>
-                </>)}
-              </div>
-            )}
-            {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
+            <SuppShare intake={intake} p={open} />
             <WPill onClick={() => setSetup([open])} style={{ fontSize: 14.5 }}>Change how often or how much</WPill>
             <div style={{ display: 'flex', gap: 8 }}>
               <WPill kind="soft" onClick={() => setEdit(open)} style={{ flex: 1, fontSize: 14.5 }}>Edit details</WPill>
@@ -8739,6 +8774,9 @@ function SuppScreen({ intake, onClose, overlay }) {
 function SuppDay({ intake, day, foodT }) {
   const sp = suppsOf(intake.settings), isToday = day === todayISO();
   const list = suppOn(sp, day).map(p => ({ p, due: suppDue(p, day), q: suppTaken(sp, p, day) })).filter(x => x.due > 0 || x.q > 0);
+  const [info, setInfo] = React.useState(null); // the one opened for its details
+  const [showN, setShowN] = React.useState(false); // the long list of nutrients
+  const [metric, setMetric] = React.useState(null); // the nutrient opened to see which supplements add to it
   if (!list.length) return null;
   const meds = list.filter(x => x.p.med), supps = list.filter(x => !x.p.med), need = list.filter(x => x.due > 0);
   const add = (f) => sumN(supps.map(x => ({ n: scaleN(x.p.n || {}, f(x)) })));
@@ -8747,13 +8785,20 @@ function SuppDay({ intake, day, foodT }) {
   const keys = NUTS.map(d => d.k).filter(k => full[k] > 0 || took[k] > 0), over = (k) => suppOver(full, k) || suppOver(took, k);
   const amt = (t, k) => t[k] > 0 ? fmtAmt(t[k], k) + ' ' + NUT[k].u : '—';
   const head = (t, r) => <span style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}><span style={{ fontFamily: WM_SERIF, fontSize: 18, fontWeight: 600, color: WM.ink }}>{t}</span>{r && <span style={{ fontSize: 12, color: WM.ink3, whiteSpace: 'nowrap' }}>{r}</span>}</span>;
-  const row = ({ p, due, q }) => (
-    <div key={p.id} role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0' }}>
-      <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 10, background: q > 0 ? WM.olive : 'transparent', boxShadow: q > 0 ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{q > 0 && <Ic d={IP.check} size={11} c={WM.cream} sw={2.8} />}</span>
-      <SuppName p={p} sub={suppLine(p, day)} />
-      <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', color: q > 0 ? WM.olive2 : WM.ink3 }}>{q > 0 ? (due && Math.abs(q - due) > 1e-6 ? 'Took ' + (suppUnits(p, q) || fracLabel(q)) : 'Taken') : p.med ? 'Not ticked' : 'Skipped'}</span>
+  const state = ({ p, due, q }) => q > 0 ? (due && Math.abs(q - due) > 1e-6 ? 'Took ' + (suppUnits(p, q) || fracLabel(q)) : 'Taken') : p.med ? 'Not ticked' : 'Skipped';
+  const row = (x) => { const { p, q } = x; return (
+    <div key={p.id} role="listitem">
+      <button type="button" onClick={() => setInfo(x)} aria-label={'See the details of ' + p.name} style={{ ...wBtn, width: '100%', minHeight: 48, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', textAlign: 'left', color: WM.ink }}>
+        <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 10, background: q > 0 ? WM.olive : 'transparent', boxShadow: q > 0 ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{q > 0 && <Ic d={IP.check} size={11} c={WM.cream} sw={2.8} />}</span>
+        <SuppName p={p} sub={suppLine(p, day)} />
+        <span style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', color: q > 0 ? WM.olive2 : WM.ink3 }}>{state(x)}</span>
+        <Ic d={IP.chev} size={12} c={WM.faint} />
+      </button>
     </div>
-  );
+  ); };
+  // what adds to one nutrient, on the full day's amounts like the column beside it
+  const parts = supps.map(x => ({ id: x.p.id, supp: true, name: x.p.name, n: scaleN(x.p.n || {}, x.due || x.q), sub: suppLine(x.p, day) + (state(x) === 'Taken' ? '' : ' · ' + state(x).toLowerCase()) }));
+  const overKeys = keys.filter(over);
   const cols = { display: 'grid', gridTemplateColumns: split ? 'minmax(0, 1fr) 72px 72px' : 'minmax(0, 1fr) auto', columnGap: 8, alignItems: 'center' };
   const num = { textAlign: 'right', whiteSpace: 'nowrap' };
   return (
@@ -8765,19 +8810,51 @@ function SuppDay({ intake, day, foodT }) {
         <SuppHead med small />
         <div role="list" aria-label="Medicines">{meds.map(row)}</div>
       </div>}
-      {keys.length > 0 && <div role="group" aria-label="Nutrition from supplements, added up" style={{ background: WM.card, borderRadius: 12, padding: 10, display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13, color: WM.ink }}>
-        {head('Nutrition added up', keys.length + ' nutrient' + (keys.length === 1 ? '' : 's'))}
-        {split && <div style={{ ...cols, fontSize: 11.5, fontWeight: 600, color: WM.ink3 }}><span /><span style={num}>Taken</span><span style={num}>Full day</span></div>}
-        {keys.map(k => (
-          <div key={k} style={cols}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} /><span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}><span>{NUT[k].label}</span>
-              {over(k) ? <span style={{ fontSize: 11.5, fontWeight: 600, color: WM.rose }}>{(suppOver(took, k) || !split ? 'Over' : 'A full day is over') + ' Singapore’s ' + hsaAmt(k) + ' limit'}</span> : !(foodT[k] > 0) && <span style={{ fontSize: 11.5, color: WM.olive2 }}>None logged from food</span>}</span></span>
-            {split && <span style={{ ...num, fontWeight: 600, color: suppOver(took, k) ? WM.rose : WM.ink }}>{amt(took, k)}</span>}
-            <span style={{ ...num, fontWeight: split ? 400 : 600, color: suppOver(full, k) ? WM.rose : split ? WM.ink2 : WM.ink }}>{amt(full, k)}</span>
-          </div>
-        ))}
-        <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.45 }}>{(split ? 'Your goals count what was taken. ' : 'All of this counts in your goals below. ') + (keys.some(over) ? 'Limits are Singapore’s for supplements (HSA); ask your doctor or pharmacist about any that are over.' : '')}</span>
+      {keys.length > 0 && <div role="group" aria-label="Nutrition from supplements, added up" style={{ background: WM.card, borderRadius: 12, padding: '4px 10px', fontSize: 13, color: WM.ink }}>
+        <button type="button" onClick={() => setShowN(o => !o)} aria-expanded={showN} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '6px 0', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', color: WM.ink }}>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontFamily: WM_SERIF, fontSize: 18, fontWeight: 600 }}>Nutrition added up</span>
+            <span style={{ fontSize: 12, color: WM.ink3 }}>{keys.length + ' nutrient' + (keys.length === 1 ? '' : 's')}</span>
+            {overKeys.length > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: WM.rose, lineHeight: 1.4 }}>{'Over Singapore’s limit: ' + overKeys.map(k => NUT[k].label).join(', ')}</span>}
+          </span>
+          <span style={{ fontSize: 12.5, fontWeight: 600, color: WM.clay2 }}>{showN ? 'Hide' : 'Show'}</span>
+          <FlChev open={showN} size={12} c={WM.clay2} sw={2} />
+        </button>
+        <FlCollapse open={showN}><div style={{ display: 'flex', flexDirection: 'column', paddingBottom: 6 }}>
+          <span style={{ fontSize: 12, color: WM.ink3, paddingBottom: 6 }}>Tap one to see which supplements add to it.</span>
+          {split && <div style={{ ...cols, fontSize: 11.5, fontWeight: 600, color: WM.ink3, paddingRight: 19 }}><span /><span style={num}>Taken</span><span style={num}>Full day</span></div>}
+          {keys.map(k => { const on = metric === k; return (
+            <div key={k}>
+              <button type="button" onClick={() => setMetric(on ? null : k)} aria-expanded={on} aria-label={NUT[k].label + ' ' + (split ? amt(took, k) + ' taken, ' + amt(full, k) + ' in a full day' : amt(full, k)) + (over(k) ? ', over Singapore’s limit' : '') + '. ' + (on ? 'Hide' : 'Show') + ' which supplements add to it'} style={{ ...wBtn, width: '100%', minHeight: 44, padding: '3px 0', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', fontSize: 13, color: WM.ink }}>
+                <span style={{ ...cols, flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><NutWell k={k} /><span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}><span style={{ fontWeight: on ? 600 : 400 }}>{NUT[k].label}</span>
+                    {over(k) ? <span style={{ fontSize: 11.5, fontWeight: 600, color: WM.rose }}>{(suppOver(took, k) || !split ? 'Over' : 'A full day is over') + ' Singapore’s ' + hsaAmt(k) + ' limit'}</span> : !(foodT[k] > 0) && <span style={{ fontSize: 11.5, color: WM.olive2 }}>None logged from food</span>}</span></span>
+                  {split && <span style={{ ...num, fontWeight: 600, color: suppOver(took, k) ? WM.rose : WM.ink }}>{amt(took, k)}</span>}
+                  <span style={{ ...num, fontWeight: split ? 400 : 600, color: suppOver(full, k) ? WM.rose : split ? WM.ink2 : WM.ink }}>{amt(full, k)}</span>
+                </span>
+                <FlChev open={on} size={11} c={WM.ink3} sw={2} />
+              </button>
+              <FlCollapse open={on}><div style={{ background: WM.cream, borderRadius: 16, padding: '6px 12px 10px', margin: '2px 0 8px' }}><MetricFoods k={k} rows={parts} /></div></FlCollapse>
+            </div>
+          ); })}
+          <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.45, paddingTop: 6 }}>{(split ? 'Your goals count what was taken. ' : 'All of this counts in your goals below. ') + (overKeys.length ? 'Limits are Singapore’s for supplements (HSA); ask your doctor or pharmacist about any that are over.' : '')}</span>
+          <button type="button" onClick={() => setShowN(false)} style={{ ...wBtn, alignSelf: 'center', minHeight: 40, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: WM.clay2 }}><Ic d={IP.up} size={13} c={WM.clay2} sw={2} />Hide nutrients</button>
+        </div></FlCollapse>
       </div>}
+      <SuppShareBtn intake={intake} style={{ background: WM.card }} />
+      {info && (() => {
+        const { p, due, q } = info, n = q > 0 ? q : due, nn = p.med ? {} : scaleN(p.n || {}, n), ph = p.photo, o = NUTS.map(d => d.k).filter(k => suppOver(nn, k));
+        return (
+          <IntakeFoodInfoSheet it={{ name: p.name, qty: n, n: nn, slots: [] }} src={ph && ph.t} onPhoto={ph ? () => viewPhotos([{ ...ph, dish: p.name }], 0) : null} onClose={() => setInfo(null)}
+            supp={{ tags: [p.med ? 'Medicine' : 'Supplement', state(info)], dose: suppUnits(p, n), note: 'Only you see this. ' + (p.med ? 'Medicines don’t add to your nutrition.' : q > 0 ? 'Totals for the amount taken.' : 'Skipped, so none of this is counted.') + ' To change it, open Supplements above Breakfast.' }}>
+            <span style={{ fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}><strong style={{ color: WM.ink }}>{suppLine(p, day)}</strong>{p.brand ? ' · ' + p.brand : ''}</span>
+            {o.length > 0 && <span style={{ fontSize: 13, fontWeight: 600, color: WM.rose, lineHeight: 1.45 }}>{'Over Singapore’s limit on its own: ' + o.map(k => NUT[k].label + ' (limit ' + hsaAmt(k) + ')').join(', ')}</span>}
+            {p.note && <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5, whiteSpace: 'pre-line' }}>{p.note}</span>}
+            {p.url && <a href={p.url} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600, fontSize: 13.5 }}>Read more on HealthHub ↗</a>}
+            {!p.end && <SuppShare intake={intake} p={p} />}
+          </IntakeFoodInfoSheet>
+        );
+      })()}
     </section>
   );
 }
@@ -9948,7 +10025,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
     );
   };
 
-  // supplements first: what's in them becomes goals, on Singapore's amounts
+  // your supplements: what's in them becomes goals, on Singapore's amounts
   const [suppOpen, setSuppOpen] = React.useState(false);
   const mySupps = suppNow(suppsOf(st)), suppKeys = suppGoalKeys(mySupps).filter(k => !has(k)).slice(0, Math.max(0, 40 - d.items.length));
   const addSupps = () => {
@@ -9965,14 +10042,6 @@ function IntakeSetEditor({ intake, set, onClose }) {
       <WTop onBack={onClose} title={set ? 'Edit set' : 'New set'} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         <WInput value={d.name} onChange={(v) => setD(x => ({ ...x, name: v }))} placeholder={'Name, e.g. ' + suggested} label="Set name" />
-
-        {sectionHead('Supplements first', <span style={{ fontSize: 12, color: WM.ink3 }}>optional</span>)}
-        <div style={{ background: WM.oliveT, borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>{mySupps.length ? mySupps.length + (mySupps.length === 1 ? ' supplement or medicine' : ' supplements and medicines') + ' set. They count toward these goals each day you take them, and only you can see them.' : 'If you take any, set them before your goals. They count toward the goals each day, and only you can see them.'}</span>
-          {suppKeys.length > 0 && <WPill kind="olive" onClick={addSupps} style={{ minHeight: 44, fontSize: 14 }}>{'Add their ' + suppKeys.length + ' nutrient' + (suppKeys.length === 1 ? '' : 's') + ', at Singapore’s amounts'}</WPill>}
-          {mySupps.length > 0 && !suppKeys.length && suppGoalKeys(mySupps).length > 0 && <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>✓ Their nutrients are in this set</span>}
-          <WPill kind="ghost" onClick={() => setSuppOpen(true)} style={{ minHeight: 44, fontSize: 14 }}>{mySupps.length ? 'Change my supplements' : 'Set my supplements'}</WPill>
-        </div>
 
         {sectionHead('Presets', <button onClick={() => setPresetsOpen(o => !o)} aria-expanded={presetsOpen} style={{ ...wBtn, minHeight: 32, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{presetsOpen ? 'Hide' : 'Add a preset'}</button>)}
         <FlCollapse open={presetsOpen} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><>
@@ -10004,6 +10073,20 @@ function IntakeSetEditor({ intake, set, onClose }) {
             </div>
           </>)}
         </></FlCollapse>
+
+        {sectionHead('Add my supplements', <span style={{ fontSize: 12, color: WM.ink3 }}>optional</span>)}
+        <div style={{ background: WM.oliveT, borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>{mySupps.length ? mySupps.length + (mySupps.length === 1 ? ' supplement or medicine' : ' supplements and medicines') + ' set. They count toward these goals each day you take them, and only you can see them.' : 'If you take any, add them here. They count toward the goals each day, and only you can see them.'}</span>
+          {suppKeys.length > 0 && <WPill kind="olive" onClick={addSupps} style={{ minHeight: 44, fontSize: 14 }}>{'Add their ' + suppKeys.length + ' nutrient' + (suppKeys.length === 1 ? '' : 's') + ', at Singapore’s amounts'}</WPill>}
+          {mySupps.length > 0 && !suppKeys.length && suppGoalKeys(mySupps).length > 0 && <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>✓ Their nutrients are in this set</span>}
+          <WPill kind="ghost" onClick={() => setSuppOpen(true)} style={{ minHeight: 44, fontSize: 14 }}>{mySupps.length ? 'Change my supplements' : 'Set my supplements'}</WPill>
+        </div>
+
+        <div role="separator" aria-label="Metrics in this set" style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '18px 0 6px' }}>
+          <span style={{ flex: 1, height: 2, borderRadius: 1, background: WM.clay }} />
+          <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.clay2 }}>Metrics in this set</span>
+          <span style={{ flex: 1, height: 2, borderRadius: 1, background: WM.clay }} />
+        </div>
 
         {sectionHead('Main metric')}
         <span style={{ fontSize: 12.5, color: WM.ink2, margin: '0 4px' }}>The big ring on Intake and Home.</span>
@@ -10436,7 +10519,7 @@ function PlaceCardSheet({ spot, api, who, onClose }) {
 }
 // foodT, mine (your own summary only): the food's totals, to mark what supplements add, and the part only you see
 function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder, photoFor, who, spots, placesApi }) {
-  const [info, setInfo] = React.useState(null); // a food in someone else's log, opened to read
+  const [info, setInfo] = React.useState(null); // a food opened to read
   const [metric, setMetric] = React.useState(null); // the goal opened to see which foods add to it
   const mk = s.mk;
   const top = s.items.length && s.items[0].n[mk] != null ? s.items[0].n[mk] : 0;
@@ -10484,9 +10567,7 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
                       <IntakeAmt base={it.n} k={mk} size={13} />
                     </React.Fragment>
                   );
-                  return who
-                    ? <button type="button" onClick={() => setInfo(it)} aria-label={'See the nutrition of ' + it.name} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', minHeight: 40, color: WM.ink }}>{inner}<Ic d={IP.chev} size={12} c={WM.faint} /></button>
-                    : inner;
+                  return <button type="button" onClick={() => setInfo(it)} aria-label={'See the nutrition of ' + it.name} style={{ ...wBtn, flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', minHeight: 40, color: WM.ink }}>{inner}<Ic d={IP.chev} size={12} c={WM.faint} /></button>;
                 })()}
               </div>
               {v != null && top > 0 && <div style={{ paddingLeft: 44 }}><WBar frac={v / top} color={nutTone(mk).mark} track={WM.peach2} h={4} /></div>}
