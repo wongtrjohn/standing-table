@@ -8,7 +8,7 @@ const tap = (pg, n) => (loc) => loc.evaluate((b, n) => { for (let i = 0; i < n; 
 const one = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   const card = async () => { await pg.locator('[data-tour=tab-overview]').click(); await W(700); await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Odette/.test(x.textContent || '')); if (b) b.click(); }); await W(900);
-    await pg.getByRole('button', { name: 'More actions' }).click(); await W(300); await pg.getByText('Add to a list', { exact: true }).last().click(); await W(700); };
+    await pg.getByRole('button', { name: 'More actions' }).click(); await W(300); await pg.getByText('Add to a list, or remove', { exact: true }).last().click(); await W(700); };
   const n = () => db(() => __db.shared_places.filter(x => x.table_id === 't1' && x.name === 'Odette'));
   await card();
   const btn = (s) => pg.getByRole('button', { name: s + ': Friday Crew' });
