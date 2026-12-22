@@ -38,7 +38,7 @@ const seed = `(() => {
   check('A3 a visit’s dish, once, with its photo and place', by('Laksa').length === 1 && by('Laksa')[0].brand === 'Candlenut' && by('Laksa')[0].photo.id === 'lak' && by('Kopi').length === 0, by('Laksa'));
   check('A4 two photos and no place: two items, told apart by the day', by('Duck porridge').length === 2 && by('Duck porridge').some(x => /^Logged \d/.test(x.brand)), by('Duck porridge').map(x => x.brand));
   check('A5 older than the last months too', by('Rojak').length === 1);
-  check('A6 nothing logged changed: names, numbers and photos are as they were; no files removed or copied', await db(() => JSON.stringify(__db.intake_entries.map(r => [r.id, r.name, r.n, r.base, r.photos])) === window.__before && !(window.__removed || []).length && !(window.__uploads || []).length));
+  check('A6 nothing logged changed: names, numbers and photos are as they were; no files removed or copied', await db(() => JSON.stringify(__db.intake_entries.map(r => [r.id, r.name, r.n, r.base, (r.photos || []).filter(p => !p.auto)])) === window.__before && !(window.__removed || []).length && !(window.__uploads || []).length));
   const src = await db(() => Object.fromEntries(__db.intake_entries.map(r => [r.id, r.src])));
   check('A7 the plain one is still the search result’s; the others are items', src.c === 'SG FoodID' && src.a === 'Item' && src.b === 'Item' && src.d === 'Item', src);
   // the list to look over

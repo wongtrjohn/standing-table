@@ -2907,6 +2907,24 @@ async function cloudUploadPhotos(uid, photos) {
   return out;
 }
 
+// your own copy of a photo someone shared with a meal, so it stays if they delete theirs.
+// If it can't be copied, theirs is shown rather than none.
+async function cloudCopyMealPhoto(uid, p) {
+  try {
+    const id = crypto.randomUUID();
+    const put = async (url, tag) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('unreachable');
+      const blob = await r.blob(), type = /webp/.test(blob.type) ? 'image/webp' : 'image/jpeg';
+      const path = uid + '/meals/' + id + '-' + tag + (type === 'image/webp' ? '.webp' : '.jpg');
+      const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: type, cacheControl: PHOTO_CACHE, upsert: false });
+      if (error) throw error;
+      return SUPA_URL + '/storage/v1/object/public/photos/' + path;
+    };
+    const [t, f] = await Promise.all([put(p.t, 't'), put(p.f, 'f')]);
+    return { id, t, f };
+  } catch (e) { return { id: p.id, t: p.t, f: p.f }; }
+}
 // a second copy of a stored photo, made inside the storage (nothing passes through the phone);
 // where that isn't allowed, downloaded and uploaded again
 async function cloudCopyPhoto(uid, url) {
@@ -5864,7 +5882,7 @@ function useIntake(user) {
     // from a saved item: its picture goes with it (the same file), so two versions never mix
     const picOf = intakePicFinder({ products: productsNow.current, friendProducts, settings });
     const own = items.map(it => it.photos && it.photos.length ? it.photos : null);
-    items = items.map((it, i) => { const pic = own[i] || m.visit_id || isBuiltIn(it.name) ? null : it.photo && it.photo.t ? it.photo : picOf(it); return pic ? { ...it, photos: [{ id: pic.id, t: pic.t, f: pic.f }] } : it; });
+    items = items.map((it, i) => { const pic = own[i] || m.visit_id || isBuiltIn(it.name) ? null : it.photo && it.photo.t ? it.photo : picOf(it); return pic ? { ...it, photos: [{ id: pic.id, t: pic.t, f: pic.f, auto: true }] } : it; });
     const rows = items.map(it => ({
       owner: user.id, day, slot, name: String(it.name || 'Something').slice(0, 160), qty: it.qty || 1,
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: it.src || null,
@@ -5973,11 +5991,19 @@ function useIntake(user) {
     keepChain.current = run;
     return run.catch(e => { fail('Could not save your version under Items', e); return []; });
   };
+  const attachPics = async (list) => {
+    const by = {}; list.forEach(x => { (by[x.pic.id] = by[x.pic.id] || { pic: x.pic, ids: [] }).ids.push(x.id); });
+    for (const { pic, ids } of Object.values(by)) for (let i = 0; i < ids.length; i += 100) {
+      const some = ids.slice(i, i + 100), { error } = await sb.from('intake_entries').update({ photos: [{ ...pic, auto: true }] }).in('id', some);
+      if (!error) setEntries(prev => (prev || []).map(r => some.includes(r.id) && !(ownPhotos(r.photos) || []).length ? { ...r, photos: [{ ...pic, auto: true }] } : r));
+      if (!error) releasePhotos(list.filter(x => some.includes(x.id) && x.was && x.was.id !== pic.id).map(x => x.was));
+    }
+  };
   const placeOfRow = (r) => r.place_name || (r.place_id && window.placeNameOf(r.place_id)) || '';
   // a logged food that got a photo or new numbers. One already logged from an item makes a new
   // version only with a photo of its own at another place.
   const versionCand = (r, place) => {
-    const photo = cleanMealPhotos(r.photos)[0] || null, isItem = srcName(r.src) === 'Item';
+    const photo = cleanMealPhotos(r.photos).map(({ auto, ...p }) => p)[0] || null, isItem = srcName(r.src) === 'Item';
     if (isItem && !((r.gone || []).length && photo)) {
       const named = productsNow.current.filter(p => foodKey(p.name) === foodKey(r.name));
       if (!photo || named.some(p => p.photo && p.photo.id === photo.id) || (named.some(p => p.photo) && (!place || named.some(p => foodKey(p.brand) === foodKey(place))))) return null;
@@ -6060,16 +6086,16 @@ function useIntake(user) {
   const [upPh, setUpPh] = React.useState({});
   const upRef = React.useRef({});
   const NO_PHOTOS = React.useMemo(() => [], []);
-  const entryPhotos = (r) => (r && (upPh[r.id] || r.photos)) || NO_PHOTOS;
+  const entryPhotos = (r) => (r && (upPh[r.id] || ownPhotos(r.photos))) || NO_PHOTOS;
   const setEntryPhotos = (id, fn) => {
     const row = (entriesNow.current || []).find(r => r.id === id);
-    const next = fn(upRef.current[id] || (row && row.photos) || []);
+    const next = fn(upRef.current[id] || (row && ownPhotos(row.photos)) || []);
     if (next.some(p => p._busy)) { upRef.current = { ...upRef.current, [id]: next }; setUpPh(upRef.current); return; }
     const rest = { ...upRef.current }; delete rest[id]; upRef.current = rest; setUpPh(rest);
     if (!row) { removeMealPhotoFiles(cleanMealPhotos(next).filter(p => !cleanMealPhotos(row && row.photos).some(x => x.id === p.id))); return; } // the item went meanwhile
     const clean = cleanMealPhotos(next);
-    if (JSON.stringify(clean) === JSON.stringify(cleanMealPhotos(row.photos))) return;
-    const had = cleanMealPhotos(row.photos);
+    if (JSON.stringify(clean) === JSON.stringify(cleanMealPhotos(ownPhotos(row.photos)))) return;
+    const had = cleanMealPhotos(ownPhotos(row.photos));
     updateEntry(id, { photos: clean });
     if (clean.some(p => !had.some(x => x.id === p.id))) { const c = versionCand({ ...row, photos: clean.filter(p => !had.some(x => x.id === p.id)), gone: had.filter(p => !clean.some(x => x.id === p.id)).map(p => p.id) }, placeOfRow(row)); if (c) keepVersions([c]); }
   };
@@ -6143,7 +6169,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -6610,8 +6636,10 @@ function IntakeFoodInfoSheet({ it, src, who, onClose, onPhoto }) {
 // ── Meal photos: thumbnails, a full-screen viewer, and the picker ──────────
 // A photo is { id, t: thumbnail url, f: full url, dish }. While it's being shrunk and
 // uploaded it also has _busy, and _local (the thumbnail on the phone, shown at once).
+// auto: a picture the app put on a food from its item or visit, not one you added to the food
+function ownPhotos(list) { return (list || []).some(p => p && p.auto) ? list.filter(p => !(p && p.auto)) : list; }
 function cleanMealPhotos(list) {
-  return (list || []).filter(p => p && !p._busy && p.t && p.f).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null, ...(p.review != null ? { review: !!p.review } : {}) }));
+  return (list || []).filter(p => p && !p._busy && p.t && p.f).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null, ...(p.review != null ? { review: !!p.review } : {}), ...(p.auto ? { auto: true } : {}) }));
 }
 function MealPhotoThumb({ p, size, radius, onClick, label }) {
   const src = p._local || p.t;
@@ -6954,7 +6982,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   const [kept, setKept] = React.useState(null);
   React.useEffect(() => { if (!kept) return; const t = setTimeout(() => setKept(null), 5000); return () => clearTimeout(t); }, [kept]);
   const itemPhotos = (r, slotRows) => {
-    const own = intake.entryPhotos(r).filter(p => p.t || p._local).concat(reviewPhotosFor(r, slotRows));
+    const own = intake.entryPhotos(r).filter(p => p.t || p._local); reviewPhotosFor(r, slotRows).forEach(p => { if (!own.some(x => x.id === p.id)) own.push(p); });
     const pp = own.length ? null : picOfRow({ ...r, place_name: r.place_name || (r.place_id && window.placeNameOf(r.place_id)) });
     return own.length || !pp ? own : [pp];
   };
@@ -7671,13 +7699,55 @@ function intakePicFinder(intake) {
   const find = intakeItemFinder(intake);
   return (r) => { const p = find(r); return p && p.photo && (p.photo.t || p.photo.f) ? { ...p.photo, dish: p.name } : null; };
 }
-// for people you share with, who match pictures by name: only names that mean one thing
+// For people you share with. Each logged food carries its own picture (see usePicsOnFoods); these are
+// for the rest, matched by name: your built-ins first, then names with one item, unless a plain search
+// result of that name was logged too.
 function intakeNamePictures(intake) {
-  const seen = {}, out = {}, plain = {};
-  (intake.entries || []).forEach(r => { if (srcName(r.src) !== 'Item') plain[foodKey(r.name)] = 1; });
+  const seen = {}, plain = {}, first = {}, rest = {};
+  (intake.entries || []).forEach(r => { if (TEMPLATE_SRC.includes(r.src)) plain[foodKey(r.name)] = 1; });
   intakeProducts(intake).forEach(p => [p.name].concat(p.aliases || []).forEach(n => { const k = foodKey(n); if (k) (seen[k] = seen[k] || []).push(p); }));
-  Object.keys(seen).forEach(k => { const [p] = seen[k]; if (seen[k].length === 1 && p.photo && p.photo.t && (isBuiltIn(k) || (!plain[k] && !templateOf(k)))) out[k] = p.photo; });
-  return out;
+  // a built-in's earlier names too, for food logged under them
+  PRODUCT_SAMPLES.forEach(x => { const mine = intakeProducts(intake).find(p => p.id === x.id || p.fromSample === x.id); if (mine && mine.photo && mine.photo.t) [x.name, mine.name].concat(x.aliases || []).forEach(n => { first[foodKey(n)] = mine.photo; }); });
+  Object.keys(seen).forEach(k => { const p = seen[k][0]; if (!first[k] && seen[k].length === 1 && p.photo && p.photo.t && !plain[k]) rest[k] = p.photo; });
+  return { ...first, ...rest };
+}
+// The picture you see on a logged food, from its item or its visit, is kept on the food itself (the same
+// file), so people you share your Daily summary with see it too. Built-ins go by name, above.
+function usePicsOnFoods(intake, vs) {
+  const tried = React.useRef({});
+  const visits = vs && vs.visits, ready = !!(intake && intake.entries && intake.photosOk && intake.settings && intake.settings.itemVersions && intake.attachPics);
+  React.useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(async () => {
+      const pic = intakePicFinder(intake), by = {}; (visits || []).forEach(v => { by[v.id] = v; });
+      const list = [];
+      const look = (r) => {
+        const was = (r.photos || [])[0] || null;
+        if (intake.entryPhotos(r).length || isBuiltIn(r.name)) return;
+        const v = r.visit_id && by[r.visit_id];
+        const p = (v && cleanMealPhotos(v.photos).find(x => foodKey(x.dish) === foodKey(r.name))) || pic({ ...r, place_name: r.place_name || (r.place_id && window.placeNameOf(r.place_id)) });
+        // the visit's photo was swapped, or the item has a new one: the food follows
+        if (p && p.id && p.t && p.f && !(was && was.id === p.id) && tried.current[r.id] !== p.id) { tried.current[r.id] = p.id; list.push({ id: r.id, was, pic: { id: p.id, t: p.t, f: p.f } }); }
+      };
+      intake.entries.forEach(look);
+      // once: the months before the ones the app keeps loaded, as a friend can scroll back to them
+      const older = !intake.settings.picsOlder && visits && !tried.current.older;
+      if (older) {
+        tried.current.older = 1;
+        try {
+          const d = new Date();
+          for (let i = 1; i <= 14; i++) {
+            const { data, error } = await window.sb.from('intake_entries').select('*').eq('owner', intake.uid).gte('day', isoOf(new Date(d.getFullYear(), d.getMonth() - i, 1))).lt('day', isoOf(new Date(d.getFullYear(), d.getMonth() - i + 1, 1)));
+            if (error) throw error;
+            (data || []).forEach(look);
+          }
+        } catch (e) { tried.current.older = 0; }
+      }
+      if (list.length) await intake.attachPics(list);
+      if (older && tried.current.older) intake.saveSettings({ picsOlder: 1 });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [ready, intake && intake.entries, visits, intake && intake.products]);
 }
 // Foods to keep as versions, against the items you have. cand: { name, place, base, photo, day, serving, ids }.
 // Returns the items to add, the ones that get their first picture, and which foods are now which item.
@@ -10757,7 +10827,7 @@ function notifView(n, who) {
   const others = (d.people || []).filter((p, i) => i !== d.you && p.uid !== n.sender).map(p => p.name).filter(Boolean);
   const withWho = [by].concat(others);
   const withTxt = withWho.length > 2 ? withWho.slice(0, -1).join(', ') + ' and ' + withWho[withWho.length - 1] : withWho.join(' and ');
-  if (n.kind === 'visit_tag') return { icon: 'bowl', title: 'Did you eat at ' + ((d.place && d.place.name) || 'a place') + ' with ' + withTxt + '?', body: (d.day ? dayLabel(d.day) : '') + (d.slot && SLOT[d.slot] ? ' · ' + SLOT[d.slot].label : '') + ' — ' + by + ' added you to their visit.', cta: 'See the visit' };
+  if (n.kind === 'visit_tag') return { icon: 'bowl', title: 'Did you eat at ' + ((d.place && d.place.name) || 'a place') + ' with ' + withTxt + '?', body: (d.day ? dayLabel(d.day) : '') + (d.slot && SLOT[d.slot] ? ' · ' + SLOT[d.slot].label : '') + ' — ' + by + (d.changed ? ' changed the visit you’re in.' : ' added you to their visit.'), cta: 'See the visit' };
   if (n.kind === 'list_invite') return { icon: 'people', title: by + ' invited you to “' + (d.name || 'a list') + '”', body: 'A shared list of places to eat. Join to see it and add to it.', cta: 'Join the list' };
   if (n.kind === 'food_share') {
     const what = d.goal && d.summary === false ? 'nutrition goals' : d.goal ? 'daily summary and nutrition goals' : 'daily summary';
@@ -10935,14 +11005,23 @@ function NotifInbox({ notif, onClose, onAct }) {
 }
 // what someone added to your visit needs to answer, copied into their ping
 // (they can't read your visit itself)
-function visitInviteData(v, place, toUid, myUid, myName) {
-  const you = v.people.findIndex(p => p.uid === toUid);
+// Each dish goes as it is on your visit: its numbers, and its photos, or its saved item's picture.
+// picOf(dish): that picture. A message is kept under the size the database allows.
+function visitInviteData(v, place, toUid, myUid, myName, picOf) {
+  const you = v.people.findIndex(p => p.uid === toUid), all = cleanMealPhotos(v.photos);
+  const pics = (d, max) => {
+    const own = all.filter(p => foodKey(p.dish) === foodKey(d.name)), pic = !own.length && picOf ? picOf(d) : null;
+    return own.concat(pic && pic.t && pic.f ? [pic] : []).slice(0, max).map(p => ({ id: p.id, t: p.t, f: p.f }));
+  };
+  for (const max of [3, 1, 0]) { const out = visitInviteBody(v, place, you, myUid, myName, (d) => pics(d, max)); if (!max || JSON.stringify(out).length < 34000) return out; }
+}
+function visitInviteBody(v, place, you, myUid, myName, pics) {
   return {
     visit_id: v.id || null, day: v.day, slot: v.slot,
     place: { name: place.name, cuisine: place.cuisine || null, hood: place.hood || '', address: place.address || '', lat: place.lat == null ? null : place.lat, lng: place.lng == null ? null : place.lng, website: place.website || null, price: place.price || 2 },
     people: v.people.map(p => (p.me ? { name: myName || p.name || 'Me', uid: myUid } : { name: p.name, uid: p.uid || null })),
     you,
-    dishes: (v.dishes || []).slice(0, 40).map(d => ({ name: d.name, base: d.base || null, src: d.src || null, eaters: d.eaters || [] })),
+    dishes: (v.dishes || []).slice(0, 40).map(d => { const ph = pics(d); return { name: d.name, base: d.base || null, src: d.src || null, eaters: d.eaters || [], ...(ph.length ? { photos: ph } : {}) }; }),
     s: v.s && AXIS_ORDER.every(k => v.s[k] != null) ? v.s : null, again: v.again == null ? null : v.again, note: String(v.note || '').slice(0, 400),
     photos: cleanMealPhotos(v.photos).filter(p => p.review !== false).slice(0, 8).map(p => ({ id: p.id, t: p.t, f: p.f, dish: p.dish || null })),
   };
@@ -10962,7 +11041,20 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
   const [err, setErr] = React.useState(null);
   const done = n.answer;
   const share = (x) => Math.round(1 / Math.max(1, (x.eaters || []).length) * 100) / 100;
-  const items = mine.filter(x => pick[x.i]).map(x => ({ name: x.name, qty: share(x), base: x.base || {}, src: x.src || null }));
+  // a dish's photos as they were sent (older messages only had the ones in the review)
+  const picsOf = (x) => cleanMealPhotos(x.photos && x.photos.length ? x.photos : (d.photos || []).filter(p => p.dish && foodKey(p.dish) === foodKey(x.name)));
+  // a friend's saved item isn't one of yours, so its dish comes as your own food
+  const srcOf = (x) => (srcName(x.src) === 'Item' ? 'Yours' : x.src || null);
+  const items = mine.filter(x => pick[x.i]).map(x => ({ name: x.name, qty: share(x), base: x.base || {}, src: srcOf(x), pics: picsOf(x) }));
+  // your own copies, made once
+  const copies = React.useRef({});
+  const copyOf = (p) => copies.current[p.id] || (copies.current[p.id] = window.__photosReady && intake ? cloudCopyMealPhoto(intake.uid, p) : Promise.resolve(p));
+  const copyAll = (ps) => Promise.all(ps.map(copyOf));
+  // sent again after you said yes: the same visit gets what's missing, and what you changed stays
+  const day10 = String(d.day).slice(0, 10);
+  const findPlace = () => (window.journalMatch || (() => null))(col.latest ? col.latest() : col.places, pl);
+  const prior = (() => { const m = findPlace(); return m && vs && vs.latest ? (vs.latest() || []).find(x => x.place_id === m.id && String(x.day).slice(0, 10) === day10 && x.meals && x.meals.from && x.meals.from.by === n.sender) || null : null; })();
+  const priorLogged = (prior && prior.meals.logged) || [];
   const kcal = items.reduce((s, it) => s + ((it.base.kcal || 0) * it.qty), 0);
   const slot = SLOT[d.slot] ? d.slot : 'lunch';
   const v = notifView(n, who);
@@ -10971,7 +11063,7 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
   const addFood = async () => {
     if (!items.length || !intake) return;
     setBusy(true); setErr(null);
-    try { const ids = await intake.addItems(String(d.day).slice(0, 10), slot, items, { place_name: pl.name || null }); setLogged(ids || []); flHaptic('success'); }
+    try { await mealPhotosReady(); const full = await Promise.all(items.map(async ({ pics, ...it }) => ({ ...it, ...(window.__photosReady && pics.length ? { photos: await copyAll(pics) } : {}) }))); const ids = await intake.addItems(day10, slot, full, { place_name: pl.name || null }); setLogged(ids || []); flHaptic('success'); }
     catch (e) { setErr('Couldn’t add it to your food log. Try again.'); }
     setBusy(false);
   };
@@ -10979,18 +11071,34 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
     setBusy(true); setErr(null);
     try {
       // your place for it: the one already in your journal, or a new one
-      const match = (window.journalMatch || (() => null))(col.latest ? col.latest() : col.places, pl);
+      const match = findPlace();
       const placeId = match ? match.id : await col.addPlaceAwait({ name: pl.name || 'A place', cuisine: pl.cuisine || 'Other', hood: pl.hood || '', address: pl.address || '', lat: pl.lat, lng: pl.lng, website: pl.website || null, price: pl.price || 2, status: 'visited', date: String(d.day).slice(0, 10), photos: [], tags: [], meal: [], occasion: [], dish: '', note: '' });
       const place = match || (col.latest ? col.latest() : col.places).find(p => p.id === placeId) || { id: placeId, status: 'visited' };
       // you first, then everyone else in the order they were added
       const order = [you].concat(people.map((_, i) => i).filter(i => i !== you));
       const map = {}; order.forEach((oi, ni) => { map[oi] = ni; });
       const newPeople = order.map(oi => oi === you ? { name: me || 'Me', me: true } : { name: people[oi].name, ...(people[oi].uid ? { uid: people[oi].uid } : {}) });
+      await mealPhotosReady();
+      // each dish's photos, as your own copies; out of the review until you tick them
+      const photosFor = async (list) => (await Promise.all(list.map(async x => (await copyAll(picsOf(x))).map(p => ({ ...p, dish: x.name, review: false }))))).flat();
+      if (prior) {
+        const had = prior.dishes || [], hasPhoto = (x) => cleanMealPhotos(prior.photos).some(p => foodKey(p.dish) === foodKey(x.name));
+        const extra = dishes.filter(x => !had.some(h => foodKey(h.name) === foodKey(x.name)));
+        const photos = window.__photosReady ? await photosFor(dishes.filter(x => !hasPhoto(x))) : [];
+        await vs.saveVisit({ ...prior, photos: cleanMealPhotos(prior.photos).concat(photos),
+          dishes: had.map(h => { const x = dishes.find(y => foodKey(y.name) === foodKey(h.name)); return !dishHasNums(h) && x && x.base ? { ...h, base: x.base, src: srcOf(x) } : h; }).concat(extra.map(x => ({ name: x.name, base: x.base || null, src: srcOf(x), eaters: (x.eaters || []).map(e => map[e]).filter(e => e != null).sort() }))) });
+        if (intake && window.__photosReady) for (const id of priorLogged) {
+          const r = (intake.entries || []).find(e => e.id === id), ph = r && !cleanMealPhotos(r.photos).length ? photos.filter(p => foodKey(p.dish) === foodKey(r.name)) : [];
+          if (ph.length) await intake.updateEntry(id, { photos: cleanMealPhotos(ph.map(({ id, t, f }) => ({ id, t, f }))) });
+        }
+        await onAnswer('yes'); flHaptic('success'); onOpenPlace(placeId);
+        return;
+      }
       const visit = {
-        place_id: placeId, day: String(d.day).slice(0, 10), slot, spent: null, party: newPeople.length, people: newPeople,
-        s: null, again: null, note: '', photos: [],
-        dishes: dishes.map(x => ({ name: x.name, base: x.base || null, src: x.src || null, eaters: (x.eaters || []).map(e => map[e]).filter(e => e != null).sort() })),
-        meals: { ...(logged && logged.length ? { logged } : {}), from: { notification: n.id, by: n.sender } },
+        place_id: placeId, day: day10, slot, spent: null, party: newPeople.length, people: newPeople,
+        s: null, again: null, note: '', photos: window.__photosReady ? await photosFor(dishes) : [],
+        dishes: dishes.map(x => ({ name: x.name, base: x.base || null, src: srcOf(x), eaters: (x.eaters || []).map(e => map[e]).filter(e => e != null).sort() })),
+        meals: { ...(logged && logged.length ? { logged } : {}), from: { notification: n.id, by: n.sender, visit: d.visit_id || null } },
       };
       const saved = await vs.saveVisit(visit);
       if (logged && logged.length && intake) for (const id of logged) await intake.updateEntry(id, { place_id: placeId, visit_id: saved.id });
@@ -11041,6 +11149,7 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
             return (
               <button key={x.i} type="button" role="checkbox" aria-checked={on} disabled={!!logged} onClick={() => setPick(p => ({ ...p, [x.i]: !on }))} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '8px 12px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, textAlign: 'left', opacity: logged && !on ? 0.5 : 1 }}>
                 <span style={{ width: 22, height: 22, borderRadius: 7, flexShrink: 0, background: on ? WM.olive : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 1.5px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}</span>
+                {picsOf(x)[0] && <img src={picsOf(x)[0].t} alt={'Photo of ' + x.name} loading="lazy" decoding="async" width={44} height={44} style={{ width: 44, height: 44, borderRadius: 12, objectFit: 'cover', flexShrink: 0, background: WM.peach2 }} />}
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontSize: 14.5, fontWeight: 600 }}>{(q < 1 ? fracLabel(q) + ' × ' : '') + x.name}</span>
                   <span style={{ fontSize: 11.5, color: WM.ink3 }}>{(x.eaters || []).length > 1 ? 'Shared by ' + x.eaters.length : 'Just you'}{x.base && x.base.kcal != null ? ' · ' + fmtInt(x.base.kcal * q) + ' kcal' : ''}</span>
@@ -11048,10 +11157,11 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
               </button>
             );
           })}
-          {mine.length > 0 && intake && !intake.missing && (logged ? (
+          {prior && !done && <span role="note" style={{ fontSize: 12.5, color: WM.ink2, background: WM.oliveT, borderRadius: 12, padding: '9px 11px', lineHeight: 1.45 }}>You have this visit already. Tapping Yes adds the photos and dishes you’re missing; anything you changed stays.</span>}
+          {mine.length > 0 && intake && !intake.missing && !priorLogged.length && (logged ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 46, padding: '0 14px', borderRadius: 23, background: WM.olive, color: WM.cream, fontSize: 14, fontWeight: 600 }}><Ic d={IP.check} size={17} c={WM.cream} sw={2.2} />{'In your ' + SLOT[slot].label.toLowerCase() + ', ' + dayLabel(String(d.day).slice(0, 10))}</div>
           ) : (
-            <button type="button" onClick={addFood} disabled={busy || !items.length} style={{ ...wBtn, minHeight: 46, borderRadius: 23, boxShadow: 'inset 0 0 0 1.5px ' + WM.clay, color: WM.clay2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: items.length ? 1 : 0.5 }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} />{'Add to my food log · ' + fmtInt(kcal) + ' kcal'}</button>
+            <button type="button" onClick={addFood} disabled={busy || !items.length} style={{ ...wBtn, minHeight: 46, borderRadius: 23, boxShadow: 'inset 0 0 0 1.5px ' + WM.clay, color: WM.clay2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: items.length ? 1 : 0.5 }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} />{busy ? 'Adding…' : 'Add to my food log · ' + fmtInt(kcal) + ' kcal'}</button>
           ))}
           {dishes.length > mine.length && <span style={{ fontSize: 12, color: WM.ink3 }}>{'Also on the table: ' + dishes.filter(x => !(x.eaters || []).includes(you)).map(x => x.name).join(', ')}</span>}
         </section>
@@ -11486,7 +11596,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     setTelling(p.uid); setTellMsg(null);
     try {
       const old = sentTo && sentTo[p.uid];
-      const ok = window.flNotify ? await window.flNotify(p.uid, 'visit_tag', visitInviteData({ ...v, slot: v.slot || null }, place, p.uid, intake.uid, me)) : false;
+      const ok = window.flNotify ? await window.flNotify(p.uid, 'visit_tag', visitInviteData({ ...v, slot: v.slot || null }, place, p.uid, intake.uid, me, itemPic)) : false;
       if (!ok) { setTellMsg(p.name + ' wasn’t told. ' + tellWhy()); setTelling(null); return; }
       if (old) await window.sb.from('notifications').delete().eq('id', old.id); // one per visit
       const tagged = Array.from(new Set(((v.meals || {}).tagged || []).concat([p.uid])));
@@ -11529,9 +11639,20 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
     const myUid = intake && intake.uid, tagged0 = (out.meals && out.meals.tagged) || [];
     const due = window.__notifyOk !== false && window.flNotify ? Array.from(new Set(out.people.filter(p => !p.me && p.uid && p.uid !== myUid && !tagged0.includes(p.uid)).map(p => p.uid))) : [];
     missed.current = [];
+    if (window.__notifyOk && window.flNotify && out.id && tagged0.length) {
+      try {
+        const { data } = await window.sb.from('notifications').select('id,recipient,answer,data').eq('sender', myUid).eq('kind', 'visit_tag').contains('data', { visit_id: out.id });
+        const part = (d) => intakeCanon({ dishes: d.dishes || [], day: d.day, slot: d.slot });
+        await Promise.all((data || []).filter(n => !n.answer && out.people.some(p => p.uid === n.recipient)).map(async n => {
+          const now = JSON.parse(JSON.stringify(visitInviteData(out, place, n.recipient, myUid, me, itemPic)));
+          if (part(now) === part(n.data || {})) return;
+          if (await window.flNotify(n.recipient, 'visit_tag', { ...now, changed: true })) await window.sb.from('notifications').delete().eq('id', n.id);
+        }));
+      } catch (e) {}
+    }
     if (due.length) {
       const sent = { ...out, id: (saved && saved.id) || out.id };
-      const ok = await Promise.all(due.map(uid => window.flNotify(uid, 'visit_tag', visitInviteData(sent, place, uid, myUid, me)).catch(() => false)));
+      const ok = await Promise.all(due.map(uid => window.flNotify(uid, 'visit_tag', visitInviteData(sent, place, uid, myUid, me, itemPic)).catch(() => false)));
       const told = due.filter((_, i) => ok[i]);
       missed.current = due.filter((_, i) => !ok[i]);
       if (told.length) {
@@ -11675,7 +11796,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
                   : n && n.read_at ? p.name + ' has opened it' : n ? p.name + ' has been told, not opened yet'
                   : !v.id || (!told && !sentTo) ? p.name + ' will be told when you save' : sentTo ? p.name + ' hasn’t been told' : p.name + ' has been told';
                 const act = !p.uid ? ['Yes, tell them', () => set({ people: v.people.map((q, i) => i === pi ? { ...q, name: mate.name, uid: mate.id } : q) })]
-                  : v.id && sentTo && !(n && (n.answer || n.read_at)) ? [n ? 'Send again' : 'Tell them', () => tell(p)] : null;
+                  : v.id && sentTo && !(n && n.answer === 'no') ? [n ? 'Send again' : 'Tell them', () => tell(p)] : null;
                 return (
                   <div key={pi} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 36, fontSize: 12.5, color: WM.ink2 }}>
                     <Ic d={n && (n.read_at || n.answer === 'yes') ? IP.check : IP.bell} size={14} c={n ? WM.olive2 : WM.ink3} sw={1.8} />
@@ -11754,7 +11875,7 @@ function VisitScreen({ place, visit, me, intake, pastPeople, onSave, onDelete, o
             </button>
           )}
           {evenNote && <span style={{ fontSize: 11.5, color: WM.ink3 }}>Shared dishes are split evenly between the people who had them.</span>}
-          {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. Photos are made small on your phone, and location details are taken off.</span>}
+          {photosOk && v.dishes.length > 0 && <span style={{ fontSize: 11.5, color: WM.ink3, lineHeight: 1.5 }}>Add a photo of anything you ate; it goes with that dish in your food log too. Tick “Include in review?” to show it in the review. People you add get the photos of the dishes with the visit. Photos are made small on your phone, and location details are taken off.</span>}
 
         {/* each person's meal */}
         {v.dishes.length > 0 && (
@@ -14585,6 +14706,7 @@ function SignedApp({ user }) {
   }, [user.id]);
 
   const links = useLinks(user, col, vs, intake, tables);
+  usePicsOnFoods(intake, vs);
   const org = {
     lists, tables, link: links,
     newList: async (name) => { const l = await window.socialApi.createList(name); await refreshLists(); return l; },
