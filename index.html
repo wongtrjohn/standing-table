@@ -5474,7 +5474,7 @@ function nutRec(k, prof) {
 //   'yes' (calories, protein, fluid), 'athletes' (carbs), or 'no'
 // why: plain-language summary of the evidence, by group; src: where it comes from
 const OMEGA_WHY = ['There’s no official amount for EPA or DHA alone. EFSA (Europe) gives 250 mg a day of the two together for healthy adults, so each starts at half of that: 125 mg.', 'Supplements: up to 5 g a day of EPA and DHA together is considered safe for adults (EFSA, US FDA). Ask your doctor first if you take blood thinners.'];
-const MIX_START = 'The goal starts at what one serving of a daily multivitamin (Enhanced Daily Mix) has; change it to suit you.';
+const MIX_START = 'The goal starts at what one serving of a high-strength daily multivitamin has; change it to suit you.';
 const AREDS_WHY = ['Plant pigments that collect in the eye. No recommended amount is set.', 'The goals start at the doses in the US National Eye Institute’s AREDS2 study: 10 mg lutein with 2 mg (2,000 µg) zeaxanthin. That was for people who already had macular degeneration, not a general recommendation.'];
 // Singapore's limits: the most a supplement for adults may have per day, in each nutrient's own unit
 // (HSA Health Supplements Guidelines, Rev. 020, Jan 2026, tables 4 and 5). These come first in the app;
@@ -5837,7 +5837,7 @@ function useIntake(user) {
       setEntries(e.data || []);
       setSaved(s.data || []);
       setWeights((w.data || []).map(r => ({ day: String(r.day).slice(0, 10), kg: Number(r.kg) })));
-      if (st.data && st.data.settings) { settingsRef.current = { ...INTAKE_DEFAULTS, ...st.data.settings }; setSettingsState(settingsRef.current); }
+      if (st.data && st.data.settings) { suppBase.current = st.data.settings.supps || null; settingsRef.current = { ...INTAKE_DEFAULTS, ...st.data.settings }; setSettingsState(settingsRef.current); }
       prefAdopt(user.id, st.data && st.data.settings ? st.data.settings.prefs : null, (prefs) => saveRef.current && saveRef.current({ prefs }));
       loadProducts((st.data && st.data.settings) || {});
     } catch (e) { fail('Could not load your intake', e); setEntries([]); }
@@ -6036,12 +6036,47 @@ function useIntake(user) {
     const { error } = await sb.from('weights').delete().eq('owner', user.id).eq('day', day);
     if (error) fail('Could not remove that weigh-in', error);
   };
-  const saveSettings = async (next) => {
-    const merged = { ...settingsRef.current, ...next };
-    settingsRef.current = merged;
-    setSettingsState(merged);
-    const { error } = await sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
-    if (error) fail('Could not save your trackers', error);
+  // One save at a time, and each one first reads the supplements as stored: a tick made on another
+  // device is never undone by this one saving a goal, or a tick of its own.
+  const setChain = React.useRef(Promise.resolve());
+  const suppBase = React.useRef(null), suppWait = React.useRef([]); // as stored, and changes not saved yet
+  const showSupps = () => setLocal({ ...settingsRef.current, supps: suppWait.current.reduce((x, f) => f(x), suppsOf({ supps: suppBase.current })) });
+  const storedSupps = async () => {
+    const { data, error } = await sb.from('intake_settings').select('settings').eq('owner', user.id).maybeSingle();
+    if (error) throw error;
+    return (data && data.settings && data.settings.supps) || null;
+  };
+  const putSettings = (merged) => sb.from('intake_settings').upsert({ owner: user.id, settings: merged, updated_at: new Date().toISOString() }, { onConflict: 'owner' });
+  const setLocal = (merged) => { settingsRef.current = merged; setSettingsState(merged); };
+  const saveSettings = (next) => {
+    setLocal({ ...settingsRef.current, ...next });
+    const run = setChain.current.then(async () => {
+      try { suppBase.current = await storedSupps(); } catch (e) {}
+      const { error } = await putSettings({ ...settingsRef.current, supps: suppBase.current || undefined });
+      showSupps();
+      if (error) fail('Could not save your trackers', error);
+    }).catch(e => fail('Could not save your trackers', e));
+    setChain.current = run;
+    return run;
+  };
+  // Your supplements and medicines (settings.supps). They're kept here, in a table only you can read,
+  // and never in the food log, your items, goals or anything shared. `fn` turns the old value into the new.
+  // It shows at once; a change that couldn't be saved is taken back.
+  const saveSupps = (fn) => {
+    suppWait.current.push(fn); showSupps();
+    const run = setChain.current.then(async () => {
+      let ok = false;
+      try {
+        const now = fn(suppsOf({ supps: await storedSupps() }));
+        const { error } = await putSettings({ ...settingsRef.current, supps: now });
+        if (error) throw error;
+        suppBase.current = now; ok = true;
+      } catch (e) { fail('Could not save your supplements', e); }
+      suppWait.current = suppWait.current.filter(f => f !== fn); showSupps();
+      return ok;
+    });
+    setChain.current = run;
+    return run;
   };
   saveRef.current = saveSettings;
   const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null, photo: r.photo || null });
@@ -6258,7 +6293,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -7045,6 +7080,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     });
   }, [goalSnap, setsSnap, intake.viewers && intake.viewers.map(x => x.viewer).join()]);
   const doneInvite = () => { try { localStorage.removeItem(INTAKE_PENDING_SET); } catch (e) {} setInvite(null); };
+  // supplements offered by a private link
+  const [suppAdd, setSuppAdd] = React.useState(() => { try { return decodeSupps(localStorage.getItem(SUPP_PENDING)); } catch (e) { return null; } });
   // changing or removing logged items, with Undo
   const [editRow, setEditRow] = React.useState(null);
   const [undo, setUndo] = React.useState(null); // { rows, label }
@@ -7101,6 +7138,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   // sharing your goals carries the sets you picked; sharing the summary again keeps them
   const addViewer = (p) => { const had = (intake.viewers || []).find(x => x.viewer === p.viewer); return intake.addViewer({ ...p, goals: intakeShareSnapshot(intake, p.goal ? p.setIds || [] : had && had.goal ? intakeSharedSetIds(had.goals) : null) }); };
   if (screen && screen.kind === 'log') return <IntakeLog intake={intake} day={viewDay} slot={screen.slot} initialTab={screen.tab} onClose={() => setScreen(null)} onAdded={(sl) => { setScreen(null); setOpenSlot(sl); flash(sl); }} />;
+  if (screen && screen.kind === 'supps') return <SuppScreen intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'shares') { const goals = intakeShareSnapshot(intake); return <IntakeSharesScreen intake={{ ...intake, addShare: (p) => intake.addShare({ ...p, goals }), addViewer }} onShareNew={() => setScreen({ kind: 'share', from: 'shares' })} onClose={() => setScreen(null)} />; }
@@ -7376,6 +7414,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
           <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={16} c={WM.honey2} sw={1.8} /></span>
         </button>
       </div>
+      <div style={{ padding: '10px 16px 0' }}><SuppCard intake={intake} onOpen={() => setScreen({ kind: 'supps' })} /></div>
       <div style={{ paddingTop: 18 }}>
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
         <IntakeDaySummary intake={intake} placesApi={placesApi} day={viewDay} rows={dayRows} isToday={isToday} onLinks={() => setScreen({ kind: 'shares' })} />
@@ -7384,6 +7423,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
+      {!invite && suppAdd && <SuppInvite intake={intake} items={suppAdd} onDone={(ok) => { try { localStorage.removeItem(SUPP_PENDING); } catch (e) {} setSuppAdd(null); if (ok) setScreen({ kind: 'supps' }); }} />}
       {prodDraft && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
           <ProductEditor product={prodDraft} noAdd uid={intake.uid} photosOk={intake.productPhotosOk} canShare={intake.productsShared} onClose={() => setProdDraft(null)}
@@ -7713,22 +7753,6 @@ const PRODUCT_SAMPLES = [
     id: 'sample-water', sample: true, name: 'Water', brand: '', serving: '1 glass · 250 ml',
     n: { kcal: 0, fluid: 250 },
     note: 'For counting fluid. Change the serving to suit your glass or bottle.',
-  },
-  {
-    id: 'sample-omegarx', sample: true, core: true, name: 'OmegaRx Fish Oil (Dr. Sears Zone)', brand: 'Zone Labs', serving: '4 capsules',
-    aliases: ['OmegaRx'],
-    n: { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 },
-    note: 'From the bottle’s Supplement Facts, per serving of 4 capsules, as printed (22 Dec 2026). Protein is printed as “<1 g” (2% of the daily value) and counted as 1 g. Saturated fat, carbs and sodium aren’t listed, so they stay blank. Online, a shop lists the same amounts; the older OmegaRx 2 is a different product, with 3,000 mg of EPA and DHA.',
-  },
-  {
-    id: 'sample-daily-mix', sample: true, core: true, name: 'Enhanced Daily Mix', brand: 'Physician’s Series', serving: '2 capsules',
-    n: { vita: 1500, vitc: 470, vitd: 50, vite: 67, b1: 75, b2: 50, niacin: 50, b6: 75, folate: 680, b12: 300, biotin: 300, panto: 50, iodine: 150, magnesium: 100, zinc: 25, selenium: 200, manganese: 2, chromium: 200, molybdenum: 100, boron: 3, inositol: 50, lipoic: 25, mixtoc: 20, quercetin: 5, lutein: 5, zeaxanthin: 155, apigenin: 5, lycopene: 1 },
-    note: 'From the bottle’s Supplement Facts, per serving of 2 capsules, as printed (22 Dec 2026). The bottle says 1 capsule twice a day after food. Two unit changes: vitamin A 5,000 IU × 0.3 = 1,500 µg (the same for its retinol and its beta-carotene); vitamin D 2,000 IU ÷ 40 = 50 µg. Niacin is in NE and folate in DFE, as printed. Quercetin is the 5 mg inside a 14 mg Bio-Quercetin blend (with 4 mg galactomannans); lutein and zeaxanthin are inside 11.12 mg of marigold extract. Calories aren’t listed, so they stay blank. This brand isn’t listed online, so the bottle is the only source.',
-  },
-  {
-    id: 'sample-le-d3-25', sample: true, core: true, name: 'Vitamin D3 25 mcg (1,000 IU)', brand: 'Life Extension', serving: '1 softgel',
-    n: { vitd: 25 },
-    note: 'From the bottle’s Supplement Facts, per serving of 1 softgel, as printed (22 Dec 2026): 25 mcg as cholecalciferol, 125% of the US daily value. The maker’s label online says the same. Nothing else is listed, so calories and the rest stay blank.',
   },
 ];
 function intakeProducts(intake) {
@@ -8239,9 +8263,206 @@ function BarcodeCam({ onCode, onClose }) {
   );
 }
 
+// ── Supplements and medicines ─────────────────────────────────────────────
+// A list of your own, apart from food: settings.supps = { items, log: { day: { id: servings } } }.
+// Only you can read it. It isn't in the food log, Items, goals, summaries or anything shared, and no
+// product here is built into the app: this code is public, so what anyone takes never goes in it.
+const SUPP_PENDING = 'st7-pending-supps', SUPP_MAX = 40, SUPP_KEEP_DAYS = 400;
+function suppsOf(st) { const x = (st && st.supps) || {}; return { items: Array.isArray(x.items) ? x.items : [], log: x.log && typeof x.log === 'object' ? x.log : {} }; }
+function suppTick(sp, day, id, qty) {
+  const log = {}, from = addDays(todayISO(), -SUPP_KEEP_DAYS);
+  Object.keys(sp.log).forEach(d => { if (d >= from) log[d] = sp.log[d]; });
+  const row = { ...(log[day] || {}) };
+  if (qty > 0) row[id] = qty; else delete row[id];
+  if (Object.keys(row).length) log[day] = row; else delete log[day];
+  return { ...sp, log };
+}
+function suppTotals(sp, day) {
+  const t = {}, row = sp.log[day] || {};
+  sp.items.forEach(p => { if (row[p.id] && !p.med) Object.keys(p.n || {}).forEach(k => { if (NUT[k]) t[k] = (t[k] || 0) + p.n[k] * row[p.id]; }); });
+  return t;
+}
+// one that came by link or from the form: only what's expected, within limits
+function cleanSupp(x) {
+  if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim()) return null;
+  const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
+  const n = {};
+  if (!x.med) Object.keys(x.n && typeof x.n === 'object' ? x.n : {}).forEach(k => { const v = Number(x.n[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = v; });
+  return { name: str(x.name, 120), brand: str(x.brand, 80), serving: str(x.serving, 80), note: str(x.note, 1000), url: /^https:\/\/www\.healthhub\.sg\/[\w\/-]+$/.test(x.url || '') ? x.url : '', med: !!x.med, n };
+}
+const suppKey = (p) => foodKey(p.name) + '|' + foodKey(p.brand);
+function suppAddAll(sp, list, ids) {
+  const have = {}; sp.items.forEach(p => { have[suppKey(p)] = 1; });
+  return { ...sp, items: sp.items.concat(list.map((p, i) => ({ ...p, id: ids[i] })).filter(p => !have[suppKey(p)] && (have[suppKey(p)] = 1))).slice(0, SUPP_MAX) };
+}
+const suppId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// /?supps#supps=…: the list is after the #, so it's never sent to a server
+function decodeSupps(str) {
+  try {
+    if (!str || str.length > 20000) return null;
+    const raw = JSON.parse(decodeURIComponent(escape(atob(String(str).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)))));
+    const out = (Array.isArray(raw) ? raw : []).slice(0, SUPP_MAX).map(cleanSupp).filter(Boolean);
+    return out.length ? out : null;
+  } catch (e) { return null; }
+}
+// keep it through signing in, and take it out of the address (and so the history) at once
+function takeSuppLink() {
+  try {
+    const m = window.location.hash.match(/^#supps=([\w-]+)$/);
+    if (m) localStorage.setItem(SUPP_PENDING, m[1]);
+    if (m || /[?&]supps\b/.test(window.location.search)) window.history.replaceState({}, '', '/');
+  } catch (e) {}
+}
+function SuppInvite({ intake, items, onDone }) {
+  const [busy, setBusy] = React.useState(false);
+  const have = {}; suppsOf(intake.settings).items.forEach(p => { have[suppKey(p)] = 1; });
+  const fresh = items.filter(p => !have[suppKey(p)]);
+  const add = async () => { if (busy) return; setBusy(true); const ids = fresh.map(suppId); const ok = await intake.saveSupps(sp => suppAddAll(sp, fresh, ids)); setBusy(false); if (ok) onDone(true); };
+  return (
+    <WSheet fixed title="Add to your supplements?" onClose={() => onDone(false)}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <SuppPrivate />
+        {items.map((p, i) => <div key={i} style={{ padding: '10px 12px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}><SuppName p={p} extra={have[suppKey(p)] ? 'already in your list' : ''} /></div>)}
+        {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
+        <WPill onClick={fresh.length ? add : () => onDone(true)} disabled={busy}>{busy ? 'Adding…' : fresh.length ? 'Add ' + (fresh.length === 1 ? 'it' : 'all ' + fresh.length) : 'Open my supplements'}</WPill>
+        <WPill kind="ghost" onClick={() => onDone(false)}>Not now</WPill>
+      </div>
+    </WSheet>
+  );
+}
+function SuppPrivate() {
+  return <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 16, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.lock} size={17} c={WM.olive2} sw={1.9} /><span><strong style={{ color: WM.olive2 }}>Only you can see this.</strong> It’s kept apart from your food log, goals and anything you share.</span></div>;
+}
+function SuppName({ p, extra }) {
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <span style={{ fontSize: 14.5, fontWeight: 600, color: WM.ink, lineHeight: 1.3 }}>{p.name}{p.med && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2, whiteSpace: 'nowrap' }}>medicine</span>}</span>
+      <span style={{ fontSize: 12, color: WM.ink3 }}>{[p.brand, p.serving, extra].filter(Boolean).join(' · ')}</span>
+    </span>
+  );
+}
+// no names on the card, so nothing shows over your shoulder or in a screenshot of the day
+function SuppCard({ intake, onOpen }) {
+  const sp = suppsOf(intake.settings), row = sp.log[todayISO()] || {};
+  const n = sp.items.length, done = sp.items.filter(p => row[p.id]).length;
+  const line = !n ? 'A private list, apart from your food. Only you can see it.' : done === n ? 'All ' + n + ' taken today. Only you can see this.' : done + ' of ' + n + ' taken today. Only you can see this.';
+  return (
+    <button onClick={onOpen} aria-label={'Supplements. ' + line} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.oliveT, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+      <span style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.capsule} size={20} c={WM.olive2} /></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>Supplements</span>
+        <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.35 }}>{line}</span>
+      </span>
+      <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.lock} size={16} c={WM.olive2} sw={1.8} /></span>
+    </button>
+  );
+}
+function SuppScreen({ intake, onClose }) {
+  const today = todayISO();
+  const [day, setDay] = React.useState(today);
+  const [sel, setSel] = React.useState(null);   // the one whose details are open
+  const [edit, setEdit] = React.useState(null); // the one being changed, or {} for a new one
+  const [sure, setSure] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const sp = suppsOf(intake.settings), row = sp.log[day] || {};
+  const tick = (p) => { flHaptic && flHaptic(); const on = !!row[p.id]; intake.saveSupps(x => suppTick(x, day, p.id, on ? 0 : 1)); };
+  const open = sp.items.find(p => p.id === sel);
+  // ones logged as food before this list existed: friends can see those in a shared summary
+  const byName = {}; sp.items.forEach(p => { byName[foodKey(p.name)] = p.id; });
+  const old = (intake.entries || []).filter(r => byName[foodKey(r.name)]);
+  const move = async () => {
+    if (busy) return; setBusy(true);
+    const ok = await intake.saveSupps(x => old.reduce((a, r) => { const d = String(r.day).slice(0, 10), id = byName[foodKey(r.name)]; return suppTick(a, d, id, ((a.log[d] || {})[id] || 0) + (Number(r.qty) || 1)); }, x));
+    if (ok) await intake.removeEntries(old.map(r => r.id));
+    setBusy(false);
+  };
+  const tot = suppTotals(sp, day), keys = NUTS.map(d => d.k).filter(k => tot[k] > 0);
+  const over = (k) => HSA_MAX[k] != null && tot[k] > HSA_MAX[k] + 1e-6;
+  const lim = (k) => HSA_MAX[k] % 1 ? String(HSA_MAX[k]) : fmtInt(HSA_MAX[k]);
+  const list = keys.filter(over).concat(keys.filter(k => !over(k)));
+  const card = { background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line };
+  const last = (p, n) => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1)).map(d => ({ d, on: !!(sp.log[d] || {})[p.id] }));
+  return (
+    <div className="fl" style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title="Supplements" right={<WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ minHeight: 40, fontSize: 14, padding: '0 14px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>} />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <SuppPrivate />
+        {intake.error && <div role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
+        {old.length > 0 && (
+          <div style={{ padding: 14, borderRadius: 18, background: WM.honeyT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>
+            <span>{old.length === 1 ? 'One of these is' : old.length + ' of these are'} in your food log, where people you share your summary with can see {old.length === 1 ? 'it' : 'them'}. Moving {old.length === 1 ? 'it' : 'them'} here also takes {old.length === 1 ? 'it' : 'them'} out of that day’s food totals.</span>
+            <WPill kind="olive" onClick={move} disabled={busy} style={{ minHeight: 44, fontSize: 14 }}>{busy ? 'Moving…' : 'Move ' + (old.length === 1 ? 'it' : 'all ' + old.length) + ' here'}</WPill>
+          </div>
+        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <WRound onClick={() => setDay(addDays(day, -1))} label="Day before"><Ic d={IP.back} size={16} c={WM.ink2} /></WRound>
+          <span aria-live="polite" style={{ flex: 1, textAlign: 'center', fontFamily: WM_SERIF, fontWeight: 600, fontSize: 19 }}>{day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : dayLabel(day)}</span>
+          {day < today ? <WRound onClick={() => setDay(addDays(day, 1))} label="Day after"><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Ic d={IP.back} size={16} c={WM.ink2} /></span></WRound> : <span style={{ width: 44 }} />}
+        </div>
+        {!sp.items.length && <div style={{ ...card, padding: 18, fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>Nothing here yet. Tap Add for a supplement or medicine you take, then tick it off each day.</div>}
+        {sp.items.map(p => {
+          const on = !!row[p.id];
+          return (
+            <div key={p.id} style={{ ...card, display: 'flex', alignItems: 'stretch', background: on ? WM.oliveT : WM.card }}>
+              <button onClick={() => tick(p)} role="checkbox" aria-checked={on} aria-label={p.name + (on ? ', taken' : ', not taken')} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 64, padding: '10px 4px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                <span style={{ width: 30, height: 30, borderRadius: 15, background: on ? WM.olive : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={15} c={WM.cream} sw={2.4} />}</span>
+                <SuppName p={p} extra={on && row[p.id] !== 1 ? '× ' + Math.round(row[p.id] * 100) / 100 : ''} />
+              </button>
+              <button onClick={() => { setSel(p.id); setSure(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, minWidth: 64, padding: '0 14px', fontSize: 13, fontWeight: 600, color: WM.clay2 }}>About</button>
+            </div>
+          );
+        })}
+        {list.length > 0 && (
+          <section aria-label="From these supplements" style={{ ...card, padding: 14, display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <h2 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 19 }}>{day === today ? 'From supplements today' : 'From supplements that day'}</h2>
+            {list.map(k => (
+              <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                <NutWell k={k} />
+                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}><span>{NUT[k].label}</span>{over(k) && <span style={{ fontSize: 12, color: WM.rose, fontWeight: 600 }}>Over Singapore’s limit of {lim(k)} {NUT[k].u}</span>}</span>
+                <span style={{ fontWeight: 600, color: over(k) ? WM.rose : WM.ink, whiteSpace: 'nowrap' }}>{fmtAmt(tot[k], k)} {NUT[k].u}</span>
+              </div>
+            ))}
+            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5 }}>The limits are HSA’s daily maximums for adult supplements; food isn’t counted. A doctor may advise more. Ask your doctor or pharmacist about anything over. <a href={SRC.hsa[1]} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2 }}>HSA guidelines ↗</a></span>
+          </section>
+        )}
+      </div>
+      {open && !edit && (
+        <WSheet fixed title={open.name} onClose={() => setSel(null)}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>
+            <span>{[open.med ? 'Medicine' : 'Supplement', open.brand, open.serving].filter(Boolean).join(' · ')}</span>
+            <div>
+              <div style={{ fontWeight: 600, color: WM.ink, marginBottom: 6 }}>Taken {last(open, 30).filter(x => x.on).length} of the last 30 days</div>
+              <div role="img" aria-label="The last 14 days, today on the right" style={{ display: 'flex', gap: 4 }}>{last(open, 14).map(x => <span key={x.d} style={{ flex: 1, height: 18, borderRadius: 6, background: x.on ? WM.olive : WM.track }} />)}</div>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>The last 14 days, today on the right.</span>
+            </div>
+            {Object.keys(open.n || {}).length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '5px 12px' }}>{NUTS.filter(d => open.n[d.k] != null).map(d => <React.Fragment key={d.k}><span>{d.label}</span><span style={{ fontWeight: 600, color: WM.ink }}>{fmtAmt(open.n[d.k], d.k)} {d.u}</span></React.Fragment>)}</div>}
+            {open.note && <span style={{ whiteSpace: 'pre-line' }}>{open.note}</span>}
+            {open.url && <a href={open.url} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>Read more on HealthHub ↗</a>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <WPill kind="soft" onClick={() => setEdit(open)} style={{ flex: 1, fontSize: 14.5 }}>Edit</WPill>
+              <WPill kind="ghost" onClick={() => { if (!sure) { setSure(true); return; } const id = open.id; setSel(null); intake.saveSupps(x => ({ ...x, items: x.items.filter(p => p.id !== id), log: Object.keys(x.log).reduce((a, d) => { const r = { ...x.log[d] }; delete r[id]; if (Object.keys(r).length) a[d] = r; return a; }, {}) })); }} style={{ flex: 1, fontSize: 14.5, color: WM.rose }}>{sure ? 'Remove it and its history?' : 'Remove'}</WPill>
+            </div>
+          </div>
+        </WSheet>
+      )}
+      {edit && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
+          <ProductEditor supp noAdd product={edit.id ? edit : null} onClose={() => setEdit(null)} onSave={async (out) => {
+            const p = { ...cleanSupp({ ...out, url: edit.url }), id: edit.id || suppId() };
+            const ok = await intake.saveSupps(x => ({ ...x, items: x.items.some(y => y.id === p.id) ? x.items.map(y => y.id === p.id ? p : y) : x.items.concat([p]).slice(0, SUPP_MAX) }));
+            if (ok) setEdit(null);
+          }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 // ── the product editor ───────────────────────────────────────────────────
-function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, photosOk, noAdd }) {
+function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, photosOk, noAdd, supp }) {
   const p0 = product || {};
+  const [med, setMed] = React.useState(!!p0.med);
   // its picture: one photo, shown whenever you log it (the same file each time)
   const [photo, setPhoto] = React.useState(p0.photo || null);
   const photoRef = React.useRef(photo); photoRef.current = photo;
@@ -8293,12 +8514,13 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   };
   const n = {};
   Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = v; });
-  const ok = name.trim() && Object.keys(n).some(k => n[k] != null) && !photoBusy; // a supplement may list no calories
+  const ok = name.trim() && (supp || Object.keys(n).some(k => n[k] != null)) && !photoBusy; // a supplement may list no calories, a medicine nothing
   const save = (andAdd) => {
     if (!ok) return;
     savedRef.current = true;
     const out = { shared: canShare ? shared : false, id: copy || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim().slice(0, 120), brand: brand.trim().slice(0, 80), serving: serving.trim().slice(0, 80), barcode: barcode.replace(/\D/g, '').slice(0, 14), note: note.trim().slice(0, 1000), n };
     if (p0.sample) out.fromSample = p0.id; else if (p0.fromSample && !p0.by) out.fromSample = p0.fromSample;
+    if (supp) { out.med = med; if (med) out.n = {}; }
     out.photo = photo && photo.t ? { id: photo.id, t: photo.t, f: photo.f } : null;
     onSave(out, andAdd);
   };
@@ -8374,11 +8596,18 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
               <span style={{ flex: 1, fontSize: 12, color: WM.ink3, lineHeight: 1.45 }}>{photo ? 'Shown every time you log it — the same picture, nothing uploaded again.' : 'A picture of the pack or what it looks like. It shows every time you log it.'}</span>
             </div>
           )}
-          <WInput value={name} onChange={setName} placeholder="Item name, e.g. Ensure Plus (vanilla)" label="Item name" />
+          <WInput value={name} onChange={setName} placeholder={supp ? 'Name and strength, as on the pack' : 'Item name, e.g. Ensure Plus (vanilla)'} label="Item name" />
+          {supp && (
+            <button role="switch" aria-checked={med} onClick={() => setMed(v => !v)} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '6px 4px', textAlign: 'left' }}>
+              <span style={{ width: 42, height: 26, borderRadius: 13, background: med ? WM.olive : WM.track, position: 'relative', flexShrink: 0, transition: 'background .15s' }}><span style={{ position: 'absolute', top: 3, left: med ? 19 : 3, width: 20, height: 20, borderRadius: 10, background: WM.cream, transition: 'left .15s' }} /></span>
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}><span style={{ fontSize: 14, fontWeight: 600, color: WM.ink }}>It’s a medicine</span><span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.4 }}>Ticked off each day, with no nutrients to count.</span></span>
+            </button>
+          )}
           <div style={{ display: 'flex', gap: 8 }}>
             <WInput value={brand} onChange={setBrand} placeholder="Brand or place" label="Brand" />
-            <WInput value={serving} onChange={setServing} placeholder="Serving, e.g. 1 bottle · 200 ml" label="One serving" />
+            <WInput value={serving} onChange={setServing} placeholder={supp ? 'Each time, e.g. 1 tablet' : 'Serving, e.g. 1 bottle · 200 ml'} label="One serving" />
           </div>
+          {!(supp && med) && <>
           <span style={{ fontSize: 12.5, color: WM.ink2 }}>Nutrients for <strong>one serving</strong>. Blank means unknown.</span>
           <div style={{ margin: '0 -9px' }}><NutNumGrid keys={NUTS.map(d => d.k)} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -8386,6 +8615,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
             <WInput value={per100} onChange={setPer100} inputMode="decimal" label="Serving size in grams or ml" placeholder="237" style={{ width: 74, flex: '0 0 auto', minHeight: 38 }} />
             <WPill kind="soft" onClick={scaleFrom100} disabled={!(parseFloat(per100) > 0)} style={{ minHeight: 38, fontSize: 13, padding: '0 14px' }}>Scale</WPill>
           </div>
+          </>}
           <textarea value={note} onChange={e => setNote(e.target.value)} aria-label="Source or note" placeholder="Source or note (optional)" rows={3} style={{ width: '100%', boxSizing: 'border-box', borderRadius: 14, border: '1.5px solid ' + WM.line, background: WM.card, fontFamily: WM_SANS, fontSize: 13.5, color: WM.ink2, padding: '10px 12px', outline: 'none', resize: 'vertical', lineHeight: 1.45 }} />
           {canShare && (
             <button role="switch" aria-checked={shared} onClick={() => setShared(v => !v)} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '6px 4px', textAlign: 'left' }}>
@@ -8397,17 +8627,17 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   );
   return (
     <div className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={p0.by ? 'Shared item' : p0.id && !p0.sample ? 'Edit item' : p0.sample ? (p0.core ? 'Built-in item' : 'Sample item') : 'New item'} backLabel="Back to log" />
+      <WTop onBack={onClose} title={supp ? (p0.id ? 'Edit' : 'New supplement or medicine') : p0.by ? 'Shared item' : p0.id && !p0.sample ? 'Edit item' : p0.sample ? (p0.core ? 'Built-in item' : 'Sample item') : 'New item'} backLabel={supp ? 'Back to supplements' : 'Back to log'} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {p0.sample && <div style={{ fontSize: 12.5, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{p0.core ? 'Built in. Saving it makes it yours' : 'A sample. Saving it makes it yours'}, so you can correct it from your own pack.</div>}
         {p0.by && <div style={{ fontSize: 12.5, color: WM.olive2, background: WM.oliveT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{'Shared by ' + p0.by + '. Saving makes your own copy; theirs stays as it is.'}</div>}
 
-        {p0.id || p0.name ? <>{formCard}{fastFill}</> : <>{fastFill}{formCard}</>}
+        {supp ? <>{formCard}{!med && fastFill}</> : p0.id || p0.name ? <>{formCard}{fastFill}</> : <>{fastFill}{formCard}</>}
       </div>
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', gap: 8, alignItems: 'center' }}>
         {onDelete && (p0.id) && <button onClick={() => { if (confirmDel) onDelete(p0); else setConfirmDel(true); }} aria-label={confirmDel ? 'Tap again to remove this item' : 'Remove this item'} style={{ ...wBtn, minHeight: 46, minWidth: 46, padding: '0 8px', borderRadius: 23, fontSize: 13, fontWeight: 600, color: WM.clay2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{confirmDel ? 'Remove?' : <Ic d={IP.trash} size={17} c={WM.ink3} />}</button>}
         {!noAdd && <WPill kind="ghost" onClick={() => save(false)} disabled={!ok} style={{ flex: '0 0 auto', fontSize: 14.5 }}>Save</WPill>}
-        {noAdd ? <WPill onClick={() => save(false)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.box} size={16} c={WM.cream} sw={2} />Save item</WPill>
+        {noAdd ? <WPill onClick={() => save(false)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={supp ? IP.lock : IP.box} size={16} c={WM.cream} sw={2} />{supp ? 'Save' : 'Save item'}</WPill>
           : <WPill onClick={() => save(true)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Save & add 1</WPill>}
       </div>
     </div>
@@ -12297,7 +12527,7 @@ function DishNumbers({ intake, initial, current, onPick, onEdit, shareNote }) {
   );
 }
 
-Object.assign(window, { useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishAdder, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, IntakeLog, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WScoreRow, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── your private journal (Phase 5 behavior, with the table switcher) ──────
@@ -14986,7 +15216,7 @@ function SignedApp({ user }) {
       if (u.searchParams.has('set')) { u.searchParams.delete('set'); window.history.replaceState({}, '', u); }
     } catch (e) {}
     let waiting = null;
-    try { waiting = localStorage.getItem('st7-pending-set'); } catch (e) {}
+    try { waiting = localStorage.getItem('st7-pending-set') || localStorage.getItem('st7-pending-supps'); } catch (e) {}
     if (waiting) setTab('intake');
   }, [user.id]);
 
@@ -15184,6 +15414,7 @@ function App() {
   // remember a ?join=CODE invite immediately, so it survives the
   // magic-link round trip (the email link comes back without the param)
   React.useEffect(() => {
+    window.takeSuppLink();
     const code = new URLSearchParams(window.location.search).get('join');
     if (code) { try { localStorage.setItem('st7-pending-join', code.toUpperCase()); } catch (e) {} }
     // a shared goal set (?set=…) waits the same way

@@ -1,22 +1,31 @@
 ---
 name: add-product-comprehensively
-description: Add a packaged food, drink or supplement to The Standing Table's built-in catalogue from photos of its pack. Use when the user sends a photo of a product or its label and wants it added, or says "do the same for this", "add this product" or "add product comprehensively".
+description: Add a packaged food or drink to The Standing Table's built-in catalogue, or a supplement or medicine to the user's private Supplements list, from photos of the pack. Use when the user sends a photo of a product or its label and wants it added, or says "do the same for this", "add this product" or "add product comprehensively".
 ---
 
 # Add product comprehensively
 
-Photos of a pack in; a checked built-in item out, with every number on the label, live.
+Photos of a pack in; a checked item out, with every number on the label. **Food and drink** become a built-in item, live. **Supplements and medicines** go to the user's private Supplements list and never into the repository, which is public.
 
 ## Rules from the user
 
 1. **The photo wins.** Take every number from the photo. Where a website differs, keep the photo's number and say so, in the item's `note` and in the reply.
 2. **Name it from an internet search**: the maker's or a shop's name for exactly that product and version. If it isn't sold online, use the name on the pack and say that.
 3. **The full serving on the label is the default**: `serving` is what the label's column is for ("4 capsules"), and `n` is for all of it.
-4. **It's a catalogue item**: an entry in `PRODUCT_SAMPLES` with `core: true` (no "sample" tag), not a logged food.
+4. **Food and drink are catalogue items**: an entry in `PRODUCT_SAMPLES` with `core: true` (no "sample" tag), not a logged food.
 5. **Add everything on the label.** A nutrient the app doesn't track yet becomes a new one.
 6. **Check official guidance for every new nutrient**, and explain the recommendation in the app like the others.
 7. **Singapore's limits are the ones to use.** Compare with the Health Sciences Authority (HSA) maximums in `HSA_MAX`. Mention US or European limits only where HSA has none, or when they are much stricter and say why it matters.
 8. **Push it live** when the tests pass, unless something looks risky.
+
+## Supplements and medicines
+
+Private, separate and not shareable: `settings.supps`, shown on the Supplements screen in Intake. Never put a product's name, or that the user takes it, in code, tests, notes, commits, branch names or pull requests.
+
+1. Read and check the pack as in steps 1–3. A new nutrient still goes into the app (step 4), tested with an invented product.
+2. Write the list in the scratchpad: `[{ name, brand, serving, n, note, med, url }]`. A medicine has `med: true` and no `n`; `url` is its page on www.healthhub.sg.
+3. Make the link: `node .claude/skills/add-product-comprehensively/supp-link.cjs list.json`. Open it once against the built app to check it, then give it to the user in the chat only. Tapping it asks before adding, and skips what's already there. The list is after the `#`, so it isn't sent to a server.
+4. In the reply, for supplements: totals with the rest of their list against HSA's limits. For medicines: what HealthHub says to avoid. Suggest asking the doctor or pharmacist; never advise on dose or stopping.
 
 ## Steps
 
@@ -41,9 +50,9 @@ Photos of a pack in; a checked built-in item out, with every number on the label
    - A long name needs a break in `NUT_BREAK`.
    - Official sources: HSA for limits, NIH ODS health professional fact sheets, EFSA's upper-level summary, HealthHub's RDA page. If a page is blocked, search with `allowed_domains`.
 5. **Other built-ins**: if their checked labels (`tests/e2e/24-labels.cjs`) list the new nutrient, fill it in there too.
-6. **Test**: extend `tests/e2e/33-supplements.cjs` with the item's numbers, the label text pasted in, and logging one serving. Look at a screenshot. Then run every test.
+6. **Test**: check the item's numbers, the label text pasted in, and logging one serving (`tests/e2e/33-supplements.cjs` shows how). Look at a screenshot. Then run every test.
 7. **Go live** with a pull request, merged once its checks pass.
-8. **Reply** with the numbers added, what differed online, anything left blank or converted, and any nutrient over Singapore's HSA limit, on its own or together with the other supplements in the catalogue, for the daily dose on the pack. HSA's limits are for supplements only, so don't add food. State the limit and suggest asking their doctor or pharmacist; don't tell them to stop.
+8. **Reply** with the numbers added, what differed online, anything left blank or converted, and any supplement nutrient over Singapore's HSA limit, on its own or together with the others in their list, for the daily dose on the pack. HSA's limits are for supplements only, so don't add food. State the limit and suggest asking their doctor or pharmacist; don't tell them to stop.
 
 ## Privacy
 
