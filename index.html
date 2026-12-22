@@ -6513,7 +6513,7 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
   const found = intakeItemFinder(intake)(liveRow);
   const ofItem = found && !found.sample && !found.by && !isBuiltIn(found.name) && srcName(liveRow.src) === 'Item' ? found : null;
   const [alsoItem, setAlsoItem] = React.useState(true);
-  const box = { width: '100%', minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
+  const box = { width: '100%', minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 6px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
   return (
     <WSheet onClose={onClose} title="Change this item" fixed>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -8142,19 +8142,11 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
           )}
           <WInput value={name} onChange={setName} placeholder="Item name, e.g. Ensure Plus (vanilla)" label="Item name" />
           <div style={{ display: 'flex', gap: 8 }}>
-            <WInput value={brand} onChange={setBrand} placeholder="Brand" label="Brand" />
+            <WInput value={brand} onChange={setBrand} placeholder="Brand or place" label="Brand" />
             <WInput value={serving} onChange={setServing} placeholder="Serving, e.g. 1 bottle · 200 ml" label="One serving" />
           </div>
           <span style={{ fontSize: 12.5, color: WM.ink2 }}>Nutrients for <strong>one serving</strong>. Blank means unknown.</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-            {NUTS.map(d => (
-              <label key={d.k} style={{ display: 'flex', alignItems: 'center', gap: 6, background: WM.bg, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + (d.k === 'kcal' ? WM.track : WM.line), padding: '0 10px', minHeight: 42 }}>
-                <span style={{ fontSize: 12, color: WM.ink3, flex: '0 0 auto', maxWidth: 88, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.k === 'kcal' ? 'Calories' : d.label}</span>
-                <input value={vals[d.k] || ''} onChange={e => setVals(v => ({ ...v, [d.k]: e.target.value }))} inputMode="decimal" aria-label={d.label + ' in ' + d.u} placeholder="—" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', textAlign: 'right', fontFamily: WM_MONO, fontSize: 13.5, outline: 'none', color: WM.ink }} />
-                <span style={{ fontSize: 11, color: WM.faint }}>{d.u}</span>
-              </label>
-            ))}
-          </div>
+          <div style={{ margin: '0 -9px' }}><NutNumGrid keys={NUTS.map(d => d.k)} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, color: WM.ink2 }}>Typed it per 100 g/ml? One serving is</span>
             <WInput value={per100} onChange={setPer100} inputMode="decimal" label="Serving size in grams or ml" placeholder="237" style={{ width: 74, flex: '0 0 auto', minHeight: 38 }} />
@@ -8645,16 +8637,7 @@ function QuickAdd({ onAdd, initialName }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <WInput value={name} onChange={setName} placeholder="What was it? e.g. Chicken rice, less rice" label="Food name" />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-        {keys.map(k => (
-          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, background: WM.card, borderRadius: 14, boxShadow: 'inset 0 0 0 1.5px ' + (k === 'kcal' ? WM.track : WM.line), padding: '0 10px', minHeight: 44 }}>
-            <Ic d={IP[NUT[k].icon]} size={14} c={nutTone(k).ink} />
-            <span style={{ fontSize: 12, color: WM.ink3, flex: '0 0 auto' }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].label}</span>
-            <input value={vals[k] || ''} onChange={e => setVals(v => ({ ...v, [k]: e.target.value }))} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', textAlign: 'right', fontFamily: WM_MONO, fontSize: 13.5, outline: 'none', color: WM.ink }} />
-            <span style={{ fontSize: 11, color: WM.faint }}>{NUT[k].u}</span>
-          </label>
-        ))}
-      </div>
+      <div style={{ margin: '0 0' }}><NutNumGrid keys={keys} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const x = e.target.value; setVals(v => ({ ...v, [k]: x })); }} inputMode="decimal" aria-label={NUT[k].label + ' in ' + NUT[k].u} placeholder="—" style={{ width: '100%', minWidth: 0, minHeight: 40, boxSizing: 'border-box', borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 5px', fontFamily: WM_MONO, fontSize: 13.5, color: WM.ink, outline: 'none' }} />} /></div>
       <button onClick={() => setMore(m => !m)} style={{ ...wBtn, alignSelf: 'flex-start', minHeight: 36, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{more ? 'Fewer nutrients' : 'More nutrients (vitamins, minerals)'}</button>
       <WPill onClick={add} disabled={!ok}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Add to the list below</WPill>
       <span style={{ fontSize: 11.5, color: WM.ink3 }}>Blank stays blank — it shows as “—”, never as zero.</span>
@@ -11785,7 +11768,7 @@ function DishNutEdit({ current, shareNote, onSave }) {
   const main = ['kcal', 'fluid', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
   const [more, setMore] = React.useState(false);
   const keys = more ? NUTS.map(x => x.k) : main.concat(Object.keys(vals).filter(k => NUT[k] && !main.includes(k)));
-  const box = { width: 76, minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 8px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
+  const box = { width: 76, minHeight: 40, borderRadius: 10, border: '1.5px solid ' + WM.line, background: WM.card, textAlign: 'right', padding: '0 6px', fontFamily: WM_MONO, fontSize: 14, boxSizing: 'border-box' };
   const save = () => {
     const base = {};
     Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) base[k] = Math.round(v * 100) / 100; });
