@@ -29,6 +29,7 @@ const seed = `(() => {
 })();`;
 (async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
+  await pg.route(/supabase\.co\/storage\/v1\/object\/public\/photos\//, r => r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/gif' }, body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
   await pg.locator('[data-tour=tab-intake]').click();
   await pg.waitForFunction(() => { const s = window.__db.intake_settings && window.__db.intake_settings.find(x => x.owner === 'me'); return s && s.settings.itemVersions; }, null, { timeout: 10000 }); await W();
   let p = await db(() => __db.products); const by = (n) => p.filter(x => x.name === n);

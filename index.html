@@ -6968,14 +6968,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   // a logged item's photos from its review: the visit's photos of the dish with the same
   // name (any not tagged to a dish sit on the visit's first item)
   const reviewPhotosFor = (r, slotRows) => {
-    if (!r.visit_id) return [];
-    const v = (visits || []).find(x => x.id === r.visit_id);
-    const list = (v && v.photos) || [];
-    if (!list.length) return [];
-    const nm = (x) => String(x || '').trim().toLowerCase();
-    const dishes = (v.dishes || []).map(d => nm(d.name));
-    const first = (slotRows || []).find(x => x.visit_id === r.visit_id);
-    return list.filter(p => p.dish && dishes.includes(nm(p.dish)) ? nm(p.dish) === nm(r.name) : !!first && first.id === r.id);
+    const v = r.visit_id && (visits || []).find(x => x.id === r.visit_id);
+    return v ? visitPhotosFor(v, r, slotRows) : [];
   };
   const picOfRow = intakePicFinder(intake);
   const [prodDraft, setProdDraft] = React.useState(null);
@@ -7695,9 +7689,42 @@ function intakeItemFinder(intake) {
     return same.length === 1 ? same[0] : null;
   };
 }
+// The picture for a food without a photo of its own: its saved item's. With several items of that name:
+// the one for that place, else one with its numbers, the newest first. A food logged plain from a
+// search result stays plain; one from before search results were (22 Dec 2026) keeps the picture it
+// had, if only one item can be meant.
+const PLAIN_SINCE = Date.parse('2026-12-22T09:00:00Z');
 function intakePicFinder(intake) {
-  const find = intakeItemFinder(intake);
-  return (r) => { const p = find(r); return p && p.photo && (p.photo.t || p.photo.f) ? { ...p.photo, dish: p.name } : null; };
+  const by = {}, ids = {}, has = (p) => !!(p.photo && (p.photo.t || p.photo.f));
+  intakeProducts(intake).forEach(p => { ids[p.id] = p; [p.name].concat(p.aliases || []).forEach(n => { const k = foodKey(n); if (k) (by[k] = by[k] || []).push(p); }); });
+  // a built-in's earlier names, for your own copy of it
+  PRODUCT_SAMPLES.forEach(x => { const mine = Object.values(ids).filter(p => p.fromSample === x.id); [x.name].concat(x.aliases || []).forEach(n => { const k = foodKey(n); mine.forEach(p => { if (!(by[k] || []).includes(p)) (by[k] = by[k] || []).push(p); }); }); });
+  const pick = (r) => {
+    if (r.item && ids[r.item]) return ids[r.item];
+    const named = by[foodKey(r.name)] || [], own = named.filter(p => !p.sample), all = own.length ? own : named, pics = all.filter(has);
+    if (!pics.length) return null;
+    if (isBuiltIn(r.name)) return pics[0];
+    const place = foodKey(r.place_name), at = place ? pics.filter(p => foodKey(p.brand) === place) : [];
+    if (TEMPLATE_SRC.includes(r.src)) {
+      if (!r.created_at || !(Date.parse(r.created_at) < PLAIN_SINCE)) return null;
+      if (at.length) return at[0];
+      const same = pics.filter(p => sameNumbers(p.n, r.base) && (!place || !p.brand));
+      return all.length === 1 && same.length === 1 ? same[0] : null;
+    }
+    if (at.length) return at[0];
+    const same = all.filter(p => sameNumbers(p.n, r.base)), from = same.length ? same.filter(has) : pics;
+    // it was eaten somewhere, and every version is from somewhere else
+    if (place && from.length && from.every(p => p.brand && !/^Logged /.test(p.brand)) && srcName(r.src) !== 'Item') return null;
+    return from[0] || null;
+  };
+  return (r) => { const p = r && pick(r); return p && has(p) ? { ...p.photo, dish: p.name } : null; };
+}
+// a visit's photos for one logged food: its dish's, and on the first food, any that aren't on a dish
+function visitPhotosFor(v, r, rows) {
+  const list = (v && v.photos) || [];
+  if (!list.length) return [];
+  const dishes = (v.dishes || []).map(d => foodKey(d.name)), first = (rows || []).find(x => x.visit_id === v.id);
+  return list.filter(p => p.dish && dishes.includes(foodKey(p.dish)) ? foodKey(p.dish) === foodKey(r.name) : !!first && first.id === r.id);
 }
 // For people you share with. Each logged food carries its own picture (see usePicsOnFoods); these are
 // for the rest, matched by name: your built-ins first, then names with one item, unless a plain search
@@ -7707,7 +7734,7 @@ function intakeNamePictures(intake) {
   (intake.entries || []).forEach(r => { if (TEMPLATE_SRC.includes(r.src)) plain[foodKey(r.name)] = 1; });
   intakeProducts(intake).forEach(p => [p.name].concat(p.aliases || []).forEach(n => { const k = foodKey(n); if (k) (seen[k] = seen[k] || []).push(p); }));
   // a built-in's earlier names too, for food logged under them
-  PRODUCT_SAMPLES.forEach(x => { const mine = intakeProducts(intake).find(p => p.id === x.id || p.fromSample === x.id); if (mine && mine.photo && mine.photo.t) [x.name, mine.name].concat(x.aliases || []).forEach(n => { first[foodKey(n)] = mine.photo; }); });
+  PRODUCT_SAMPLES.forEach(x => { const mine = intakeProducts(intake).find(p => p.photo && p.photo.t && (p.id === x.id || p.fromSample === x.id || [x.name].concat(x.aliases || []).some(n => foodKey(n) === foodKey(p.name)))); if (mine) [x.name, mine.name].concat(x.aliases || []).forEach(n => { first[foodKey(n)] = mine.photo; }); });
   Object.keys(seen).forEach(k => { const p = seen[k][0]; if (!first[k] && seen[k].length === 1 && p.photo && p.photo.t && !plain[k]) rest[k] = p.photo; });
   return { ...first, ...rest };
 }
@@ -7715,17 +7742,17 @@ function intakeNamePictures(intake) {
 // file), so people you share your Daily summary with see it too. Built-ins go by name, above.
 function usePicsOnFoods(intake, vs) {
   const tried = React.useRef({});
-  const visits = vs && vs.visits, ready = !!(intake && intake.entries && intake.photosOk && intake.settings && intake.settings.itemVersions && intake.attachPics);
+  const visits = vs && vs.visits, ready = !!(intake && intake.entries && intake.photosOk && intake.settings && intake.attachPics);
   React.useEffect(() => {
     if (!ready) return;
     const t = setTimeout(async () => {
       const pic = intakePicFinder(intake), by = {}; (visits || []).forEach(v => { by[v.id] = v; });
       const list = [];
-      const look = (r) => {
+      const look = (r, i, rows) => {
         const was = (r.photos || [])[0] || null;
-        if (intake.entryPhotos(r).length || isBuiltIn(r.name)) return;
+        if (intake.entryPhotos(r).length) return;
         const v = r.visit_id && by[r.visit_id];
-        const p = (v && cleanMealPhotos(v.photos).find(x => foodKey(x.dish) === foodKey(r.name))) || pic({ ...r, place_name: r.place_name || (r.place_id && window.placeNameOf(r.place_id)) });
+        const p = (v && cleanMealPhotos(visitPhotosFor(v, r, rows))[0]) || (isBuiltIn(r.name) ? null : pic({ ...r, place_name: r.place_name || (r.place_id && window.placeNameOf(r.place_id)) }));
         // the visit's photo was swapped, or the item has a new one: the food follows
         if (p && p.id && p.t && p.f && !(was && was.id === p.id) && tried.current[r.id] !== p.id) { tried.current[r.id] = p.id; list.push({ id: r.id, was, pic: { id: p.id, t: p.t, f: p.f } }); }
       };
@@ -9563,18 +9590,26 @@ function IntakeOrderSwitch({ order, onOrder }) {
 // a meal photo's full-size file sits beside its thumbnail (…/<id>-t.webp → …/<id>-f.webp)
 function photoFullFromThumb(t) { return typeof t === 'string' && /\/meals\/[^/]+-t\.(webp|jpg)$/.test(t) ? t.replace(/-t\.(webp|jpg)$/, '-f.$1') : t; }
 // a food's picture in a summary (tap to see it big), or a food icon where it has none
-function IntakeFoodIcon({ src, slot, size = 34, onOpen, name }) {
+function FoodImg({ src, size, onFail }) {
+  const [url, setUrl] = React.useState(src);
+  React.useEffect(() => { setUrl(src); }, [src]);
+  const fail = () => { const big = photoFullFromThumb(src); if (url === src && big && big !== src) setUrl(big); else onFail(); };
+  return <img src={url} onError={fail} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />;
+}
+function IntakeFoodIcon({ src: src0, slot, size = 34, onOpen, name }) {
+  const [bad, setBad] = React.useState(null);
+  const src = bad === src0 ? null : src0;
   const sl = SLOT[slot] || null;
   const box = { width: size, height: size, borderRadius: 10, flexShrink: 0, overflow: 'hidden', background: sl ? sl.tint : WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' };
   if (src && onOpen) return (
     <button type="button" onClick={onOpen} aria-label={'View photo of ' + (name || 'this food')} title="Tap to enlarge" style={{ ...wBtn, ...box, padding: 0, cursor: 'zoom-in' }}>
-      <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+      <FoodImg src={src} size={size} onFail={() => setBad(src0)} />
       <span aria-hidden="true" style={{ position: 'absolute', right: 2, bottom: 2, width: 14, height: 14, borderRadius: 7, background: 'rgba(30,22,14,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.expand} size={8} c="#fff" sw={2.4} /></span>
     </button>
   );
   return (
     <span aria-hidden="true" style={box}>
-      {src ? <img src={src} alt="" loading="lazy" decoding="async" width={size} height={size} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+      {src ? <FoodImg src={src} size={size} onFail={() => setBad(src0)} />
         : <Ic d={IP[sl ? sl.icon : 'bowl'] || IP.bowl} size={Math.round(size * 0.48)} c={sl ? sl.ink : WM.clay2} sw={1.6} />}
     </span>
   );
@@ -9945,7 +9980,35 @@ function StopRow({ title, sub, label, again, onStop, busy }) {
     </div>
   );
 }
+// your Daily summary exactly as someone you share it with gets it: built from the same parts
+function SharePreview({ intake, viewer, name, onClose }) {
+  const from = viewer.from_day ? String(viewer.from_day).slice(0, 10) : null;
+  const entries = (intake.entries || []).filter(r => !from || String(r.day).slice(0, 10) >= from).map(r => ({ day: r.day, slot: r.slot, name: r.name, qty: r.qty, n: r.n, photo: ((r.photos || [])[0] || {}).t || null }));
+  const pp = (viewer.goals && viewer.goals.pp) || {};
+  const urlOf = (r) => r.photo || pp[foodKey(r.name)] || null;
+  const pics = entries.filter(urlOf).length;
+  // files that are gone from the storage: their foods, by name
+  const [gone, setGone] = React.useState(null);
+  React.useEffect(() => {
+    let on = true;
+    const by = {}; entries.forEach(r => { const u = urlOf(r); if (u) (by[u] = by[u] || new Set()).add(r.name); });
+    const bad = new Set();
+    flPool(Object.keys(by), 6, (u) => new Promise(res => { const im = new Image(); im.onload = () => res(); im.onerror = () => { by[u].forEach(n => bad.add(n)); res(); }; im.src = u; })).then(() => { if (on) setGone([...bad]); });
+    return () => { on = false; };
+  }, []);
+  return (
+    <div className="fl" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title={'What ' + name + ' sees'} backLabel="Back to Sharing" />
+      <div style={{ flex: 1, overflowY: 'auto', paddingBottom: 24 }}>
+        <p role="note" style={{ margin: '0 16px 12px', padding: '11px 14px', borderRadius: 16, background: WM.oliveT, fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{pics + ' of ' + entries.length + ' foods from the last weeks show a picture. Ones without had no photo, on the food, its visit or its saved item.'}</p>
+        {gone && gone.length > 0 && <p role="alert" style={{ margin: '0 16px 12px', padding: '11px 14px', borderRadius: 16, background: WM.roseT, fontSize: 13, color: WM.rose, lineHeight: 1.5 }}>{(gone.length === 1 ? 'One picture won’t load: ' : gone.length + ' pictures won’t load: ') + gone.slice(0, 12).join(', ') + (gone.length > 12 ? '…' : '') + '. If your connection is fine, the photo file is missing; add a photo to that food again.'}</p>}
+        <FoodLogBody embedded data={{ name: '', from, goals: viewer.goals, entries }} />
+      </div>
+    </div>
+  );
+}
 function IntakeSharesScreen({ intake, onClose, onShareNew }) {
+  const [preview, setPreview] = React.useState(null);
   const today = isoOf(new Date());
   const [busy, setBusy] = React.useState(false);
   const [adding, setAdding] = React.useState(null); // 'link' | 'person'
@@ -9975,6 +10038,7 @@ function IntakeSharesScreen({ intake, onClose, onShareNew }) {
       {form}
     </div>
   );
+  if (preview) return <SharePreview intake={intake} viewer={(viewers || []).find(v => v.viewer === preview) || {}} name={nameOf(preview)} onClose={() => setPreview(null)} />;
   const addBtn = (label, onClick, disabled) => <button onClick={onClick} disabled={disabled} style={{ ...wBtn, minHeight: 48, borderRadius: 24, background: disabled ? WM.peach2 : WM.clay, color: disabled ? WM.ink3 : WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14.5, fontWeight: 600 }}><Ic d={IP.plus} size={16} c={disabled ? WM.ink3 : WM.cream} sw={2.2} />{label}</button>;
   return (
     <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30 }}>
@@ -10007,6 +10071,7 @@ function IntakeSharesScreen({ intake, onClose, onShareNew }) {
               )}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button onClick={() => setEditing('p:' + v.viewer)} style={intakeSmallBtn}><Ic d={IP.cal} size={14} c={WM.clay2} />Change start</button>
+                {v.summary !== false && <button onClick={() => setPreview(v.viewer)} style={intakeSmallBtn}><Ic d={IP.eye} size={14} c={WM.clay2} />See what they see</button>}
                 <span style={{ flex: 1 }} />
                 <IntakeDeleteBtn label={v.summary !== false && v.goal ? 'Stop sharing all' : 'Stop sharing'} armed={deleting === 'p:' + v.viewer} onArm={() => setDeleting('p:' + v.viewer)} onDelete={() => { setDeleting(null); run(() => intake.deleteViewer(v.viewer)); }} />
               </div>
@@ -11163,6 +11228,7 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
           ) : (
             <button type="button" onClick={addFood} disabled={busy || !items.length} style={{ ...wBtn, minHeight: 46, borderRadius: 23, boxShadow: 'inset 0 0 0 1.5px ' + WM.clay, color: WM.clay2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: items.length ? 1 : 0.5 }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} />{busy ? 'Adding…' : 'Add to my food log · ' + fmtInt(kcal) + ' kcal'}</button>
           ))}
+          {dishes.some(x => picsOf(x).length) && <MealPhotoStrip photos={dishes.flatMap(x => picsOf(x).map(p => ({ ...p, caption: x.name })))} size={64} label="Photos of the food" />}
           {dishes.length > mine.length && <span style={{ fontSize: 12, color: WM.ink3 }}>{'Also on the table: ' + dishes.filter(x => !(x.eaters || []).includes(you)).map(x => x.name).join(', ')}</span>}
         </section>
         {err && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{err}</span>}
