@@ -2997,6 +2997,7 @@ async function photoInUse(id, ph) {
     ask(sb.from('products').select('id').contains('photo', { id })),
     // products kept in your settings (before products.sql, or without it)
     ask(sb.from('intake_settings').select('owner').contains('settings', { products: [{ photo: { id } }] })),
+    ask(sb.from('intake_settings').select('owner').contains('settings', { supps: { items: [{ photo: { id } }] } })),
   ]);
   if (res.every(x => x === null)) return true; // couldn't ask (offline): keep it
   return res.some(x => x === true);
@@ -7145,7 +7146,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   if (screen && screen.kind === 'share') { return <IntakeShareFlow intake={{ ...intake, addViewer }} init={screen.init} onClose={() => setScreen(screen.back ? { kind: 'friend', person: screen.back } : screen.from === 'shares' ? { kind: 'shares' } : null)} onManage={() => setScreen({ kind: 'shares' })} />; }
   if (screen && screen.kind === 'friend') { const live = (intake.sharedWithMe || []).find(x => x.owner === screen.person.owner) || screen.person; return <IntakeFriendScreen intake={intake} person={live} placesApi={placesApi} onClose={() => setScreen(null)} onShareBack={(what) => setScreen({ kind: 'share', init: { what, viewer: live.owner }, back: live })} />; }
 
-  const totals = Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries));
+  // your own totals count supplements; anything shared is worked out from the food log alone
+  const totals = withSupps(Object.assign({}, intake.history || {}, intakeDayTotals(intake.entries)), intake.settings);
   const dayRows = intake.entries.filter(r => String(r.day).slice(0, 10) === viewDay);
   // the foods in each meal in the order you put them (the top one's photo is the meal's photo)
   const slotRows = (k) => intakeOrderRows(dayRows.filter(r => r.slot === k), intake.settings, viewDay, k);
@@ -7156,7 +7158,8 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     Object.keys(cur).sort().slice(-150).forEach(x => { next[x] = cur[x]; }); // the latest days only
     intake.saveSettings({ itemOrder: next });
   };
-  const t = totals[viewDay] || {};
+  const eatRows = dayRows.concat(suppRows(intake.settings, viewDay));
+  const t = totals[viewDay] || sumN(eatRows);
   const G = intakeGoals(intake);
   const mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
   INTAKE_MK = mk;
@@ -7242,7 +7245,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         )}
         <div style={{ width: '100%' }}>{[...(macroRows.some(m => m.k === mk) ? [] : [{ k: mk, g: { ...mg, goal: target } }]), ...macroRows].map(m => (
           <FlCollapse key={m.k} open={metric === m.k} style={{ width: '100%' }}>
-            <IntakeMetricPanel intake={intake} k={m.k} g={m.g} v={t[m.k]} rows={dayRows} isToday={isToday} adding={metricAdding} hideUsual={hideUsual} hiddenNote={hiddenNote}
+            <IntakeMetricPanel intake={intake} k={m.k} g={m.g} v={t[m.k]} rows={eatRows} isToday={isToday} adding={metricAdding} hideUsual={hideUsual} hiddenNote={hiddenNote}
               onLog={async (u) => { if (metricAdding) return; setMetricAdding(u.key); const sl = isToday ? slotForNow() : 'snack'; try { const ids = await intake.addItems(viewDay, sl, u.items); intakeBumpUsage([u.key]); setUndo({ ids, label: u.name + ' added to ' + SLOT[sl].label.toLowerCase() }); flash(sl); flHaptic('success'); } catch (e) {} setMetricAdding(null); }} />
           </FlCollapse>
         ))}</div>
@@ -7296,6 +7299,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
           <h2 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 24 }}>{isToday ? 'Today’s meals' : 'Meals that day'}</h2>
           <button onClick={() => setScreen({ kind: 'log', slot: slotForNow(), tab: 'saved' })} style={{ ...wBtn, minHeight: 36, display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, color: WM.clay2, fontWeight: 600 }}><Ic d={IP.bookmark} size={15} c={WM.clay2} />Saved meals</button>
         </div>
+        <SuppSlot intake={intake} day={viewDay} onManage={() => setScreen({ kind: 'supps' })} />
         {SLOTS.map(s => {
           const rows = slotRows(s.k);
           const tot = sumN(rows)[mk];
@@ -7414,7 +7418,6 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
           <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={16} c={WM.honey2} sw={1.8} /></span>
         </button>
       </div>
-      <div style={{ padding: '10px 16px 0' }}><SuppCard intake={intake} onOpen={() => setScreen({ kind: 'supps' })} /></div>
       <div style={{ paddingTop: 18 }}>
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
         <IntakeDaySummary intake={intake} placesApi={placesApi} day={viewDay} rows={dayRows} isToday={isToday} onLinks={() => setScreen({ kind: 'shares' })} />
@@ -7423,7 +7426,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
-      {!invite && suppAdd && <SuppInvite intake={intake} items={suppAdd} onDone={(ok) => { try { localStorage.removeItem(SUPP_PENDING); } catch (e) {} setSuppAdd(null); if (ok) setScreen({ kind: 'supps' }); }} />}
+      {!invite && suppAdd && <SuppSetup intake={intake} items={suppAdd} onDone={() => { try { localStorage.removeItem(SUPP_PENDING); } catch (e) {} setSuppAdd(null); }} />}
       {prodDraft && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
           <ProductEditor product={prodDraft} noAdd uid={intake.uid} photosOk={intake.productPhotosOk} canShare={intake.productsShared} onClose={() => setProdDraft(null)}
@@ -7463,7 +7466,7 @@ function MetricFoods({ k, rows }) {
   const n = NUT[k], label = n.short === 'kcal' ? 'Calories' : n.label;
   const items = rows.filter(r => r.n && r.n[k] != null && Number(r.n[k]) > 0).sort((a, b) => Number(b.n[k]) - Number(a.n[k]));
   const top = items.length ? Number(items[0].n[k]) : 0;
-  const unknown = rows.filter(r => !r.n || r.n[k] == null).length;
+  const unknown = rows.filter(r => !r.supp && (!r.n || r.n[k] == null)).length;
   return (
     <React.Fragment>
       {items.length === 0 && <span style={{ fontSize: 13, color: WM.ink3, fontStyle: 'italic', fontFamily: WM_SERIF }}>{'Nothing logged with ' + label.toLowerCase() + ' yet.'}</span>}
@@ -7472,7 +7475,7 @@ function MetricFoods({ k, rows }) {
           <div key={r.id || i} role="listitem" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontSize: 13.5, fontWeight: 600, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{r.supp ? 'Supplement · only you see it' : SLOT[r.slot] ? SLOT[r.slot].label : ''}{Number(r.qty) && Number(r.qty) !== 1 ? ' · ' + fracLabel(Number(r.qty)) + ' servings' : ''}</span>
             </span>
             <WBar frac={top ? Number(r.n[k]) / top : 0} color={nutTone(k).mark} track={WM.peach2} h={4} />
             <span style={{ fontSize: 13, fontWeight: 600, color: WM.ink, whiteSpace: 'nowrap', textAlign: 'right' }}>{intakeMainAmt(Number(r.n[k]), k)}</span>
@@ -8274,25 +8277,100 @@ function BarcodeCam({ onCode, onClose }) {
 }
 
 // ── Supplements and medicines ─────────────────────────────────────────────
-// A list of your own, apart from food: settings.supps = { items, log: { day: { id: servings } } }.
-// Only you can read it. It isn't in the food log, Items, goals, summaries or anything shared, and no
-// product here is built into the app: this code is public, so what anyone takes never goes in it.
+// A list of your own, in a table only you can read: settings.supps = { items, log }.
+//   item: { id, name, brand, serving, n (per serving), note, url, med, photo, plans, end }
+//   plans: [{ from, every: 'day' | 'alt' | 'week' | 'need', times, days, dose }] — how often, and servings each
+//          time. A change starts a new plan from that day, so earlier days keep what was taken then.
+//   log:   { day: { id: servings } } — where a day differs from its plan (0 = skipped).
+// Supplements count on the days they're due, unless you untick them. A medicine is never assumed taken:
+// it's ticked by hand. They add to your own totals, goals and Daily summary, and never go in the food log,
+// Items or anything shared (see suppPrivateKeys). No product here is built into the app: this code is
+// public, so what anyone takes never goes in it.
 const SUPP_PENDING = 'st7-pending-supps', SUPP_MAX = 40, SUPP_KEEP_DAYS = 400;
+const SUPP_OFTEN = [['1', 'Once a day'], ['2', 'Twice a day'], ['3', '3 times a day'], ['alt', 'Every other day'], ['week', 'Certain days'], ['need', 'When needed']];
 function suppsOf(st) { const x = (st && st.supps) || {}; return { items: Array.isArray(x.items) ? x.items : [], log: x.log && typeof x.log === 'object' ? x.log : {} }; }
-function suppTick(sp, day, id, qty) {
+function suppPlan(p, day) { const l = (p.plans || []).filter(x => x.from <= day); return l.length ? l[l.length - 1] : null; }
+// servings due that day by the plan
+function suppDue(p, day) {
+  const x = suppPlan(p, day);
+  if (!x || (p.end && day >= p.end)) return 0;
+  if (x.every === 'day') return x.dose * (x.times || 1);
+  if (x.every === 'alt') return Math.round((dateOf(day) - dateOf(x.from)) / 864e5) % 2 === 0 ? x.dose : 0;
+  if (x.every === 'week') return (x.days || []).includes(dateOf(day).getDay()) ? x.dose : 0;
+  return 0;
+}
+// servings taken that day: what you ticked, or else the plan (never assumed for a medicine)
+function suppTaken(sp, p, day) { const v = (sp.log[day] || {})[p.id]; return v != null ? v : p.med || day > todayISO() ? 0 : suppDue(p, day); }
+// the ones to show for a day: due, taken, or taken when needed
+function suppOn(sp, day) { return sp.items.filter(p => (sp.log[day] || {})[p.id] != null || ((!p.end || day < p.end) && (suppDue(p, day) > 0 || (suppPlan(p, day) || {}).every === 'need' || (!(p.plans || []).length && day === todayISO())))); }
+const suppNow = (sp) => sp.items.filter(p => !p.end || todayISO() < p.end);
+function suppSet(sp, day, p, qty) {
   const log = {}, from = addDays(todayISO(), -SUPP_KEEP_DAYS);
   Object.keys(sp.log).forEach(d => { if (d >= from) log[d] = sp.log[d]; });
   const row = { ...(log[day] || {}) };
-  if (qty > 0) row[id] = qty; else delete row[id];
+  if (qty === (p.med ? 0 : suppDue(p, day))) delete row[p.id]; else row[p.id] = qty;
   if (Object.keys(row).length) log[day] = row; else delete log[day];
   return { ...sp, log };
 }
-function suppTotals(sp, day) {
-  const t = {}, row = sp.log[day] || {};
-  sp.items.forEach(p => { if (row[p.id] && !p.med) Object.keys(p.n || {}).forEach(k => { if (NUT[k]) t[k] = (t[k] || 0) + p.n[k] * row[p.id]; }); });
-  return t;
+// what was taken, shaped like food rows so the same sums and lists can read them
+function suppRows(st, day) {
+  const sp = suppsOf(st);
+  return sp.items.filter(p => !p.med).map(p => ({ p, q: suppTaken(sp, p, day) })).filter(x => x.q > 0)
+    .map(({ p, q }) => ({ id: 'supp:' + p.id, supp: true, day, slot: 'supp', name: p.name, qty: q, base: p.n || {}, n: scaleN(p.n || {}, q) }));
 }
-// one that came by link or from the form: only what's expected, within limits
+// day totals with supplements in; only days with food, so a day you didn't log isn't made to look like one you did
+function withSupps(totals, st) {
+  if (!suppsOf(st).items.length) return totals;
+  const out = {}; Object.keys(totals).forEach(d => { out[d] = sumN([{ n: totals[d] }].concat(suppRows(st, d))); });
+  return out;
+}
+// Goals that only your supplements fill: no food you've logged has any. Shared goals leave these out.
+function suppPrivateKeys(intake) {
+  const has = {}, set = intakeActiveSet((intake && intake.settings) || {});
+  suppNow(suppsOf(intake && intake.settings)).forEach(p => Object.keys(p.n || {}).forEach(k => { if (p.n[k] > 0) has[k] = 1; }));
+  (((intake && intake.settings) || {}).sets || []).concat(set ? [set] : []).forEach(x => (x.items || []).forEach(it => { if (it.sp) has[it.k] = 1; }));
+  ((intake && intake.entries) || []).forEach(r => Object.keys(r.n || {}).forEach(k => { if (Number(r.n[k]) > 0) delete has[k]; }));
+  return Object.keys(has);
+}
+// Vitamins, minerals and the like in your supplements that have an official amount: what can become goals
+function suppGoalKeys(items) {
+  const has = {}; items.forEach(p => Object.keys(p.n || {}).forEach(k => { if (p.n[k] > 0) has[k] = 1; }));
+  return NUTS.map(d => d.k).filter(k => has[k] && !NO_REC[k] && !['kcal', 'protein', 'carbs', 'fat', 'satfat', 'sugar', 'fiber', 'sodium', 'fluid'].includes(k));
+}
+// adds them to the set in use, on Singapore's recommended amounts; null when there's nothing to add
+function suppGoalPatch(st, items) {
+  const set = intakeActiveSet(st); if (!set) return null;
+  const add = suppGoalKeys(items).filter(k => !(set.items || []).some(it => it.k === k)).slice(0, Math.max(0, 40 - (set.items || []).length));
+  if (!add.length) return null;
+  const pr = profOf(st);
+  return { add, patch: { sets: (st.sets || []).map(x => x.id === set.id ? { ...x, items: (x.items || []).concat(add.map(k => ({ k, auto: true, sp: true }))), show: x.show && x.show.length ? x.show : intakeGoals({ settings: st }).show } : x), profile: { sex: pr.sex, age: pr.age, std: 'sg' } } };
+}
+// words: "½ serving (2 capsules) once a day"
+function suppUnits(p, q) {
+  const m = String(p.serving || '').match(/^(\d+(?:\.\d+)?)\s+([a-z]+)$/i); if (!m) return '';
+  const n = Math.round(Number(m[1]) * q * 100) / 100, w = m[2].replace(/s$/i, '');
+  return n + ' ' + (n === 1 ? w : w + 's');
+}
+function suppDose(p, q) { const u = suppUnits(p, q); return fracLabel(q) + (q > 1 ? ' servings' : ' serving') + (u ? ' (' + u + ')' : ''); }
+function suppOften(x) {
+  if (!x) return '';
+  if (x.every === 'day') return x.times === 2 ? 'twice a day' : x.times > 2 ? x.times + ' times a day' : 'once a day';
+  if (x.every === 'alt') return 'every other day';
+  if (x.every === 'week') return ((x.days || []).length === 7 ? 'every day' : [1, 2, 3, 4, 5, 6, 0].filter(d => (x.days || []).includes(d)).map(d => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d]).join(', '));
+  return 'when needed';
+}
+function suppLine(p, day) { const x = suppPlan(p, day) || (p.plans || [])[0]; return x ? suppDose(p, x.dose) + ', ' + suppOften(x) : 'Set how often you take it'; }
+// the form's answers → a plan, or null while something's missing
+function planFrom(f, from) {
+  const dose = parseFloat(String((f && f.dose) || '').replace(',', '.'));
+  if (!f || !f.often || !(dose > 0 && dose <= 20)) return null;
+  if (f.often === 'week' && !(f.days || []).length) return null;
+  return { from, every: /^\d$/.test(f.often) ? 'day' : f.often, times: /^\d$/.test(f.often) ? Number(f.often) : 1, days: f.often === 'week' ? f.days : [], dose: Math.round(dose * 100) / 100 };
+}
+function formFrom(p) { const x = (p.plans || [])[(p.plans || []).length - 1]; return x ? { often: x.every === 'day' ? String(x.times || 1) : x.every, days: x.days || [], dose: String(x.dose) } : { often: '', days: [], dose: '' }; }
+function putPlan(p, plan) { return { ...p, plans: (p.plans || []).filter(x => x.from < plan.from).concat([plan]) }; }
+
+// one that came by file, link or the form: only what's expected, within limits
 function cleanSupp(x) {
   if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !x.name.trim()) return null;
   const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
@@ -8301,18 +8379,17 @@ function cleanSupp(x) {
   return { name: str(x.name, 120), brand: str(x.brand, 80), serving: str(x.serving, 80), note: str(x.note, 1000), url: /^https:\/\/www\.healthhub\.sg\/[\w\/-]+$/.test(x.url || '') ? x.url : '', med: !!x.med, n };
 }
 const suppKey = (p) => foodKey(p.name) + '|' + foodKey(p.brand);
-function suppAddAll(sp, list, ids) {
-  const have = {}; sp.items.forEach(p => { have[suppKey(p)] = 1; });
-  return { ...sp, items: sp.items.concat(list.map((p, i) => ({ ...p, id: ids[i] })).filter(p => !have[suppKey(p)] && (have[suppKey(p)] = 1))).slice(0, SUPP_MAX) };
-}
 const suppId = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// a list from a file or link; a file can carry each one's label picture (`img`, a data: address)
+function readSupps(raw) {
+  const out = (Array.isArray(raw) ? raw : []).slice(0, SUPP_MAX).map(x => { const c = cleanSupp(x); return c && { ...c, img: typeof x.img === 'string' && x.img.length < 600000 && /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(x.img) ? x.img : null }; }).filter(Boolean);
+  return out.length ? out : null;
+}
 // /?supps#supps=…: the list is after the #, so it's never sent to a server
 function decodeSupps(str) {
   try {
     if (!str || str.length > 20000) return null;
-    const raw = JSON.parse(decodeURIComponent(escape(atob(String(str).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4)))));
-    const out = (Array.isArray(raw) ? raw : []).slice(0, SUPP_MAX).map(cleanSupp).filter(Boolean);
-    return out.length ? out : null;
+    return readSupps(JSON.parse(decodeURIComponent(escape(atob(String(str).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4))))));
   } catch (e) { return null; }
 }
 // keep it through signing in, and take it out of the address (and so the history) at once
@@ -8323,148 +8400,284 @@ function takeSuppLink() {
     if (m || /[?&]supps\b/.test(window.location.search)) window.history.replaceState({}, '', '/');
   } catch (e) {}
 }
-function SuppInvite({ intake, items, onDone }) {
-  const [busy, setBusy] = React.useState(false);
-  const have = {}; suppsOf(intake.settings).items.forEach(p => { have[suppKey(p)] = 1; });
-  const fresh = items.filter(p => !have[suppKey(p)]);
-  const add = async () => { if (busy) return; setBusy(true); const ids = fresh.map(suppId); const ok = await intake.saveSupps(sp => suppAddAll(sp, fresh, ids)); setBusy(false); if (ok) onDone(true); };
-  return (
-    <WSheet fixed title="Add to your supplements?" onClose={() => onDone(false)}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <SuppPrivate />
-        {items.map((p, i) => <div key={i} style={{ padding: '10px 12px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}><SuppName p={p} extra={have[suppKey(p)] ? 'already in your list' : ''} /></div>)}
-        {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
-        <WPill onClick={fresh.length ? add : () => onDone(true)} disabled={busy}>{busy ? 'Adding…' : fresh.length ? 'Add ' + (fresh.length === 1 ? 'it' : 'all ' + fresh.length) : 'Open my supplements'}</WPill>
-        <WPill kind="ghost" onClick={() => onDone(false)}>Not now</WPill>
-      </div>
-    </WSheet>
-  );
+async function suppUpload(uid, img) {
+  const bin = atob(img.split(',')[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  const type = img.slice(5, img.indexOf(';'));
+  return uploadMealPhoto(uid, await shrinkMealPhoto(new File([a], 'label', { type })));
 }
-function SuppPrivate() {
-  return <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 16, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.lock} size={17} c={WM.olive2} sw={1.9} /><span><strong style={{ color: WM.olive2 }}>Only you can see this.</strong> It’s kept apart from your food log, goals and anything you share.</span></div>;
+
+function SuppPrivate({ children }) {
+  return <div role="note" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderRadius: 16, background: WM.oliveT, fontSize: 12.5, color: WM.ink2, lineHeight: 1.45 }}><Ic d={IP.lock} size={17} c={WM.olive2} sw={1.9} /><span><strong style={{ color: WM.olive2 }}>Only you can see this.</strong> {children || 'It counts toward your own goals, and is left out of anything you share.'}</span></div>;
 }
-function SuppName({ p, extra }) {
+const suppTag = (t) => <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2, whiteSpace: 'nowrap' }}>{t}</span>;
+function SuppName({ p, sub }) {
   return (
-    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <span style={{ fontSize: 14.5, fontWeight: 600, color: WM.ink, lineHeight: 1.3 }}>{p.name}{p.med && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2, whiteSpace: 'nowrap' }}>medicine</span>}</span>
-      <span style={{ fontSize: 12, color: WM.ink3 }}>{[p.brand, p.serving, extra].filter(Boolean).join(' · ')}</span>
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
+      <span style={{ fontSize: 14, fontWeight: 600, color: WM.ink, lineHeight: 1.3 }}>{p.name}{p.med && suppTag('medicine')}</span>
+      <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.35 }}>{sub}</span>
     </span>
   );
 }
-// no names on the card, so nothing shows over your shoulder or in a screenshot of the day
-function SuppCard({ intake, onOpen }) {
-  const sp = suppsOf(intake.settings), row = sp.log[todayISO()] || {};
-  const n = sp.items.length, done = sp.items.filter(p => row[p.id]).length;
-  const line = !n ? 'A private list, apart from your food. Only you can see it.' : done === n ? 'All ' + n + ' taken today. Only you can see this.' : done + ' of ' + n + ' taken today. Only you can see this.';
+// how often, and how much each time: both have to be answered
+function SuppPlanFields({ p, f, onChange }) {
+  const set = (x) => onChange({ ...f, ...x }), dose = parseFloat(String(f.dose).replace(',', '.'));
+  const chip = (on) => ({ ...intakeChip(on), minHeight: 38 });
   return (
-    <button onClick={onOpen} aria-label={'Supplements. ' + line} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.oliveT, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
-      <span style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.capsule} size={20} c={WM.olive2} /></span>
-      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={{ fontSize: 15, fontWeight: 600 }}>Supplements</span>
-        <span style={{ fontSize: 12.5, color: WM.ink2, lineHeight: 1.35 }}>{line}</span>
-      </span>
-      <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.lock} size={16} c={WM.olive2} sw={1.8} /></span>
-    </button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div role="radiogroup" aria-label={'How often: ' + p.name} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {SUPP_OFTEN.map(([k, l]) => <button key={k} role="radio" aria-checked={f.often === k} onClick={() => set({ often: k })} style={chip(f.often === k)}>{l}</button>)}
+      </div>
+      {f.often === 'week' && <div role="group" aria-label={'Days: ' + p.name} style={{ display: 'flex', gap: 5 }}>{[['M', 1, 'Monday'], ['T', 2, 'Tuesday'], ['W', 3, 'Wednesday'], ['T', 4, 'Thursday'], ['F', 5, 'Friday'], ['S', 6, 'Saturday'], ['S', 0, 'Sunday']].map(([l, d, w]) => { const on = (f.days || []).includes(d); return <button key={d} aria-pressed={on} aria-label={w} onClick={() => set({ days: on ? f.days.filter(x => x !== d) : (f.days || []).concat([d]) })} style={{ ...chip(on), flex: 1, padding: 0 }}>{l}</button>; })}</div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <WInput value={f.dose} onChange={v => set({ dose: v })} inputMode="decimal" placeholder="0" label={'Servings each time: ' + p.name} style={{ width: 54, flex: '0 0 auto', minHeight: 40, textAlign: 'center', padding: '0 4px' }} />
+        <span style={{ flex: 1, minWidth: 104, fontSize: 12.5, color: WM.ink2, lineHeight: 1.4 }}>servings each time{p.serving ? <><br /><span style={{ color: WM.ink3 }}>{'1 serving is ' + p.serving + (dose > 0 && suppUnits(p, dose) && dose !== 1 ? ', so ' + suppUnits(p, dose) : '')}</span></> : ''}</span>
+        {[0.5, 1, 2].map(q => <button key={q} onClick={() => set({ dose: String(q) })} aria-label={q + ' servings each time: ' + p.name} style={{ ...chip(dose === q), minWidth: 36, padding: '0 8px' }}>{fracLabel(q)}</button>)}
+      </div>
+    </div>
   );
 }
-function SuppScreen({ intake, onClose }) {
-  const today = todayISO();
-  const [day, setDay] = React.useState(today);
-  const [sel, setSel] = React.useState(null);   // the one whose details are open
-  const [edit, setEdit] = React.useState(null); // the one being changed, or {} for a new one
+// adding a list, or setting how often one is taken. items: new ones, or yours (with an id)
+function SuppSetup({ intake, items, onDone }) {
+  const sp = suppsOf(intake.settings), mine = {}; suppNow(sp).forEach(p => { mine[suppKey(p)] = p; });
+  const edit = items.length === 1 && !!items[0].id && !!(items[0].plans || []).length;
+  // one you already have is only asked about if it has no plan yet; a missing label picture is filled in
+  const list = items.map(p => p.id ? p : mine[suppKey(p)] ? { ...mine[suppKey(p)], img: p.img } : p);
+  const ask = list.filter(p => edit || !(p.plans || []).length), pics = intake.photosOk ? list.filter(p => p.img && !p.photo) : [];
+  const [f, setF] = React.useState(() => ask.map(formFrom));
+  const [goals, setGoals] = React.useState(true);
+  const [busy, setBusy] = React.useState(false);
+  const plans = f.map(x => planFrom(x, todayISO())), left = plans.filter(x => !x).length;
+  const gp = !edit && suppGoalPatch(intake.settings, suppNow(sp).concat(list));
+  const save = async () => {
+    if (busy || left) return; setBusy(true);
+    const up = {}; await Promise.all(pics.map(async p => { try { up[suppKey(p)] = await suppUpload(intake.uid, p.img); } catch (e) {} }));
+    const ids = list.map(p => p.id || suppId());
+    const ok = await intake.saveSupps(x => {
+      let its = x.items.slice();
+      list.forEach((p, i) => {
+        const { img, ...rest } = p, a = ask.indexOf(p), at = its.findIndex(y => y.id === ids[i]);
+        let v = at >= 0 ? its[at] : { ...rest, id: ids[i] };
+        if (a >= 0) v = putPlan(v, plans[a]);
+        if (up[suppKey(p)] && !v.photo) v = { ...v, photo: up[suppKey(p)] };
+        if (at >= 0) its[at] = v; else its.push(v);
+      });
+      return { ...x, items: its.slice(0, SUPP_MAX) };
+    });
+    if (ok && gp && goals) await intake.saveSettings(gp.patch);
+    if (!ok) removeMealPhotoFiles(Object.values(up));
+    setBusy(false); if (ok) onDone(true);
+  };
+  return (
+    <div className="fl" style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }} role="dialog" aria-label={edit ? 'How often you take it' : 'Add to your supplements'}>
+      <WTop onBack={() => onDone(false)} title={edit ? 'How often' : 'Add to your supplements'} backLabel="Cancel" />
+      <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {!edit && <SuppPrivate />}
+        {ask.map((p, i) => (
+          <section key={i} aria-label={p.name} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              {p.img ? <img src={p.img} alt="" style={{ width: 48, height: 48, borderRadius: 10, objectFit: 'cover' }} /> : p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={48} radius={10} label={'View the label of ' + p.name} /> : null}
+              <SuppName p={p} sub={p.brand} />
+              {plans[i] && <Ic d={IP.check} size={17} c={WM.olive2} sw={2.4} />}
+            </div>
+            <SuppPlanFields p={p} f={f[i]} onChange={v => setF(a => a.map((x, j) => j === i ? v : x))} />
+            {p.med && <span style={{ fontSize: 12, color: WM.ink3 }}>As your doctor prescribed. You tick a medicine yourself each time; it’s never assumed taken.</span>}
+          </section>
+        ))}
+        {list.length > ask.length && <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.5 }}>{list.filter(p => !ask.includes(p)).map(p => p.name).join(', ') + (list.length - ask.length === 1 ? ' is' : ' are') + ' already in your list.'}{pics.length ? ' Label pictures will be added.' : ''}</span>}
+        {gp && (
+          <div style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14 }}>
+            <IntakeToggleRow title="Add their nutrients to my goals" sub={gp.add.length + ' more in your set, at Singapore’s recommended amounts (US where Singapore has none). Your other recommended goals switch to Singapore’s too.'} on={goals} onChange={setGoals} />
+          </div>
+        )}
+        {intake.error && <span role="alert" style={{ fontSize: 13, color: WM.rose }}>{intake.error}</span>}
+      </div>
+      <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))' }}>
+        <WPill onClick={save} disabled={busy || left > 0} style={{ width: '100%' }}>{busy ? 'Saving…' : left ? (ask.length > 1 ? left + ' left to fill in' : 'Choose how often and how much') : edit ? 'Save from today' : ask.length || pics.length ? 'Save' : 'Done'}</WPill>
+      </div>
+    </div>
+  );
+}
+// nutrients from supplements, any over Singapore's limit first
+function SuppNutrients({ rows }) {
+  const tot = sumN(rows), keys = NUTS.map(d => d.k).filter(k => tot[k] > 0);
+  const over = (k) => suppOver(tot, k), list = keys.filter(over).concat(keys.filter(k => !over(k)));
+  if (!list.length) return <span style={{ fontSize: 13, color: WM.ink3 }}>No nutrients counted from supplements.</span>;
+  return (
+    <div role="group" aria-label="Nutrients from supplements" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {list.map(k => (
+        <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+          <NutWell k={k} />
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}><span>{NUT[k].label}</span>{over(k) && <span style={{ fontSize: 12, color: WM.rose, fontWeight: 600 }}>Over Singapore’s limit of {hsaAmt(k)}</span>}</span>
+          <span style={{ fontWeight: 600, color: over(k) ? WM.rose : WM.ink, whiteSpace: 'nowrap' }}>{fmtAmt(tot[k], k)} {NUT[k].u}</span>
+        </div>
+      ))}
+      <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5 }}>Limits are HSA’s daily maximums for adult supplements; food isn’t counted, and a doctor may advise more. Ask your doctor or pharmacist about anything over. <a href={SRC.hsa[1]} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2 }}>HSA guidelines ↗</a></span>
+    </div>
+  );
+}
+function suppOver(tot, k) { return HSA_MAX[k] != null && tot[k] > HSA_MAX[k] + 1e-6; }
+function hsaAmt(k) { return (HSA_MAX[k] % 1 ? String(HSA_MAX[k]) : fmtInt(HSA_MAX[k])) + ' ' + NUT[k].u; }
+// above Breakfast: what you take and how often, ticked for the day; open it for the nutrients
+function SuppSlot({ intake, day, onManage }) {
+  const [open, setOpen] = React.useState(false);
+  const sp = suppsOf(intake.settings), list = suppOn(sp, day), none = !suppNow(sp).length && !list.length;
+  const due = list.filter(p => suppDue(p, day) > 0), done = due.filter(p => suppTaken(sp, p, day) > 0).length;
+  const tick = (p) => { flHaptic(); const q = suppTaken(sp, p, day), full = suppDue(p, day) || (suppPlan(p, day) || {}).dose || 1; intake.saveSupps(x => suppSet(x, day, p, q > 0 ? 0 : full)); };
+  const head = (
+    <>
+      <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.oliveT, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.capsule} size={20} c={WM.olive2} sw={1.6} /></span>
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 16, fontWeight: 600, color: WM.ink }}>Supplements<Ic d={IP.lock} size={13} c={WM.olive2} sw={2} /></span>
+        <span style={{ fontSize: 12.5, color: none ? WM.faint : WM.ink3 }}>{none ? 'Add what you take. Only you can see it.' : due.length ? done + ' of ' + due.length + ' taken · only you see this' : 'None due · only you see this'}</span>
+      </span>
+    </>
+  );
+  return (
+    <section aria-label="Supplements" style={{ background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden' }}>
+      <button onClick={() => none ? onManage() : setOpen(o => !o)} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: 66, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+        {head}
+        {none ? <span style={{ width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} /></span> : <FlChev open={open} size={14} c={WM.faint} />}
+      </button>
+      {list.length > 0 && (
+        <div style={{ padding: '0 14px 8px', display: 'flex', flexDirection: 'column' }}>
+          {list.map(p => {
+            const q = suppTaken(sp, p, day), on = q > 0, due1 = suppDue(p, day);
+            return (
+              <button key={p.id} onClick={() => tick(p)} role="checkbox" aria-checked={on} aria-label={p.name + ', ' + suppLine(p, day) + (on ? ', taken' : ', not taken')} style={{ ...wBtn, minHeight: 50, padding: '6px 0', borderTop: '1px solid ' + WM.line2, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                <span style={{ width: 26, height: 26, borderRadius: 13, marginLeft: 7, marginRight: 7, background: on ? WM.olive : 'transparent', boxShadow: on ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}</span>
+                <SuppName p={p} sub={suppLine(p, day) + (on && Math.abs(q - (due1 || (suppPlan(p, day) || {}).dose || q)) > 1e-6 ? ' · took ' + fracLabel(q) : !on && due1 && !p.med ? ' · skipped' : '')} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!none && <FlCollapse open={open}>
+        <div style={{ padding: '10px 14px 14px', borderTop: '1px solid ' + WM.line2, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {list.some(p => p.photo) && <div style={{ display: 'flex', gap: 8, overflowX: 'auto' }}>{list.filter(p => p.photo).map((p, i, a) => <PhotoPeek key={p.id} list={a.map(x => ({ ...x.photo, dish: x.name }))} index={i} p={{ ...p.photo, dish: p.name }} size={56} radius={12} label={'View the label of ' + p.name} />)}</div>}
+          <SuppNutrients rows={suppRows(intake.settings, day)} />
+          <WPill kind="soft" onClick={onManage} style={{ minHeight: 44, fontSize: 14 }}>Add or change supplements</WPill>
+        </div>
+      </FlCollapse>}
+    </section>
+  );
+}
+// the list itself: add, change how often, details, stop
+function SuppScreen({ intake, onClose, overlay }) {
+  const today = todayISO(), sp = suppsOf(intake.settings), items = suppNow(sp);
+  const [sel, setSel] = React.useState(null);     // the one whose details are open
+  const [edit, setEdit] = React.useState(null);   // the one whose details are being changed, or {} for a new one
+  const [setup, setSetup] = React.useState(null); // ones waiting for how often
   const [sure, setSure] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const sp = suppsOf(intake.settings), row = sp.log[day] || {};
-  const tick = (p) => { flHaptic && flHaptic(); const on = !!row[p.id]; intake.saveSupps(x => suppTick(x, day, p.id, on ? 0 : 1)); };
-  const open = sp.items.find(p => p.id === sel);
+  const [bad, setBad] = React.useState('');
+  const open = items.find(p => p.id === sel);
+  const file = async (e) => {
+    const x = e.target.files && e.target.files[0]; e.target.value = ''; setBad(''); if (!x) return;
+    let l = null; try { l = x.size < 5e6 ? readSupps(JSON.parse(await x.text())) : null; } catch (err) {}
+    if (l) setSetup(l); else setBad('That file isn’t a supplements list.');
+  };
   // ones logged as food before this list existed: friends can see those in a shared summary
-  const byName = {}; sp.items.forEach(p => { byName[foodKey(p.name)] = p.id; });
+  const byName = {}; items.forEach(p => { byName[foodKey(p.name)] = p; });
   const old = (intake.entries || []).filter(r => byName[foodKey(r.name)]);
   const move = async () => {
     if (busy) return; setBusy(true);
-    const ok = await intake.saveSupps(x => old.reduce((a, r) => { const d = String(r.day).slice(0, 10), id = byName[foodKey(r.name)]; return suppTick(a, d, id, ((a.log[d] || {})[id] || 0) + (Number(r.qty) || 1)); }, x));
+    const sum = {}; old.forEach(r => { const d = String(r.day).slice(0, 10), p = byName[foodKey(r.name)], k = d + '|' + p.id; sum[k] = sum[k] || { d, p, q: 0 }; sum[k].q += Number(r.qty) || 1; });
+    const ok = await intake.saveSupps(x => Object.values(sum).reduce((a, y) => suppSet(a, y.d, y.p, y.q), x));
     if (ok) await intake.removeEntries(old.map(r => r.id));
     setBusy(false);
   };
-  const tot = suppTotals(sp, day), keys = NUTS.map(d => d.k).filter(k => tot[k] > 0);
-  const over = (k) => HSA_MAX[k] != null && tot[k] > HSA_MAX[k] + 1e-6;
-  const lim = (k) => HSA_MAX[k] % 1 ? String(HSA_MAX[k]) : fmtInt(HSA_MAX[k]);
-  const list = keys.filter(over).concat(keys.filter(k => !over(k)));
-  const card = { background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line };
-  const last = (p, n) => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1)).map(d => ({ d, on: !!(sp.log[d] || {})[p.id] }));
+  const gp = items.length ? suppGoalPatch(intake.settings, items) : null;
+  const days = open ? Array.from({ length: 14 }, (_, i) => addDays(today, i - 13)).map(d => ({ d, on: suppTaken(sp, open, d) > 0 })) : [];
+  const small = { minHeight: 44, fontSize: 14 };
   return (
-    <div className="fl" style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title="Supplements" right={<WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ minHeight: 40, fontSize: 14, padding: '0 14px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>} />
+    <div className="fl" style={{ position: overlay ? 'fixed' : 'relative', inset: overlay ? 0 : undefined, zIndex: overlay ? 50 : undefined, height: overlay ? undefined : '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      <WTop onBack={onClose} title="Supplements" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <SuppPrivate />
-        {intake.error && <div role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
+        {(intake.error || bad) && <div role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{bad || intake.error}</span><button onClick={() => { setBad(''); intake.clearError(); }} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
         {old.length > 0 && (
           <div style={{ padding: 14, borderRadius: 18, background: WM.honeyT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>
-            <span>{old.length === 1 ? 'One of these is' : old.length + ' of these are'} in your food log, where people you share your summary with can see {old.length === 1 ? 'it' : 'them'}. Moving {old.length === 1 ? 'it' : 'them'} here also takes {old.length === 1 ? 'it' : 'them'} out of that day’s food totals.</span>
-            <WPill kind="olive" onClick={move} disabled={busy} style={{ minHeight: 44, fontSize: 14 }}>{busy ? 'Moving…' : 'Move ' + (old.length === 1 ? 'it' : 'all ' + old.length) + ' here'}</WPill>
+            <span>{old.length === 1 ? 'One of these is' : old.length + ' of these are'} in your food log too, where people you share your summary with can see {old.length === 1 ? 'it' : 'them'}, and counted twice in your totals.</span>
+            <WPill kind="olive" onClick={move} disabled={busy} style={small}>{busy ? 'Moving…' : 'Move ' + (old.length === 1 ? 'it' : 'all ' + old.length) + ' here'}</WPill>
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <WRound onClick={() => setDay(addDays(day, -1))} label="Day before"><Ic d={IP.back} size={16} c={WM.ink2} /></WRound>
-          <span aria-live="polite" style={{ flex: 1, textAlign: 'center', fontFamily: WM_SERIF, fontWeight: 600, fontSize: 19 }}>{day === today ? 'Today' : day === addDays(today, -1) ? 'Yesterday' : dayLabel(day)}</span>
-          {day < today ? <WRound onClick={() => setDay(addDays(day, 1))} label="Day after"><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Ic d={IP.back} size={16} c={WM.ink2} /></span></WRound> : <span style={{ width: 44 }} />}
+        {!items.length && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5, padding: '4px 2px' }}>Nothing here yet. Add each supplement or medicine you take, how often, and how much.</span>}
+        {items.map(p => (
+          <div key={p.id} style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px 8px 12px' }}>
+            {p.photo ? <PhotoPeek p={{ ...p.photo, dish: p.name }} size={44} radius={10} label={'View the label of ' + p.name} /> : <span style={{ width: 44, height: 44, borderRadius: 10, background: WM.oliveT, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.capsule} size={19} c={WM.olive2} /></span>}
+            <button onClick={() => { setSel(p.id); setSure(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 50, display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' }}><SuppName p={p} sub={suppLine(p, today)} /><Ic d={IP.chev} size={13} c={WM.faint} /></button>
+          </div>
+        ))}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ ...small, flex: 1, padding: '0 10px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>
+          <label style={{ flex: 1, minHeight: 44, borderRadius: 25, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Add from a file<input type="file" accept=".json,application/json" aria-label="Add from a file" onChange={file} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} /></label>
         </div>
-        {!sp.items.length && <div style={{ ...card, padding: 18, fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>Nothing here yet. Tap Add for a supplement or medicine you take, then tick it off each day.</div>}
-        {sp.items.map(p => {
-          const on = !!row[p.id];
-          return (
-            <div key={p.id} style={{ ...card, display: 'flex', alignItems: 'stretch', background: on ? WM.oliveT : WM.card }}>
-              <button onClick={() => tick(p)} role="checkbox" aria-checked={on} aria-label={p.name + (on ? ', taken' : ', not taken')} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 64, padding: '10px 4px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-                <span style={{ width: 30, height: 30, borderRadius: 15, background: on ? WM.olive : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 2px ' + WM.track, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={15} c={WM.cream} sw={2.4} />}</span>
-                <SuppName p={p} extra={on && row[p.id] !== 1 ? '× ' + Math.round(row[p.id] * 100) / 100 : ''} />
-              </button>
-              <button onClick={() => { setSel(p.id); setSure(false); }} aria-label={'About ' + p.name} style={{ ...wBtn, minWidth: 64, padding: '0 14px', fontSize: 13, fontWeight: 600, color: WM.clay2 }}>About</button>
-            </div>
-          );
-        })}
-        {list.length > 0 && (
-          <section aria-label="From these supplements" style={{ ...card, padding: 14, display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <h2 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 19 }}>{day === today ? 'From supplements today' : 'From supplements that day'}</h2>
-            {list.map(k => (
-              <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
-                <NutWell k={k} />
-                <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}><span>{NUT[k].label}</span>{over(k) && <span style={{ fontSize: 12, color: WM.rose, fontWeight: 600 }}>Over Singapore’s limit of {lim(k)} {NUT[k].u}</span>}</span>
-                <span style={{ fontWeight: 600, color: over(k) ? WM.rose : WM.ink, whiteSpace: 'nowrap' }}>{fmtAmt(tot[k], k)} {NUT[k].u}</span>
-              </div>
-            ))}
-            <span style={{ fontSize: 12, color: WM.ink3, lineHeight: 1.5 }}>The limits are HSA’s daily maximums for adult supplements; food isn’t counted. A doctor may advise more. Ask your doctor or pharmacist about anything over. <a href={SRC.hsa[1]} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2 }}>HSA guidelines ↗</a></span>
-          </section>
+        {gp && (
+          <div style={{ padding: 14, borderRadius: 18, background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>
+            <span>{gp.add.length + ' nutrient' + (gp.add.length === 1 ? '' : 's') + ' in these ' + (gp.add.length === 1 ? 'isn’t' : 'aren’t') + ' in your goals yet. Adding them uses Singapore’s recommended amounts (US where Singapore has none), and switches your other recommended goals to Singapore’s.'}</span>
+            <WPill kind="olive" onClick={() => intake.saveSettings(gp.patch)} style={small}>Add to my goals</WPill>
+          </div>
         )}
       </div>
-      {open && !edit && (
+      {open && !edit && !setup && (
         <WSheet fixed title={open.name} onClose={() => setSel(null)}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5, color: WM.ink2, lineHeight: 1.5 }}>
-            <span>{[open.med ? 'Medicine' : 'Supplement', open.brand, open.serving].filter(Boolean).join(' · ')}</span>
+            <span>{[open.med ? 'Medicine' : 'Supplement', open.brand, open.serving && '1 serving is ' + open.serving].filter(Boolean).join(' · ')}</span>
+            <strong style={{ color: WM.ink }}>{suppLine(open, today)}</strong>
+            {open.photo && <PhotoPeek p={{ ...open.photo, dish: open.name }} size={96} radius={14} label={'View the label of ' + open.name} />}
             <div>
-              <div style={{ fontWeight: 600, color: WM.ink, marginBottom: 6 }}>Taken {last(open, 30).filter(x => x.on).length} of the last 30 days</div>
-              <div role="img" aria-label="The last 14 days, today on the right" style={{ display: 'flex', gap: 4 }}>{last(open, 14).map(x => <span key={x.d} style={{ flex: 1, height: 18, borderRadius: 6, background: x.on ? WM.olive : WM.track }} />)}</div>
-              <span style={{ fontSize: 11.5, color: WM.ink3 }}>The last 14 days, today on the right.</span>
+              <div role="img" aria-label={'Taken ' + days.filter(x => x.on).length + ' of the last 14 days'} style={{ display: 'flex', gap: 4 }}>{days.map(x => <span key={x.d} style={{ flex: 1, height: 18, borderRadius: 6, background: x.on ? WM.olive : WM.track }} />)}</div>
+              <span style={{ fontSize: 11.5, color: WM.ink3 }}>{'Taken ' + days.filter(x => x.on).length + ' of the last 14 days, today on the right.'}</span>
             </div>
-            {Object.keys(open.n || {}).length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '5px 12px' }}>{NUTS.filter(d => open.n[d.k] != null).map(d => <React.Fragment key={d.k}><span>{d.label}</span><span style={{ fontWeight: 600, color: WM.ink }}>{fmtAmt(open.n[d.k], d.k)} {d.u}</span></React.Fragment>)}</div>}
+            {Object.keys(open.n || {}).length > 0 && <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '5px 12px' }}><strong style={{ color: WM.ink, gridColumn: '1 / -1' }}>In 1 serving</strong>{NUTS.filter(d => open.n[d.k] != null).map(d => <React.Fragment key={d.k}><span>{d.label}</span><span style={{ fontWeight: 600, color: WM.ink }}>{fmtAmt(open.n[d.k], d.k)} {d.u}</span></React.Fragment>)}</div>}
             {open.note && <span style={{ whiteSpace: 'pre-line' }}>{open.note}</span>}
             {open.url && <a href={open.url} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>Read more on HealthHub ↗</a>}
+            <WPill onClick={() => setSetup([open])} style={{ fontSize: 14.5 }}>Change how often or how much</WPill>
             <div style={{ display: 'flex', gap: 8 }}>
-              <WPill kind="soft" onClick={() => setEdit(open)} style={{ flex: 1, fontSize: 14.5 }}>Edit</WPill>
-              <WPill kind="ghost" onClick={() => { if (!sure) { setSure(true); return; } const id = open.id; setSel(null); intake.saveSupps(x => ({ ...x, items: x.items.filter(p => p.id !== id), log: Object.keys(x.log).reduce((a, d) => { const r = { ...x.log[d] }; delete r[id]; if (Object.keys(r).length) a[d] = r; return a; }, {}) })); }} style={{ flex: 1, fontSize: 14.5, color: WM.rose }}>{sure ? 'Remove it and its history?' : 'Remove'}</WPill>
+              <WPill kind="soft" onClick={() => setEdit(open)} style={{ flex: 1, fontSize: 14.5 }}>Edit details</WPill>
+              <WPill kind="ghost" onClick={() => { if (!sure) { setSure(true); return; } const id = open.id; setSel(null); intake.saveSupps(x => ({ ...x, items: x.items.map(p => p.id === id ? { ...p, end: today } : p) })); }} style={{ flex: 1, fontSize: 14.5, color: WM.rose }}>{sure ? 'Remove from today?' : 'Remove'}</WPill>
             </div>
+            {sure && <span style={{ fontSize: 12, color: WM.ink3 }}>It leaves your list and today’s totals. Earlier days keep it.</span>}
           </div>
         </WSheet>
       )}
       {edit && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
-          <ProductEditor supp noAdd product={edit.id ? edit : null} onClose={() => setEdit(null)} onSave={async (out) => {
-            const p = { ...cleanSupp({ ...out, url: edit.url }), id: edit.id || suppId() };
-            const ok = await intake.saveSupps(x => ({ ...x, items: x.items.some(y => y.id === p.id) ? x.items.map(y => y.id === p.id ? p : y) : x.items.concat([p]).slice(0, SUPP_MAX) }));
-            if (ok) setEdit(null);
+          <ProductEditor supp noAdd uid={intake.uid} photosOk={intake.photosOk} product={edit.id ? edit : null} onClose={() => setEdit(null)} onSave={async (out) => {
+            const c = { ...cleanSupp({ ...out, url: edit.url }), photo: out.photo || null };
+            if (!edit.id) { setEdit(null); setSetup([{ ...c }]); return; }
+            const ok = await intake.saveSupps(x => ({ ...x, items: x.items.map(y => y.id === edit.id ? { ...y, ...c } : y) }));
+            if (ok) { if (edit.photo && (!c.photo || c.photo.id !== edit.photo.id)) releasePhotos([edit.photo]); setEdit(null); }
           }} />
         </div>
       )}
+      {setup && <SuppSetup intake={intake} items={setup} onDone={(ok) => { if (!ok) removeMealPhotoFiles(setup.filter(p => !p.id && p.photo).map(p => p.photo)); setSetup(null); }} />}
     </div>
+  );
+}
+// in your own Daily summary: what only you see, set apart from the food that's shared
+function SuppDay({ intake, day, foodT }) {
+  const sp = suppsOf(intake.settings), list = suppOn(sp, day); if (!list.length) return null;
+  const rows = suppRows(intake.settings, day), tot = sumN(rows), meds = list.filter(p => p.med), supps = list.filter(p => !p.med && suppTaken(sp, p, day) > 0);
+  const only = NUTS.map(d => d.k).filter(k => tot[k] > 0 && !(foodT[k] > 0)), over = NUTS.map(d => d.k).filter(k => suppOver(tot, k));
+  const cap = (t) => <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.olive2 }}>{t}</span>;
+  return (
+    <section aria-label="Supplements and medicines, only you see this" style={{ background: WM.oliveT, borderRadius: 16, border: '1.5px dashed ' + WM.olive, padding: '12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={IP.lock} size={14} c={WM.olive2} sw={2} />{cap('Only you see this')}</span>
+      {meds.length > 0 && <div style={{ background: WM.honeyT, borderRadius: 12, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: WM.honey2 }}>Medicines</span>
+        {meds.map(p => { const q = suppTaken(sp, p, day); return <span key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: WM.ink }}><span>{p.name}</span><span style={{ fontWeight: 600, whiteSpace: 'nowrap', color: q > 0 ? WM.olive2 : WM.ink3 }}>{q > 0 ? 'Taken' : 'Not ticked'}</span></span>; })}
+      </div>}
+      {supps.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>Supplements</span>
+        {supps.map(p => <span key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13.5, color: WM.ink }}><span>{p.name}</span><span style={{ whiteSpace: 'nowrap', color: WM.ink2 }}>{suppUnits(p, suppTaken(sp, p, day)) || fracLabel(suppTaken(sp, p, day)) + ' ×'}</span></span>)}
+      </div>}
+      {only.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>From supplements alone, none from food</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>{only.map(k => <span key={k} style={{ fontSize: 12, background: WM.card, borderRadius: 10, padding: '3px 8px', color: WM.ink }}>{NUT[k].label} <strong>{fmtAmt(tot[k], k)} {NUT[k].u}</strong></span>)}</div>
+      </div>}
+      {over.length > 0 && <span style={{ fontSize: 12.5, color: WM.rose, lineHeight: 1.45 }}>{'Over Singapore’s limit for supplements: ' + over.map(k => NUT[k].label + ' (' + fmtAmt(tot[k], k) + ' of ' + hsaAmt(k) + ')').join(', ') + '. Ask your doctor or pharmacist.'}</span>}
+    </section>
   );
 }
 
@@ -9313,8 +9526,10 @@ function NutWhy({ k, prof }) {
 // receiver's own weight, age and sex.
 const INTAKE_PENDING_SET = 'st7-pending-set';
 function setForShare(x) {
-  const items = (x.items || []).map(it => { const o = {}; Object.keys(it).forEach(f => { if (it[f] != null && it[f] !== false) o[f] = it[f]; }); return o; });
-  return { v: 1, name: x.name, icon: x.icon, main: x.main, show: x.show || [], items, presets: (x.presets || []).filter(id => TRACK_SETS.some(p => p.id === id)) };
+  // goals that came from your supplements stay with you
+  const mine = {}; (x.items || []).forEach(it => { if (it.sp && it.k !== x.main) mine[it.k] = 1; });
+  const items = (x.items || []).filter(it => !mine[it.k]).map(it => { const o = {}; Object.keys(it).forEach(f => { if (it[f] != null && it[f] !== false) o[f] = it[f]; }); return o; });
+  return { v: 1, name: x.name, icon: x.icon, main: x.main, show: (x.show || []).filter(k => !mine[k]), items, presets: (x.presets || []).filter(id => TRACK_SETS.some(p => p.id === id)) };
 }
 // checks a set that came from someone else; null if it isn't usable
 function intakeCleanSet(raw) {
@@ -9531,7 +9746,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
   const has = (k) => d.items.some(x => x.k === k);
   const suggested = d.presets.map(id => (TRACK_SETS.find(p => p.id === id) || {}).name).filter(Boolean).join(' + ') || 'My set';
   // an auto item becomes a fixed copy of the recommendation before it's edited
-  const materialize = (it) => it.auto ? { k: it.k, auto: false, perKg: null, pct: null, per1000: null, goal: null, ...nutRec(it.k, ctx.prof) } : it;
+  const materialize = (it) => it.auto ? { k: it.k, ...(it.sp ? { sp: true } : {}), auto: false, perKg: null, pct: null, per1000: null, goal: null, ...nutRec(it.k, ctx.prof) } : it;
   const upd = (k, fn) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? fn(materialize(it)) : it) }));
   const setMain = (k) => setD(x => ({ ...x, main: k, items: x.items.some(it => it.k === k) ? x.items : [setItemDefault(k)].concat(x.items), show: x.show.filter(s => s !== k) }));
   const toggleShow = (k) => setD(x => x.show.includes(k) ? { ...x, show: x.show.filter(s => s !== k) } : x.show.length >= 4 ? x : { ...x, show: x.show.concat([k]) });
@@ -9549,7 +9764,7 @@ function IntakeSetEditor({ intake, set, onClose }) {
     const ks = intakeLabelSort(rest.map(it => it.k), std);
     return { ...x, items: main.concat(ks.map(k => rest.find(it => it.k === k))) };
   });
-  const useRec = (k) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { k, auto: true } : it) }));
+  const useRec = (k) => setD(x => ({ ...x, items: x.items.map(it => it.k === k ? { k, auto: true, ...(it.sp ? { sp: true } : {}) } : it) }));
   const setBasis = (it, b) => upd(it.k, (m) => {
     const cur = goalFromItem(m, m.k, ctx).goal, r = nutRec(m.k, ctx.prof), f = KCAL_PER_G[m.k];
     const out = { ...m, perKg: null, pct: null, per1000: null, goal: null };
@@ -9562,8 +9777,9 @@ function IntakeSetEditor({ intake, set, onClose }) {
   const save = () => {
     const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
     const items = d.items.filter(it => NUT[it.k]).slice(0, 40).map(it => {
-      if (it.auto) return { k: it.k, auto: true };
-      const out = { k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg: num(it.perKg, 0.001, 1000), pct: KCAL_PER_G[it.k] ? num(it.pct, 0.1, 100) : null, per1000: num(it.per1000, 0.01, 1000), goal: num(it.goal, 0.001, 100000) };
+      const sp = it.sp ? { sp: true } : {};
+      if (it.auto) return { k: it.k, auto: true, ...sp };
+      const out = { ...sp, k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg: num(it.perKg, 0.001, 1000), pct: KCAL_PER_G[it.k] ? num(it.pct, 0.1, 100) : null, per1000: num(it.per1000, 0.01, 1000), goal: num(it.goal, 0.001, 100000) };
       if (out.perKg == null && out.pct == null && out.per1000 == null && out.goal == null) out.goal = goalFromItem(it, it.k, ctx).goal;
       return out;
     });
@@ -9631,6 +9847,15 @@ function IntakeSetEditor({ intake, set, onClose }) {
     );
   };
 
+  // supplements first: what's in them becomes goals, on Singapore's amounts
+  const [suppOpen, setSuppOpen] = React.useState(false);
+  const mySupps = suppNow(suppsOf(st)), suppKeys = suppGoalKeys(mySupps).filter(k => !has(k)).slice(0, Math.max(0, 40 - d.items.length));
+  const addSupps = () => {
+    const pr = profOf(st);
+    if (pr.std !== 'sg') intake.saveSettings({ profile: { sex: pr.sex, age: pr.age, std: 'sg' } });
+    setD(x => ({ ...x, items: x.items.concat(suppKeys.map(k => ({ k, auto: true, sp: true }))) }));
+  };
+  if (suppOpen) return <SuppScreen intake={intake} onClose={() => setSuppOpen(false)} />;
   const mainItem = d.items.find(it => it.k === d.main);
   const others = d.items.filter(it => it.k !== d.main);
   const addable = NUTS.filter(n => !has(n.k));
@@ -9639,6 +9864,14 @@ function IntakeSetEditor({ intake, set, onClose }) {
       <WTop onBack={onClose} title={set ? 'Edit set' : 'New set'} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 24px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         <WInput value={d.name} onChange={(v) => setD(x => ({ ...x, name: v }))} placeholder={'Name, e.g. ' + suggested} label="Set name" />
+
+        {sectionHead('Supplements first', <span style={{ fontSize: 12, color: WM.ink3 }}>optional</span>)}
+        <div style={{ background: WM.oliveT, borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span style={{ fontSize: 13, color: WM.ink2, lineHeight: 1.45 }}>{mySupps.length ? mySupps.length + (mySupps.length === 1 ? ' supplement or medicine' : ' supplements and medicines') + ' set. They count toward these goals each day you take them, and only you can see them.' : 'If you take any, set them before your goals. They count toward the goals each day, and only you can see them.'}</span>
+          {suppKeys.length > 0 && <WPill kind="olive" onClick={addSupps} style={{ minHeight: 44, fontSize: 14 }}>{'Add their ' + suppKeys.length + ' nutrient' + (suppKeys.length === 1 ? '' : 's') + ', at Singapore’s amounts'}</WPill>}
+          {mySupps.length > 0 && !suppKeys.length && suppGoalKeys(mySupps).length > 0 && <span style={{ fontSize: 13, fontWeight: 600, color: WM.olive2 }}>✓ Their nutrients are in this set</span>}
+          <WPill kind="ghost" onClick={() => setSuppOpen(true)} style={{ minHeight: 44, fontSize: 14 }}>{mySupps.length ? 'Change my supplements' : 'Set my supplements'}</WPill>
+        </div>
 
         {sectionHead('Presets', <button onClick={() => setPresetsOpen(o => !o)} aria-expanded={presetsOpen} style={{ ...wBtn, minHeight: 32, fontSize: 13, color: WM.clay2, fontWeight: 600 }}>{presetsOpen ? 'Hide' : 'Add a preset'}</button>)}
         <FlCollapse open={presetsOpen} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}><>
@@ -9798,7 +10031,7 @@ function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
 // the past seven days, ending yesterday
 function intakeWeek(intake, todayIso) {
   const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), keys = G.keys;
-  const totals = intakeDayTotals(intake.entries);
+  const totals = withSupps(intakeDayTotals(intake.entries), intake.settings);
   let logged = 0, main = 0, protein = 0, onTarget = 0, setDays = 0;
   for (let i = 1; i <= 7; i++) {
     const t = totals[addDays(todayIso, -i)];
@@ -9850,16 +10083,16 @@ function intakeDaySummary(G, rows, order) {
 // JSON with keys in a fixed order (the database reorders them), to compare two values
 function intakeCanon(v) { return Array.isArray(v) ? '[' + v.map(intakeCanon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + intakeCanon(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v); }
 // the goals a share link carries: worked out here (body weight, % of calories…) so the viewer needs none of it
-function intakeGoalsSnapshot(G) {
-  const goals = {};
-  [G.main].concat(G.keys).forEach(k => { const g = G.goal(k); goals[k] = { goal: g.goal, type: g.type }; });
-  return { name: G.name, main: G.main, keys: G.keys, goals };
+function intakeGoalsSnapshot(G, hide) {
+  const goals = {}, keys = G.keys.filter(k => !(hide || []).includes(k)); // hide: goals only your supplements fill
+  [G.main].concat(keys).forEach(k => { const g = G.goal(k); goals[k] = { goal: g.goal, type: g.type }; });
+  return { name: G.name, main: G.main, keys, goals };
 }
 // one of your sets as a share carries it: like the goals above, worked-out amounts only, never
 // "per kg" beside them (together they'd give away your weight)
 function intakeSetSnapshot(intake, x) {
   const G = intakeGoals({ ...intake, settings: { ...intake.settings, activeSet: x.id } });
-  return { id: x.id, icon: x.icon || 'leaf', ...intakeGoalsSnapshot(G) };
+  return { id: x.id, icon: x.icon || 'leaf', ...intakeGoalsSnapshot(G, suppPrivateKeys(intake)) };
 }
 function intakeSharedSetIds(goals) { return goals && Array.isArray(goals.sets) ? goals.sets.map(x => x && x.id).filter(Boolean) : null; }
 // setIds: the goal sets picked for someone you share your nutrition goals with. The set in use
@@ -9867,7 +10100,7 @@ function intakeSharedSetIds(goals) { return goals && Array.isArray(goals.sets) ?
 // what a share carries: the goals, and ml per serving of your drinks by name (your app works
 // ml out from your products when an item has none, so the viewer needs the same numbers)
 function intakeShareSnapshot(intake, setIds) {
-  const snap = intakeGoalsSnapshot(intakeGoals(intake));
+  const snap = intakeGoalsSnapshot(intakeGoals(intake), suppPrivateKeys(intake));
   const st = intake.settings || {};
   const sets = setIds ? (st.sets || []).filter(x => x.id === st.activeSet || setIds.includes(x.id)).map(x => intakeSetSnapshot(intake, x)) : [];
   if (sets.length) { snap.sets = sets; snap.use = st.activeSet || null; }
@@ -10100,7 +10333,8 @@ function PlaceCardSheet({ spot, api, who, onClose }) {
     </WSheet>
   );
 }
-function IntakeDayBody({ s, rows, isToday, children, order, onOrder, photoFor, who, spots, placesApi }) {
+// foodT, mine (your own summary only): the food's totals, to mark what supplements add, and the part only you see
+function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder, photoFor, who, spots, placesApi }) {
   const [info, setInfo] = React.useState(null); // a food in someone else's log, opened to read
   const [metric, setMetric] = React.useState(null); // the goal opened to see which foods add to it
   const mk = s.mk;
@@ -10113,11 +10347,12 @@ function IntakeDayBody({ s, rows, isToday, children, order, onOrder, photoFor, w
   const goalRow = (x) => {
     const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u, on = metric === x.k;
     const label = NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label, amt = x.v == null ? '—' : fmtAmt(x.v, x.k) + u, goal = GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u;
+    const fromSupp = foodT && x.v > 0 ? x.v - (foodT[x.k] || 0) : 0, alone = fromSupp > 0 && !(foodT[x.k] > 0);
     return (
-      <div key={x.k}>
+      <div key={x.k} style={alone ? { background: WM.oliveT, borderRadius: 12, margin: '3px -6px', padding: '0 6px', boxShadow: 'inset 3px 0 0 ' + WM.olive } : undefined}>
         <button type="button" onClick={() => setMetric(on ? null : x.k)} aria-expanded={on} aria-label={label + ' ' + (x.v == null ? 'no number yet' : amt) + ', ' + goal + (x.st.state === 'met' ? ', met' : x.st.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, textAlign: 'left', color: WM.ink }}>
           <Ic d={IP[NUT[x.k].icon] || IP.leaf} size={16} c={x.st.color} sw={1.8} />
-          <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: on ? 600 : 400, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: on ? 600 : 400, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}{fromSupp > 1e-6 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, color: WM.olive2 }}><Ic d={IP.capsule} size={11} c={WM.olive2} sw={2} />{alone ? 'Supplements only' : fmtAmt(fromSupp, x.k) + u + ' from supplements'}</span>}{fromSupp > 0 && suppOver({ [x.k]: fromSupp }, x.k) && <span style={{ display: 'block', fontSize: 11, fontWeight: 600, color: WM.rose }}>{'Over Singapore’s ' + hsaAmt(x.k) + ' limit'}</span>}</span>
           <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 12.5, color: x.st.ink }}>{(x.st.state === 'met' || x.st.state === 'over') && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{amt}</span>
             <span style={{ fontSize: 10.5, color: WM.ink3 }}>{goal}</span>
@@ -10131,7 +10366,7 @@ function IntakeDayBody({ s, rows, isToday, children, order, onOrder, photoFor, w
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '4px 0 8px' }}>
       <div style={{ display: 'flex', flexDirection: 'column' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink3, marginBottom: 2 }}>{(isToday == null ? 'What was eaten' : 'What ' + (isToday ? 'you’ve eaten' : 'you ate')) + ' · by ' + (mk === 'kcal' ? 'calories' : NUT[mk].label.toLowerCase())}</span>
+        {s.items.length > 0 && <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: WM.ink3, marginBottom: 2 }}>{(isToday == null ? 'What was eaten' : 'What ' + (isToday ? 'you’ve eaten' : 'you ate')) + ' · by ' + (mk === 'kcal' ? 'calories' : NUT[mk].label.toLowerCase())}</span>}
         {s.items.map((it, i) => {
           const v = it.n[mk];
           return (
@@ -10158,6 +10393,7 @@ function IntakeDayBody({ s, rows, isToday, children, order, onOrder, photoFor, w
           );
         })}
       </div>
+      {mine}
       <div style={{ background: mainMet ? WM.oliveT : WM.peach4, borderRadius: 16, padding: '8px 12px' }}>
         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: mainMet ? WM.olive2 : WM.clay2 }}>{'Main goal ' + (mainMet ? 'met' : 'not met')}</span>
         {goalRow(s.main)}
@@ -10183,7 +10419,11 @@ function IntakeDaySummary({ intake, placesApi, day, rows, isToday, onLinks }) {
   React.useEffect(() => { if (!copied) return; const t = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(t); }, [copied]);
   const [order, setOrder] = usePref('goalOrder', 'set');
   const picOf = intakePicFinder(intake);
-  const s = intakeDaySummary(intakeGoals(intake), rows.map(r => { if ((r.photos || []).some(x => x && (x.t || x._local))) return r; const p = picOf(r); return p ? { ...r, photo: p.t || p._local } : r; }), order);
+  const food = intakeDaySummary(intakeGoals(intake), rows.map(r => { if ((r.photos || []).some(x => x && (x.t || x._local))) return r; const p = picOf(r); return p ? { ...r, photo: p.t || p._local } : r; }), order);
+  // food: what's shared, as text or with friends. s: what you see, with your supplements in its goals.
+  const extra = suppRows(intake.settings, day), hasSupp = suppOn(suppsOf(intake.settings), day).length > 0, hide = suppPrivateKeys(intake);
+  const s = extra.length ? { ...intakeDaySummary(intakeGoals(intake), rows.concat(extra), order), items: food.items } : food;
+  const shareS = { ...food, others: food.others.filter(x => !hide.includes(x.k)) }; shareS.met = shareS.others.filter(x => metGoal(x.v, x.g)).length;
   const mainMet = s.main.st.state === 'met';
   const when = isToday ? 'Today' : dayLabel(day);
   const head = when + ' · ' + (rows.length ? 'goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged');
@@ -10197,11 +10437,11 @@ function IntakeDaySummary({ intake, placesApi, day, rows, isToday, onLinks }) {
     <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
       <IntakeFoldHead title="Daily summary" sub={head} open={open} onClick={() => setOpen(o => !o)} label={'Daily summary for ' + dayLabel(day) + ': ' + (rows.length ? 'main goal ' + (mainMet ? 'met' : 'not met') : 'nothing logged') + '. ' + (open ? 'Hide' : 'Show')} />
       <FlCollapse open={open}>
-        {rows.length ? (
-          <IntakeDayBody s={s} rows={rows} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder}>
-            <button onClick={() => intakeShareText(intakeDaySummaryText(s, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
-              <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : 'Share this day'}
-            </button>
+        {rows.length || hasSupp ? (
+          <IntakeDayBody s={s} rows={rows.concat(extra)} foodT={food.t} mine={<SuppDay intake={intake} day={day} foodT={food.t} />} spots={intakeDaySpots(rows, (r) => intakeMySpot(r, placesApi))} placesApi={placesApi} isToday={isToday} order={order} onOrder={setOrder}>
+            {rows.length > 0 && <button onClick={() => intakeShareText(intakeDaySummaryText(shareS, day), () => setCopied(true))} style={{ ...wBtn, minHeight: 44, borderRadius: 22, background: WM.clay, color: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
+              <Ic d={copied ? IP.check : IP.share} size={16} c={WM.cream} sw={2} />{copied ? 'Copied — paste it anywhere' : hasSupp ? 'Share this day, without supplements' : 'Share this day'}
+            </button>}
             {linksBtn}
           </IntakeDayBody>
         ) : (
@@ -11098,7 +11338,7 @@ function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
     setBusyKey(null);
   };
   const today = isoOf(new Date());
-  const t = intakeDayTotals(intake.entries)[today] || {};
+  const t = sumN([{ n: intakeDayTotals(intake.entries)[today] || {} }].concat(suppRows(intake.settings, today)));
   const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), mu = mainUnit(mk);
   const target = mg.goal, eaten = t[mk] || 0, left = target - eaten;
   // blue box when fluid is the main goal; the ring is red until the goal is met, then green

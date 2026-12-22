@@ -1,72 +1,120 @@
 const { open } = require('./lib.cjs');
-// The private Supplements list: added by a link or by hand, ticked off by day, compared with
-// Singapore's limits, and never in the food log, Items or anything a friend can read.
+// Supplements and medicines: added from a file or link, or by hand, each with how often and how much; shown
+// above Breakfast; counted in your own totals, goals and Daily summary; never in anything shared.
+const PNG = 'data:image/jpeg;base64,' + require('fs').readFileSync(__dirname + '/label.jpg').toString('base64');
 const LIST = [
-  { name: 'Test Fish Oil', brand: 'Test Co', serving: '4 capsules', n: { epa: 1600, dha: 800 } },
-  { name: 'Test Multivitamin', brand: 'Test Co', serving: '2 capsules', n: { vitd: 50, zinc: 15, bogus: 9, b12: 'x' } },
+  { name: 'Test Fish Oil', brand: 'Test Co', serving: '4 capsules', n: { kcal: 40, epa: 1600, dha: 800 }, img: PNG },
+  { name: 'Test Multivitamin', brand: 'Test Co', serving: '2 capsules', n: { vitd: 50, zinc: 15, selenium: 200, bogus: 9, b12: 'x' } },
   { name: 'Test D3', serving: '1 softgel', n: { vitd: 25 } },
   { name: 'Testostatin 10 mg', serving: '1 tablet', med: true, n: { zinc: 99 }, note: 'As prescribed.', url: 'https://www.healthhub.sg/medication-devices-and-treatment/medications' },
   { name: 'Testimide 1 mg', serving: '1 tablet', med: true, url: 'javascript:alert(1)' },
 ];
 const link = (x) => '/?supps#supps=' + Buffer.from(JSON.stringify(x)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const SET = `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, activeSet: 's1', sets: [{ id: 's1', name: 'Mine', icon: 'leaf', main: 'kcal', show: ['protein'], items: [{ k: 'kcal', auto: true }, { k: 'protein', auto: true }, { k: 'zinc', auto: true }] }] };
+  __db.intake_viewers = (__db.intake_viewers || []).concat([{ owner: 'me', viewer: 'fr1', active: true, goal: false, goals: null, from_day: null }]);`;
+const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
 (async () => {
-  const t = await open(); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
-  const stored = () => db(() => { const r = (__db.intake_settings || []).find(x => x.owner === 'u1') || (__db.intake_settings || [])[0]; return (r && r.settings.supps) || null; });
-  const base = new URL(pg.url()).origin;
-  const names = await pg.evaluate(() => PRODUCT_SAMPLES.filter(p => p.med || /capsule|softgel|tablet/i.test(p.serving || '')).map(p => p.name));
+  const t = await open({ seed: SET }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
+  const stored = () => db(() => __db.intake_settings[0].settings);
+  const names = await pg.evaluate(() => PRODUCT_SAMPLES.filter(p => /capsule|softgel|tablet/i.test(p.serving || '')).map(p => p.name));
   check('P1 no supplement or medicine is built into the app', !names.length, names);
-  await pg.goto(base + link(LIST)); await W(2500);
-  const dlg = pg.getByRole('dialog', { name: 'Add to your supplements?' }); await dlg.waitFor({ timeout: 5000 }).catch(() => {});
-  check('P2 the link opens Intake and asks first; the list has left the address', await dlg.count() === 1 && !/supps/.test(pg.url()) && !(await stored()), pg.url()); await t.shot('340-ask');
-  await dlg.getByRole('button', { name: 'Add all 5' }).click(); await W(900);
-  let s = await stored();
-  check('P3 all five are saved, medicines with no nutrients, nothing odd let through', s && s.items.length === 5 && s.items.filter(p => p.med).length === 2 && !Object.keys(s.items[3].n).length && !s.items[4].url && s.items[1].n.bogus === undefined && s.items[1].n.b12 === undefined, s);
-  const box = (n) => pg.getByRole('checkbox', { name: new RegExp('^' + n) });
-  for (const n of ['Test Multivitamin', 'Test D3', 'Testostatin']) await box(n).click(); // quickly, one after another
-  check('P4 ticks show at once', await box('Test D3').getAttribute('aria-checked') === 'true' && await box('Testostatin').getAttribute('aria-checked') === 'true'); await W(700);
-  s = await stored(); check('P5 and all are saved', s && Object.keys(Object.values(s.log)[0] || {}).length === 3, s && s.log);
-  const tot = await pg.getByRole('region', { name: 'From these supplements' }).innerText();
-  check('P6 the day’s total against Singapore’s limit: vitamin D over, zinc exactly at it isn’t', /Vitamin D\s*Over Singapore’s limit of 25 µg\s*75 µg/.test(tot) && (tot.match(/Over/g) || []).length === 1 && /Zinc\s*15 mg/.test(tot), tot); await t.shot('341-list');
-  const db1 = await db(() => JSON.stringify(Object.keys(__db).filter(k => k !== 'intake_settings').map(k => __db[k])));
-  check('P7 nothing outside your own settings knows of them', !/Test Fish|Test Multi|Test D3|Testo|Testi/.test(db1));
-  const snap = await pg.evaluate((sp) => JSON.stringify(intakeShareSnapshot({ settings: { ...INTAKE_DEFAULTS, supps: sp }, weights: [], entries: [], products: [] })), s);
-  check('P8 nor do shared goals', !/Test|supps/.test(snap), snap.slice(0, 300));
-  // the day before, then details
-  await pg.getByRole('button', { name: 'Day before' }).click(); await W(300);
-  check('P9 another day is its own', await box('Test D3').getAttribute('aria-checked') === 'false'); await box('Testostatin').click(); await W(500);
-  await pg.getByRole('button', { name: 'About Testostatin 10 mg' }).click(); await W(500);
-  const about = pg.getByRole('dialog', { name: 'Testostatin 10 mg' }); const at = await about.innerText();
-  check('P10 its page: days taken, the note and an official link', /Taken 2 of the last 30 days/.test(at) && /As prescribed/.test(at) && await about.getByRole('link', { name: /HealthHub/ }).count() === 1, at); await t.shot('342-about');
-  await about.getByRole('button', { name: 'Edit' }).click(); await W(600);
-  check('P11 a medicine’s form has no nutrients, photo or sharing', await pg.getByLabel('Zinc in mg').count() === 0 && await pg.getByText('Share with friends').count() === 0 && await pg.getByRole('switch', { name: /medicine/ }).getAttribute('aria-checked') === 'true'); await t.shot('343-edit');
-  await pg.getByLabel('One serving').fill('1 tablet at night'); await pg.getByRole('button', { name: /^Save/ }).last().click(); await W(800);
-  s = await stored(); check('P12 a change keeps its history and link', s.items[3].serving === '1 tablet at night' && /healthhub/.test(s.items[3].url) && Object.values(s.log).filter(r => r[s.items[3].id]).length === 2, s);
-  await pg.keyboard.press('Escape'); const bg = pg.getByRole('dialog', { name: 'Testostatin 10 mg' }); if (await bg.count()) { await pg.mouse.click(200, 20); await W(500); }
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  const slot = pg.getByRole('region', { name: 'Supplements', exact: true });
+  const above = await slot.boundingBox(), bf = await pg.getByRole('button', { name: /^Breakfast/ }).first().boundingBox();
+  check('P2 it sits just above Breakfast', above && bf && above.y < bf.y && bf.y - above.y < 140, [above, bf]);
+  await slot.getByRole('button').first().click(); await W();
+  await pg.getByLabel('Add from a file').setInputFiles({ name: 'list.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(LIST)) }); await W(700);
+  const dlg = pg.getByRole('dialog', { name: 'Add to your supplements' });
+  const go = dlg.getByRole('button').last();
+  check('P3 a file lists all five, and can’t be saved until each says how often and how much', await dlg.getByRole('radiogroup').count() === 5 && /5 left to fill in/.test(await go.innerText()) && await go.isDisabled()); await t.shot('340-setup');
+  const often = (n, o) => dlg.getByRole('radiogroup', { name: 'How often: ' + n }).getByRole('radio', { name: o }).click();
+  const dose = (n, v) => dlg.getByLabel('Servings each time: ' + n, { exact: true }).fill(v);
+  const y = async (q) => (await dlg.getByRole('button', { name: q + ' servings each time: Test Fish Oil' }).boundingBox()).y; check('P3b the quick amounts are on one line', Math.abs(await y(0.5) - await y(2)) < 2);
+  await often('Test Fish Oil', 'Once a day'); await dose('Test Fish Oil', '0.5');
+  check('P4 half a serving is said in capsules', /1 serving is 4 capsules, so 2 capsules/.test(await dlg.innerText()));
+  await often('Test Multivitamin', 'Twice a day'); await dose('Test Multivitamin', '0.5');
+  await often('Test D3', 'Certain days'); await dose('Test D3', '1');
+  check('P5 certain days need a day', /3 left/.test(await go.innerText()), await go.innerText());
+  await dlg.getByRole('button', { name: 'Saturday' }).click(); // the test’s day, 19 Dec 2026
+  for (const n of ['Testostatin 10 mg', 'Testimide 1 mg']) { await often(n, 'Once a day'); await dose(n, '1'); }
+  await go.scrollIntoViewIfNeeded(); await t.shot('341-filled'); await go.click(); await W(2200);
+  let st = await stored(), s = st.supps;
+  check('P6 all are saved with their plan; medicines have no nutrients, nothing odd let through', s && s.items.length === 5 && s.items.every(p => p.plans.length === 1 && p.plans[0].from === '2026-12-19') && !Object.keys(s.items[3].n).length && !s.items[4].url && s.items[1].n.bogus === undefined && s.items[1].n.b12 === undefined && !s.items.some(p => p.img), s);
+  check('P7 the label picture is uploaded and kept with it', !!(s.items[0].photo && s.items[0].photo.t && s.items[0].photo.f), s.items[0]);
+  const set = st.sets[0]; check('P8 their nutrients with an official amount join the goals, on Singapore’s; the rest of the set stays', set.items.slice(0, 3).map(x => x.k).join() === 'kcal,protein,zinc' && ['vitd', 'selenium'].every(k => set.items.some(x => x.k === k && x.auto && x.sp)) && !set.items.some(x => /epa|dha/.test(x.k)) && st.profile.std === 'sg' && set.show.join() === 'protein', [set, st.profile]);
+  await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(700);
+  const txt = await slot.innerText();
+  check('P9 closed, it says what’s taken and how often', /Test Fish Oil\s*½ serving \(2 capsules\), once a day/.test(txt) && /½ serving \(1 capsule\), twice a day/.test(txt) && /1 serving \(1 softgel\), Sat/.test(txt) && /3 of 5 taken/.test(txt), txt); await slot.scrollIntoViewIfNeeded(); await t.shot('342-slot');
+  const box = (n) => slot.getByRole('checkbox', { name: new RegExp('^' + n) });
+  check('P10 supplements count by themselves; a medicine is never assumed taken', await box('Test D3').getAttribute('aria-checked') === 'true' && await box('Testostatin').getAttribute('aria-checked') === 'false');
+  await box('Testostatin').click(); await W(100); check('P11 a tick shows at once', await box('Testostatin').getAttribute('aria-checked') === 'true'); await W(600);
+  await slot.getByRole('button', { name: /^Supplements/ }).click(); await W(600);
+  const nut = await slot.getByRole('group', { name: 'Nutrients from supplements' }).innerText();
+  check('P12 open, the nutrients by dose, against Singapore’s limits (15 mg of zinc is at it, not over)', /Vitamin D\s*Over Singapore’s limit of 25 µg\s*75 µg/.test(nut) && /EPA \(omega-3\)\s*800 mg/.test(nut) && /Zinc\s*15 mg/.test(nut) && (nut.match(/Over/g) || []).length === 1, nut); await t.shot('343-open');
+  // the ring, a skip, and the goals
+  const ring = () => pg.getByRole('button', { name: /what adds to it/ }).first().getAttribute('aria-label');
+  const r1 = await ring(), food = await db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19').reduce((a, e) => a + (e.n.kcal || 0), 0));
+  await box('Test Fish Oil').click(); await W(700); const r2 = await ring(); const num = (x) => Number(x.match(/([\d,]+) of/)[1].replace(',', ''));
+  check('P13 they add to the day’s ring; skipping one takes it off', num(r1) === food + 20 && num(r2) === food && /skipped/.test(await slot.innerText()), [r1, r2, food]);
+  await box('Test Fish Oil').click(); await W(700);
+  s = (await stored()).supps; check('P14 ticking it back leaves no trace; the medicine’s tick is saved', JSON.stringify(Object.values(s.log).map(r => Object.values(r))) === '[[1]]', s.log);
+  // Daily summary
+  await pg.getByRole('button', { name: /^Daily summary/ }).click(); await W(800);
+  const mine = pg.getByRole('region', { name: /only you see this/ }), mt = await mine.innerText();
+  check('S1 set apart in your own summary: medicines, supplements, and what they alone provide', /Medicines\s*Testostatin 10 mg\s*Taken\s*Testimide 1 mg\s*Not ticked/.test(mt) && /Supplements\s*Test Fish Oil\s*2 capsules/.test(mt) && /none from food[\s\S]*EPA \(omega-3\) 800 mg/.test(mt) && /Over Singapore’s limit[^.]*Vitamin D \(75 of 25 µg\)/.test(mt), mt); await mine.scrollIntoViewIfNeeded(); await t.shot('344-summary');
+  const vd = pg.getByRole('button', { name: /^Vitamin D 75 µg/ }); check('S2 a goal only supplements fill is marked', await vd.count() === 1 && /Supplements only\s*Over Singapore’s 25 µg limit/.test(await vd.innerText()), await vd.count()); await vd.scrollIntoViewIfNeeded(); await t.shot('345-goals');
+  await db(() => { window.__shared = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__shared = x; } } }); });
+  await pg.getByRole('button', { name: 'Share this day, without supplements' }).click(); await W(400);
+  const sh = await db(() => window.__shared);
+  check('S3 the shared text has the food and other goals, and nothing from supplements', /Laksa/.test(sh) && !secret.test(sh) && !/Vitamin D|Selenium|EPA|upplement/i.test(sh) && sh.includes(food.toLocaleString('en-US')), sh);
+  const others = await db(() => JSON.stringify(Object.keys(__db).filter(k => k !== 'intake_settings').map(k => __db[k])));
+  const vg = await db(() => (__db.intake_viewers.find(v => v.viewer === 'fr1') || {}).goals);
+  check('S4 nor do friends: not the names, not the goals they fill', !secret.test(others) && vg && vg.keys.includes('protein') && !vg.keys.some(k => /vitd|selenium|zinc/.test(k)) && !vg.goals.vitd, vg);
+  const lk = await pg.evaluate(() => JSON.stringify(setForShare(__db.intake_settings[0].settings.sets[0]))); check('S5 nor a goal set you share by link', !/vitd|selenium|"sp"/.test(lk) && /protein/.test(lk), lk);
+  // changing how often
+  await slot.getByRole('button', { name: 'Add or change supplements' }).click(); await W(600); await t.shot('346-manage');
+  await pg.getByRole('button', { name: 'About Test Multivitamin' }).click(); await W(500);
+  await db(() => { const x = __db.intake_settings[0].settings.supps.items[1].plans[0]; x.from = '2026-12-10'; });
+  await pg.getByRole('button', { name: 'Change how often or how much' }).click(); await W(500);
+  const ed = pg.getByRole('dialog', { name: 'How often you take it' }); await ed.getByRole('radio', { name: 'Once a day' }).click(); await ed.getByRole('button', { name: 'Save from today' }).click(); await W(900);
+  s = (await stored()).supps; const pl = s.items[1].plans;
+  check('C1 a change starts today; earlier days keep the old plan', pl.length === 2 && pl[0].times === 2 && pl[1].from === '2026-12-19' && pl[1].times === 1, pl);
+  const due = await pg.evaluate((sp) => ['2026-12-09', '2026-12-18', '2026-12-19'].map(d => suppDue(sp.items[1], d)).concat(suppRows({ supps: sp }, '2026-12-12').length, suppDue({ plans: [{ from: '2026-12-01', every: 'alt', dose: 1 }] }, '2026-12-03'), suppDue({ plans: [{ from: '2026-12-01', every: 'alt', dose: 1 }] }, '2026-12-04'), suppDue({ plans: [{ from: '2026-12-01', every: 'need', dose: 1 }] }, '2026-12-04')), s);
+  check('C2 what’s due by day', due.join() === '0,1,0.5,1,1,0,0', due);
+  const bg = pg.getByRole('dialog', { name: 'Test Multivitamin' }); if (await bg.count()) { await pg.mouse.click(200, 20); await W(500); }
+  await pg.getByRole('button', { name: 'About Test D3' }).click(); await W(500); await t.shot('347-about');
+  await pg.getByRole('button', { name: 'Remove', exact: true }).click(); await pg.getByRole('button', { name: 'Remove from today?' }).click(); await W(700);
+  s = (await stored()).supps; check('C3 removed from today; earlier days keep it', s.items.length === 5 && s.items[2].end === '2026-12-19' && await pg.getByRole('button', { name: 'About Test D3' }).count() === 0, s.items[2]);
   // by hand
-  await pg.getByRole('button', { name: 'Add a supplement or medicine' }).click(); await W(500);
-  await pg.getByLabel('Item name').fill('Test Zinc'); await pg.getByLabel('Zinc in mg').fill('30'); await pg.getByRole('button', { name: /^Save/ }).last().click(); await W(800);
-  s = await stored(); check('P13 one added by hand', s.items.length === 6 && s.items[5].n.zinc === 30, s.items);
-  // another device ticks something while this one is open, then this one saves something else
-  await db(() => { const x = (__db.intake_settings || []).find(r => r.settings.supps).settings.supps; x.log['2026-01-01'] = {}; x.items[0].note = 'from my tablet'; });
-  await box('Test Fish Oil').click(); await W(600);
-  s = await stored(); check('P14 a tick keeps what another device saved', s.items[0].note === 'from my tablet' && Object.values(s.log).some(r => r[s.items[0].id]), s.items[0]);
-  await db(() => { (__db.intake_settings || []).find(r => r.settings.supps).settings.supps.items[0].note = 'again'; });
-  await pg.evaluate(() => 0); await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600);
-  const card = pg.getByRole('button', { name: /^Supplements\./ });
-  check('P15 the card on Intake counts, without naming any', /3 of 6 taken today/.test(await card.innerText()) && !/Test/.test(await card.innerText()), await card.innerText()); await card.scrollIntoViewIfNeeded(); await t.shot('344-card');
+  await pg.getByRole('button', { name: 'Add a supplement or medicine' }).click(); await W();
+  await pg.getByLabel('Item name').fill('Test Zinc'); await pg.getByLabel('One serving').fill('1 tablet'); await pg.getByLabel('Zinc in mg').fill('30'); await pg.getByRole('button', { name: /^Save/ }).last().click(); await W(600);
+  const one = pg.getByRole('dialog', { name: 'Add to your supplements' }); await one.getByRole('radio', { name: 'When needed' }).click(); await one.getByRole('button', { name: '1 servings each time: Test Zinc' }).click(); await one.getByRole('button', { name: 'Save' }).click(); await W(900);
+  s = (await stored()).supps; check('C4 one added by hand asks the same', s.items.length === 6 && s.items[5].n.zinc === 30 && s.items[5].plans[0].every === 'need', s.items[5]);
+  // another device
+  await db(() => { const x = __db.intake_settings[0].settings.supps; x.items[0].note = 'from my tablet'; });
+  await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600); await box('Testimide').click(); await W(700);
+  s = (await stored()).supps; check('C5 a tick keeps what another device saved', s.items[0].note === 'from my tablet', s.items[0]);
   check('no app errors', !t.errs.length, t.errs); await t.b.close();
-  // some were logged as food before the list existed, and the same link comes again
-  const have = LIST.slice(0, 2).map((p, i) => ({ ...p, id: 'h' + i }));
-  const t2 = await open({ seed: `(function(){ const d = (n) => new Date(new Date(2026, 11, 19, 12).getTime() - n * 864e5).toISOString().slice(0, 10);
-    let r = (__db.intake_settings = __db.intake_settings || [])[0]; if (!r) { r = { owner: 'u1', settings: {} }; __db.intake_settings.push(r); } r.settings.supps = { items: ${JSON.stringify(have)}, log: {} };
-    const o = __db.intake_entries[0].owner; __db.intake_entries.push({ id: 'old1', owner: o, day: d(0), slot: 'breakfast', name: 'Test Fish Oil', qty: 1, base: {}, n: {} }, { id: 'old2', owner: o, day: d(1), slot: 'dinner', name: 'Test Fish Oil', qty: 2, base: {}, n: {} }); })();` });
+
+  // setting them first, while making a goal set; then ones logged as food earlier; then a link
+  const have = LIST.slice(0, 2).map((p, i) => ({ ...p, img: undefined, id: 'h' + i, plans: [{ from: '2026-12-19', every: 'day', times: 1, days: [], dose: 1 }] }));
+  const t2 = await open({ seed: `__db.intake_settings[0].settings.supps = { items: ${JSON.stringify(have)}, log: {} };
+    __db.intake_entries.push({ id: 'old1', owner: 'me', day: '2026-12-19', slot: 'breakfast', name: 'Test Fish Oil', qty: 1, base: {}, n: {} }, { id: 'old2', owner: 'me', day: '2026-12-18', slot: 'dinner', name: 'Test Fish Oil', qty: 2, base: {}, n: {} });` });
   const p2 = t2.pg, W2 = (ms) => p2.waitForTimeout(ms || 500);
-  await p2.goto(base + link(LIST.slice(0, 2))); await W2(2500);
-  const again = p2.getByRole('button', { name: 'Open my supplements' }); t2.check('Q1 the same link again has nothing to add', await again.count() === 1); await again.click(); await W2(700);
-  const before = await t2.db(() => __db.intake_entries.length); await t2.shot('345-move');
+  await p2.locator('[data-tour=tab-intake]').click(); await W2(900);
+  await p2.getByRole('button', { name: /nutrition goals/i }).first().click(); await W2(700); await p2.getByRole('button', { name: 'New set' }).click(); await W2(700);
+  const addB = p2.getByRole('button', { name: /Add their \d+ nutrients, at Singapore’s amounts/ }); t2.check('G1 a new goal set offers supplements first', await addB.count() === 1); await t2.shot('348-newset'); await addB.click(); await W2(400);
+  await p2.getByRole('button', { name: 'Change my supplements' }).click(); await W2(500); t2.check('G2 the list opens from there and comes back', await p2.getByText('Test Multivitamin').count() > 0);
+  const before = await t2.db(() => __db.intake_entries.length);
   await p2.getByRole('button', { name: 'Move all 2 here' }).click(); await W2(1200);
-  const r2 = await t2.db(() => ({ n: __db.intake_entries.length, left: __db.intake_entries.filter(e => /Test Fish/.test(e.name)).length, log: __db.intake_settings[0].settings.supps.log }));
-  t2.check('Q2 moved out of the food log with their days and amounts; other food untouched', r2.n === before - 2 && !r2.left && Object.values(r2.log).map(x => x.h0).sort().join() === '1,2', r2);
-  t2.check('Q3 the offer goes, and today’s shows as taken', await p2.getByRole('button', { name: /^Move/ }).count() === 0 && await p2.getByRole('checkbox', { name: /^Test Fish/ }).getAttribute('aria-checked') === 'true'); await t2.shot('346-moved');
-  t2.check('no app errors (moved)', !t2.errs.length, t2.errs); await t2.b.close();
+  const r3 = await t2.db(() => ({ n: __db.intake_entries.length, left: __db.intake_entries.filter(e => /Test Fish/.test(e.name)).length, log: __db.intake_settings[0].settings.supps.log }));
+  t2.check('Q1 ones logged as food move out of it with their days and amounts; other food untouched', r3.n === before - 2 && !r3.left && JSON.stringify(r3.log) === '{"2026-12-18":{"h0":2}}', r3);
+  await p2.getByRole('button', { name: 'Back', exact: true }).first().click(); await W2(500);
+  await p2.getByLabel('Set name').fill('With supps'); await p2.getByRole('button', { name: /^Save/ }).last().click(); await W2(900);
+  const ns = await t2.db(() => __db.intake_settings[0].settings); const n1 = (ns.sets || []).find(x => x.name === 'With supps');
+  t2.check('G3 the set keeps them, on Singapore’s amounts', n1 && ['vitd', 'zinc', 'selenium'].every(k => n1.items.some(x => x.k === k && x.sp)) && ns.profile.std === 'sg' && ns.supps.items.length === 2, [n1, ns.profile]);
+  t2.check('no app errors (goals)', !t2.errs.length, t2.errs);
+  await p2.goto(new URL(p2.url()).origin + link(LIST.slice(1, 4).map(p => ({ ...p })))); await W2(2500);
+  const d2 = p2.getByRole('dialog', { name: 'Add to your supplements' }); t2.check('L1 a link asks only about the new ones, and leaves the address', await d2.getByRole('radiogroup').count() === 2 && /Test Multivitamin is already in your list/.test(await d2.innerText()) && !/supps/.test(p2.url()), p2.url());
+  await t2.b.close();
 })().catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });

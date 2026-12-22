@@ -20,12 +20,13 @@ Photos of a pack in; a checked item out, with every number on the label. **Food 
 
 ## Supplements and medicines
 
-Private, separate and not shareable: `settings.supps`, shown on the Supplements screen in Intake. Never put a product's name, or that the user takes it, in code, tests, notes, commits, branch names or pull requests.
+Private and not shareable: `settings.supps`, shown above Breakfast in Intake. They count in the user's own totals, goals and Daily summary, and are left out of everything shared. Never put a product's name, or that the user takes it, in code, tests, notes, commits, branch names or pull requests.
 
 1. Read and check the pack as in steps 1–3. A new nutrient still goes into the app (step 4), tested with an invented product.
-2. Write the list in the scratchpad: `[{ name, brand, serving, n, note, med, url }]`. A medicine has `med: true` and no `n`; `url` is its page on www.healthhub.sg.
-3. Make the link: `node .claude/skills/add-product-comprehensively/supp-link.cjs list.json`. Open it once against the built app to check it, then give it to the user in the chat only. Tapping it asks before adding, and skips what's already there. The list is after the `#`, so it isn't sent to a server.
-4. In the reply, for supplements: totals with the rest of their list against HSA's limits. For medicines: what HealthHub says to avoid. Suggest asking the doctor or pharmacist; never advise on dose or stopping.
+2. Crop each photo to the nutrition label, or to the drug name and strength. Look at the crop: no patient name, number or date.
+3. Write a `.json` file in the scratchpad: `[{ name, brand, serving, n, note, med, url, img }]`. `n` is for one serving. A medicine has `med: true` and no `n`; `url` is its page on www.healthhub.sg; `img` is the crop as a `data:image/jpeg;base64,` address, at most 1080 px and 400 KB.
+4. Open it in the built app to check it, then send it to the user in the chat only. They add it with Supplements → Add from a file, and fill in how often and how many servings. Don't fill those in for them. Without pictures, `supp-link.cjs` makes a link that does the same.
+5. In the reply, for supplements: totals with the rest of their list against HSA's limits. For medicines: what HealthHub says to avoid. Suggest asking the doctor or pharmacist; never advise on dose or stopping.
 
 ## Steps
 
@@ -56,4 +57,4 @@ Private, separate and not shareable: `settings.supps`, shown on the Supplements 
 
 ## Privacy
 
-Packs from a clinic or pharmacy can show a patient's name, number or date. Never copy these into code, notes, tests, commits or the reply, and never add such a photo to the app or the repository. Built-in items have no picture; the user can add their own in the app.
+Packs from a clinic or pharmacy can show a patient's name, number or date. Never copy these into code, notes, tests, commits or the reply, and never add such a photo to the app or the repository. Only a crop without them can go in the user's own file.
