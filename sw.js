@@ -1,7 +1,7 @@
-// sw.js — The Standing Table service worker (v23)
+// sw.js — The Standing Table service worker (v24)
 // Own files: network-first. Static CDNs only: cache-first.
 // API calls (Supabase or anything else): NEVER touched — straight to the network.
-const CACHE = 'standing-table-v23';
+const CACHE = 'standing-table-v24';
 
 // only these hosts are safe to cache-first (version-pinned static assets)
 const STATIC_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -80,4 +80,10 @@ self.addEventListener('fetch', (e) => {
     );
   }
   // anything else (Supabase, future APIs): untouched — browser goes straight to the network
+});
+
+// tapping an alert brings the app to the front, or opens it
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => (ws[0] ? ws[0].focus() : self.clients.openWindow('/'))));
 });
