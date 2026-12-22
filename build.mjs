@@ -99,6 +99,8 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT);
 writeFileSync(`${OUT}/index.html`, html);
 writeFileSync(`${OUT}/${appFile}`, js);
+// what an open app asks for, to know whether it's still the newest version
+writeFileSync(`${OUT}/version.json`, JSON.stringify({ app: appFile }) + '\n');
 for (const f of STATIC) {
   if (!existsSync(f)) fail('missing ' + f);
   copyFileSync(f, `${OUT}/${f}`);
