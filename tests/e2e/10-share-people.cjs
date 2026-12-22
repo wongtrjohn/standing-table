@@ -23,6 +23,7 @@ const { open } = require('./lib.cjs');
     db.intake_viewers = [{ owner: 'f1', viewer: 'me', from_day: null, active: true, summary: true, goal: false, until_day: null, goal_until: null, goals, created_at: '2026-01-01' }];
   })();`;
   const t = await open({ seed }); const { pg, check } = t;
+  await pg.route(/photos\.test\//, r => r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/gif' }, body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
   const W = (ms) => pg.waitForTimeout(ms || 600);
   const body = () => pg.locator('body').innerText();
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
