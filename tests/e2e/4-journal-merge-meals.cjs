@@ -112,7 +112,7 @@ const { open } = require('./lib.cjs');
   await pg.getByRole('button', { name: /Odette/ }).first().click(); await W();
   await btn('More actions').click(); await W(300);
   await btn(/Add to a list/).click(); await W(600);
-  await pg.getByRole('button', { name: /^Copy$/ }).first().click(); await W(1500);
+  await pg.getByRole('button', { name: 'Copy: Friday Crew' }).click(); await W(1500);
   s = await db(() => { const sp = __db.shared_places.filter(p => p.name === 'Odette' && p.table_id === 't1'); return { sp: sp.map(p => p.id), links: __db.place_links.filter(l => l.place_id === 'j5').map(l => l.shared_place_id) }; });
   check('L1 copy to Friday Crew created', s.sp.length === 1, s.sp);
   check('L2 …and linked to the journal place', s.sp.length === 1 && s.links.includes(s.sp[0]), s.links);
