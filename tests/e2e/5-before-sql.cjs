@@ -20,7 +20,7 @@ const { open } = require('./lib.cjs');
   await btn('More actions').click(); await W(300);
   await btn(/Add to one of my lists/).click(); await W(500);
   check('N6 sheet keeps the old "snapshot" wording', /A snapshot, not a live link/.test(await body()));
-  await pg.getByRole('button', { name: /^Add all$/i }).nth(1).click(); await W(1200);
+  await pg.getByRole('button', { name: /^Add all: /i }).nth(1).click(); await W(1200);
   s = await db(() => ({ lps: __db.places.filter(p => p.name === 'Lau Pa Sat').map(p => p.id), list: __db.personal_list_places.map(x => x.place_id) }));
   check('N7 add to a list still works (copied once, on the list)', s.lps.length === 1 && s.list.includes(s.lps[0]), s);
   await btn('Done').click(); await W(); await btn('Back').click(); await W(); await btn(/All lists/).click(); await W();
