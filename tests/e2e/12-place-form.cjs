@@ -48,7 +48,7 @@ const { open } = require('./lib.cjs');
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
   const social = pg.getByRole('region', { name: 'Social' });
   const card = social.getByRole('button', { name: /^Social:/ });
-  check('S Social shows with no one sharing', await card.count() === 1 && /Share your food and goals/.test(await social.innerText()));
+  check('S Social shows with no one sharing', await card.count() === 1 && /Share your food, goals and supplements/.test(await social.innerText()));
   await card.scrollIntoViewIfNeeded(); await card.click(); await W();
   await social.getByRole('button', { name: /^Shared with You: no one yet/ }).click(); await W();
   check('S it explains how sharing reaches you', /No one is sharing with you yet/.test(await pg.locator('body').innerText()));
