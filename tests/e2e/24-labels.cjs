@@ -87,8 +87,8 @@ Biotin µg 6.1 12.2
 Pantothenic acid mg 0.77 1.54`;
 (async () => {
   const t = await open(); const { check } = t;
-  const ENSURE = { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54 };
-  const RESOURCE = { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54 };
+  const ENSURE = { kcal: 356, fluid: 237, protein: 14.81, fat: 11.66, satfat: 1.4, carbs: 47.9, sugar: 11.4, sodium: 284, potassium: 474, calcium: 277, phosphorus: 218, magnesium: 71, iron: 5, zinc: 3.8, copper: 0.427, manganese: 1.2, vita: 276.8, vitd: 3.975, vitk: 28, vitc: 28, b6: 0.64, folate: 78, b12: 1.54, b1: 0.36, b2: 0.64, niacin: 6.2, panto: 2.6, biotin: 14, iodine: 52, selenium: 19.7, chromium: 17.8, molybdenum: 38 };
+  const RESOURCE = { kcal: 400, fluid: 200, protein: 18, fat: 17.4, satfat: 2.2, carbs: 42.8, sugar: 11.2, fiber: 0, sodium: 220, potassium: 380, calcium: 350, phosphorus: 240, magnesium: 40, iron: 2.6, zinc: 2.8, copper: 0.3, manganese: 0.56, vita: 288, vitd: 3.4, vitk: 26, vitc: 30, b6: 0.6, folate: 70, b12: 0.54, vite: 7, b1: 0.34, b2: 0.38, niacin: 5.2, panto: 1.54, biotin: 12.2, iodine: 32, selenium: 12.4, chromium: 6.4, molybdenum: 17.4 };
   const r = await t.pg.evaluate(([a, b]) => {
     const out = {};
     for (const [nm, txt] of [['ensure', a], ['resource', b]]) { const p = parseLabelText(txt); out[nm] = { col: labelColumn(p, 1), per100: labelColumn(p, 0), skipped: p.skipped, notes: p.notes }; }
@@ -106,24 +106,24 @@ Pantothenic acid mg 0.77 1.54`;
   bad = same(r.resource.col, RESOURCE, ['fluid']);
   check('R2 pasting the Resource label gives the same (manganese from µg)', !bad.length, bad);
   const eu = r.ensure.notes.untracked, ru = r.resource.notes.untracked;
-  const wantE = ['Monounsaturated fatty acids', 'Polyunsaturated fatty acids', 'Linoleic acid (Omega-6)', 'a-Linolenic acid (Omega-3)', 'Trans fatty acids', 'Cholesterol', 'Sucrose', 'Lactose', 'Vitamin E', 'Vitamin B1', 'Vitamin B2', 'Niacin', 'Pantothenic acid', 'Biotin', 'Choline', 'Chloride', 'Iodine', 'Selenium', 'Chromium', 'Molybdenum'];
+  const wantE = ['Monounsaturated fatty acids', 'Polyunsaturated fatty acids', 'Linoleic acid (Omega-6)', 'a-Linolenic acid (Omega-3)', 'Trans fatty acids', 'Cholesterol', 'Sucrose', 'Lactose', 'Vitamin E', 'Choline', 'Chloride']; // vitamin E: IU, natural or synthetic not said
   check('U1 Ensure: every line not used is listed as not tracked (and mono/poly fat aren’t read as saturated)', wantE.every(x => eu.includes(x)) && eu.length === wantE.length && !eu.some(x => /^Energy/.test(x)), eu);
-  const wantR = ['Monounsaturates', 'Polyunsaturates', 'Chloride', 'Fluoride', 'Selenium', 'Chromium', 'Molybdenum', 'Iodine', 'Vitamin E', 'Thiamin', 'Riboflavin', 'Niacin', 'Niacin equivalent', 'Biotin', 'Pantothenic acid'];
+  const wantR = ['Monounsaturates', 'Polyunsaturates', 'Chloride', 'Fluoride'];
   check('U2 Resource: the same', wantR.every(x => ru.includes(x)) && ru.length === wantR.length, ru);
   check('U3 nothing left out of either, no less-than values on tracked nutrients', !r.ensure.notes.unplaced.length && !r.resource.notes.unplaced.length && !r.ensure.notes.lessThan.length, [r.ensure.notes, r.resource.notes]);
   // a jumbled paste (as from a curved bottle) and a less-than value
-  const j = await t.pg.evaluate(() => parseLabelText('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nVitamin K µg 13\nCalcium mg 175 350 99\nIodine µg 16 32').notes);
-  check('U4 a line with the wrong number of values is named as left out; a “<” value is flagged', j.unplaced.some(x => x.k === 'calcium' && /Calcium mg 175 350 99/.test(x.line)) && j.lessThan.some(x => x.k === 'sugar') && j.untracked.includes('Iodine'), j);
+  const j = await t.pg.evaluate(() => parseLabelText('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nVitamin K µg 13\nCalcium mg 175 350 99\nFluoride mg 16 32').notes);
+  check('U4 a line with the wrong number of values is named as left out; a “<” value is flagged', j.unplaced.some(x => x.k === 'calcium' && /Calcium mg 175 350 99/.test(x.line)) && j.lessThan.some(x => x.k === 'sugar') && j.untracked.includes('Fluoride'), j);
   // the paste box shows it
   await t.pg.locator('[data-tour=tab-intake]').click(); await t.pg.waitForTimeout(1200);
   await t.pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await t.pg.waitForTimeout(700);
   await t.pg.getByRole('tab', { name: 'Items' }).click(); await t.pg.waitForTimeout(300);
   await t.pg.getByRole('button', { name: /^New$/ }).click(); await t.pg.waitForTimeout(600);
-  await t.pg.getByLabel('Pasted nutrition label').fill('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nCalcium mg 175 350 99\nIodine µg 16 32\nVitamin E mg TE 3.5 7.0');
+  await t.pg.getByLabel('Pasted nutrition label').fill('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nCalcium mg 175 350 99\nFluoride mg 16 32\nChloride mg 3.5 7.0');
   await t.pg.waitForTimeout(300);
   const note = t.pg.getByRole('note', { name: 'What wasn’t used' });
   const txt = await note.innerText().catch(() => '');
-  check('U5 the paste box lists what wasn’t used, and why', /Left out — couldn’t tell which column \(1\)/.test(txt) && /Calcium: “Calcium mg 175 350 99”/.test(txt) && /Read “less than” as that number \(1\)/.test(txt) && /Not tracked in the app \(2\): Iodine, Vitamin E/.test(txt), txt);
+  check('U5 the paste box lists what wasn’t used, and why', /Left out — couldn’t tell which column \(1\)/.test(txt) && /Calcium: “Calcium mg 175 350 99”/.test(txt) && /Read “less than” as that number \(1\)/.test(txt) && /Not tracked in the app \(2\): Fluoride, Chloride/.test(txt), txt);
   await note.scrollIntoViewIfNeeded().catch(() => {}); await t.shot('240-label-not-used');
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
