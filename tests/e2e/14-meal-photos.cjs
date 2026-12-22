@@ -78,7 +78,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   check('M10 its sheet shows the review photo', await pg.getByText('From your review of Candlenut').count() === 1);
   const before = (await ups()).length;
   await choose(pg.getByRole('button', { name: 'Add a photo of Laksa' }), file);
-  await pg.waitForFunction(() => (window.__db.intake_entries.find(e => e.id === 'eP').photos || []).length === 1, null, { timeout: 30000 });
+  await pg.waitForFunction(() => (window.__db.intake_entries.find(e => e.id === 'eP').photos || []).filter(p => !p.auto).length === 1, null, { timeout: 30000 });
   u = (await ups()).slice(before);
   check('M11 item photo shrunk the same way', u.length === 2 && u.every(x => x.size <= 110 * 1024) && u.some(x => /-t\./.test(x.path) && x.size <= 16 * 1024), u);
   await pg.getByRole('button', { name: /^Remove photo/ }).click(); await W(4000); // files go once nothing shows them (checked after 3 s)

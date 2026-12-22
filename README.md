@@ -44,6 +44,10 @@ product’s picture; a food icon otherwise; tap a picture to see it big and swip
 offers to share yours back. A notification that someone shared opens Intake with Social open on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
+Pictures: the one you see on a food, from its saved item or its visit, is kept on the logged food (`auto` in its photos),
+so people you share your Daily summary with see it too. Someone you add to a visit gets each dish's photo and numbers, and
+their own copy of the photos when they add it.
+
 `summary_places.sql` (run after `social.sql`) lets someone who shares their Daily summary also show
 the places they ate at: name, cuisine, area, address, price, website and hours, each opening a card
 with **Add to wishlist**. It's a switch per person, off for everyone already shared with. Scores,
