@@ -16,7 +16,9 @@ const goals = async () => {
   const p2 = t2.pg, W2 = (ms) => p2.waitForTimeout(ms || 500);
   await p2.locator('[data-tour=tab-intake]').click(); await W2(900);
   await p2.getByRole('button', { name: /nutrition goals/i }).first().click(); await W2(700); await p2.getByRole('button', { name: 'New set' }).click(); await W2(700);
-  const addB = p2.getByRole('button', { name: /Add their \d+ nutrients, at Singapore’s amounts/ }); t2.check('G1 a new goal set offers supplements first', await addB.count() === 1); await t2.shot('348-newset'); await addB.click(); await W2(400);
+  const addB = p2.getByRole('button', { name: /Add their \d+ nutrients, at Singapore’s amounts/ }); t2.check('G1 a new goal set offers supplements', await addB.count() === 1);
+  const at = async (l) => (await l.first().boundingBox()).y, ys = [await at(p2.getByText('Presets', { exact: true })), await at(p2.getByText('Add my supplements', { exact: true })), await at(p2.getByRole('separator', { name: 'Metrics in this set' })), await at(p2.getByText('Main metric', { exact: true }))];
+  t2.check('G1b in order: presets, supplements, a line, then the metrics', ys.every((y, i) => !i || y > ys[i - 1]), ys); await p2.getByRole('separator', { name: 'Metrics in this set' }).scrollIntoViewIfNeeded(); await W2(200); await t2.shot('348-newset'); await addB.click(); await W2(400);
   await p2.getByRole('button', { name: 'Change my supplements' }).click(); await W2(500); t2.check('G2 the list opens from there and comes back', await p2.getByText('Test Multivitamin').count() > 0);
   const before = await t2.db(() => __db.intake_entries.length);
   await p2.getByRole('button', { name: 'Move all 2 here' }).click(); await W2(1200);
@@ -52,4 +54,12 @@ const friends = async () => {
   t3.check('F4 added as your own, with your dose and no nutrients', my.length === 1 && my[0].med && !my[0].by && !my[0].key && !Object.keys(my[0].n).length && my[0].plans.length === 1 && await p3.getByText('In your list').count() === 1, my);
   t3.check('no app errors (friends)', !t3.errs.length, t3.errs); await t3.b.close();
 };
-Promise.all([goals(), friends()]).catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });
+// no products table: the share screen says why instead of having no switches
+const noTable = async () => {
+  const t4 = await open({ pre: 'window.__noProductsTable = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };` });
+  await t4.pg.locator('[data-tour=tab-intake]').click(); await t4.pg.waitForTimeout(900);
+  const slot = t4.pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.getByRole('button').first().click(); await t4.pg.waitForTimeout(600);
+  await slot.getByRole('button', { name: 'Share supplements with friends' }).click(); await t4.pg.waitForTimeout(500);
+  t4.check('N1 it says why sharing can’t be used', /Sharing isn’t available right now/.test(await t4.pg.getByRole('dialog', { name: 'Share with friends' }).innerText())); await t4.b.close();
+};
+Promise.all([goals(), friends(), noTable()]).catch(e => { console.log('FAIL ' + String(e.stack || e).slice(0, 900)); process.exit(1); });
