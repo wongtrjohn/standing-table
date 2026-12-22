@@ -2663,7 +2663,7 @@ function AFError({ text }) {
 // on the wishlist: the visit (when, the meal, who came, what you ate, the verdict) comes with "We went".
 function AppForm({ place, forceStatus, prefill, onSave, onCancel, shared }) {
   const [d, setD] = React.useState(() => ({
-    name: '', address: '', cuisine: 'Italian', hood: '', price: 2,
+    name: '', address: '', cuisine: '', hood: '', price: 2,
     status: 'want', date: null, meal: ['Dinner'], occasion: [],
     tags: [], dish: '', note: '', photos: [], website: '',
     s: { food: 8, value: 7, vibe: 8, service: 7 }, again: true, overall: null,
@@ -2851,7 +2851,7 @@ function cloudIsISODate(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}
 
 function rowToPlace(r) {
   return {
-    id: r.id, name: r.name, cuisine: r.cuisine || 'Italian', hood: r.hood || '', address: r.address || '',
+    id: r.id, name: r.name, cuisine: r.cuisine || '', hood: r.hood || '', address: r.address || '',
     status: r.status, price: r.price || 2, date: r.date,
     meal: r.meal || [], occasion: r.occasion || [], tags: r.tags || [],
     dish: r.dish || '', note: r.note || '',
@@ -2869,7 +2869,7 @@ function rowToPlace(r) {
 function placeToRow(p, uid) {
   return {
     owner: uid,
-    name: p.name || 'Untitled', cuisine: p.cuisine || null, hood: p.hood || null, address: p.address || null,
+    name: p.name || 'Untitled', cuisine: p.cuisine || '', hood: p.hood || null, address: p.address || null,
     status: p.status || 'want', price: p.price || null,
     date: cloudIsISODate(p.date) ? p.date : null,
     meal: p.meal || [], occasion: p.occasion || [], tags: p.tags || [],
@@ -3760,7 +3760,7 @@ const G_CUISINE_MAP = [
 
 function gCuisineFromTypes(types) {
   for (const [t, c] of G_CUISINE_MAP) if ((types || []).includes(t)) return c;
-  return 'Italian'; // form default — user can change it
+  return ''; // not known: the form says "Choose"
 }
 
 const G_PRICE_MAP = {
@@ -4173,7 +4173,7 @@ async function csvRowsToPlaces(rows, opts) {
     let place = {
       name: name || csvAddr,
       address: csvAddr ? csvAddr.split(',')[0] : '',
-      hood: '', cuisine: catCuisine || 'Italian', price: 2, lat: null, lng: null, photos: [],
+      hood: '', cuisine: catCuisine || '', price: 2, lat: null, lng: null, photos: [],
       status, note: notes, tags: [], meal: [], occasion: [], date: null,
     };
     try {
@@ -4476,7 +4476,7 @@ const social = {
       const yes = rv.filter(r => r.again === true).length, no = rv.filter(r => r.again === false).length;
       return {
         id: sp.id, kind: 'shared', tableId: sp.table_id, tableName: tName[sp.table_id] || 'List',
-        name: sp.name, cuisine: sp.cuisine || 'Italian', hood: sp.hood || '', price: sp.price || 2,
+        name: sp.name, cuisine: sp.cuisine || '', hood: sp.hood || '', price: sp.price || 2,
         lat: Number(sp.lat), lng: Number(sp.lng), photos: sp.photos || [],
         hours: sp.hours || null, address: sp.address || '',
         status: n ? 'reviewed' : (sp.status || 'want'),
@@ -4570,7 +4570,7 @@ function useSharedTable(tableId, user) {
         const yes = rv.filter(r => r.again === true).length;
         const no = rv.filter(r => r.again === false).length;
         return {
-          id: sp.id, name: sp.name, cuisine: sp.cuisine || 'Italian', hood: sp.hood || '',
+          id: sp.id, name: sp.name, cuisine: sp.cuisine || '', hood: sp.hood || '',
           address: sp.address || '', price: sp.price || 2, date: sp.date,
           dish: sp.dish || '', note: sp.note || '', tags: sp.tags || [],
           meal: [], occasion: [], photos: sp.photos || [],
@@ -4705,10 +4705,10 @@ function GuideRow({ p, rank }) {
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 5, flexWrap: 'wrap' }}>
-          <window.CuisineDot cuisine={p.cuisine} showLabel />
-          {p.hood ? <span style={{ color: 'var(--line)' }}>·</span> : null}
+          {p.cuisine ? <window.CuisineDot cuisine={p.cuisine} showLabel /> : null}
+          {p.cuisine && p.hood ? <span style={{ color: 'var(--line)' }}>·</span> : null}
           {p.hood ? <span className="sans" style={{ fontSize: 12, color: 'var(--ink-3)' }}>{p.hood}</span> : null}
-          <span style={{ color: 'var(--line)' }}>·</span>
+          {p.cuisine || p.hood ? <span style={{ color: 'var(--line)' }}>·</span> : null}
           <window.PriceLevel level={p.price} size={11} color="var(--ink-3)" />
           {p.again != null ? <window.AgainTag again={p.again} compact /> : null}
         </div>

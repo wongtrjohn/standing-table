@@ -14,10 +14,12 @@ const { open } = require('./lib.cjs');
   let txt = await body();
   check('A1 new place: no Wishlist / Visited / Reviewed choice, no visit or verdict', !/Where it stands/.test(txt) && !/Your visit/.test(txt) && !/The verdict/.test(txt), txt.slice(0, 400));
   check('A2 it says it goes on the wishlist, and the visit comes later', /It goes on your wishlist\. When you’ve been, tap “I went — log the visit”/.test(txt));
+  check('A2b the cuisine starts blank, not guessed', /^Cuisine: not chosen\./.test(await pg.getByRole('button', { name: /^Cuisine: / }).getAttribute('aria-label')) && await pg.evaluate(() => gCuisineFromTypes(['restaurant', 'food']) === ''));
+  await t.shot('189-cuisine-blank');
   await pg.locator('[aria-label="Place name"]').fill('Hjh Maimunah');
   await pg.getByRole('button', { name: 'Add to wishlist' }).click(); await W(1000);
   let p = await db(() => __db.places.find(x => x.name === 'Hjh Maimunah'));
-  check('A3 saved on the wishlist', p && p.status === 'want' && !p.date && !p.s, p);
+  check('A3 saved on the wishlist', p && p.status === 'want' && !p.date && !p.s && p.cuisine === '', p);
   await pg.getByRole('button', { name: 'Not now' }).click(); await W(600);
   await t.shot('190-new-place-wishlist');
 
