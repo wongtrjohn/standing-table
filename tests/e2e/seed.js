@@ -38,7 +38,7 @@
     { id: 'e3', owner: 'me', day: '2026-12-19', slot: 'dinner', name: 'Pulled pork sanger', qty: 1, base: { kcal: 700 }, n: { kcal: 700 }, place_id: 'j1', visit_id: null, place_name: 'Burnt Ends', created_at: '2026-12-19T19:00:00Z' }];
   db.personal_lists = [{ id: 'L1', owner: 'me', name: 'Date spots', is_public: false, created_at: '2026-05-01' }];
   db.personal_list_places = [{ list_id: 'L1', place_id: 'j2b' }];
-  db.place_links = []; db.saved_meals = []; db.weights = []; db.products = []; db.shared_favourites = []; db.shared_goal_sets = [];
+  db.place_links = []; db.saved_meals = []; db.weights = []; db.products = []; db.shared_favourites = []; db.shared_goal_sets = []; db.shared_supps = [];
   db.intake_settings = [{ owner: 'me', settings: { setup: true } }];
   try { localStorage.setItem('st7-tour-seen', '1'); } catch (e) {}
 })();
