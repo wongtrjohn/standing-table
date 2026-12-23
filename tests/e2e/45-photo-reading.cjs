@@ -1,0 +1,238 @@
+const { open } = require('./lib.cjs');
+const path = require('path');
+// Photo reading: the notice first, the owner picking friends, a photo of the food, and a photo of a label.
+// The AI is a stand-in here: each check says what it "saw".
+const ON = (more) => `window.__photoAi = Object.assign({ allowed: true, owner: true, running: true, engine: 'google', people: [], words: null, agreedTo: null, left: 15, per_person: 15, used: 3, resets: new Date(2026, 11, 20, 16).toISOString() }, ${JSON.stringify(more || {})});`;
+const AGREED = { words: 1, agreedTo: 'google' };
+const JPG = path.join(__dirname, 'label.jpg');
+const D = (name, more) => ({ name, others: [], drink: false, portion: 1, pieces: 0, sure: true, kcal: [500, 700], protein: 25, carbs: 70, fat: 22, ...more });
+const meal = (...dishes) => ({ ok: true, left: 14, meal: { dishes } });
+const label = (more) => ({ ok: true, left: 4, label: { name: 'Hi-Cal Drink', brand: 'Acme', serving: '1 bottle (200 ml)', columns: ['Per 100 ml', 'Per serving (200 ml)'], rows: [
+  ['Energy', 'kcal', '150', '300'], ['Energy', 'kJ', '628', '1255'], ['Protein', 'g', '6.0', '12.0'], ['Total fat', 'g', '5.0', '10.0'], ['Saturated fat', 'g', '0.5', '1.0'], ['Carbohydrate', 'g', '20.2', '40.4'], ['Sugars', 'g', '', '9.0'], ['Salt', 'g', '0.1', '0.2'], ['Vitamin D3', 'IU', '80', '160'], ['Calcium', 'mg', '120', '340'], ['Zinc', 'mg', '1.1', '2.2', false], ['Iron', 'mg', '', '', false], ['Choline', 'mg', '30', '60'],
+].map(([name, unit, a, b, sure]) => ({ name, unit, amounts: [a, b], sure: sure !== false })), ...(more || {}) } });
+// each part has its own page, so they run side by side
+const part = async (seed, run) => {
+  const t = await open(seed ? { seed } : {}), { pg, check, db } = t;
+  const W = (ms) => pg.waitForTimeout(ms || 500), btn = (n) => pg.getByRole('button', { name: n }).first(), dlg = (n) => pg.getByRole('dialog', { name: n });
+  const snap = async (el) => { const [fc] = await Promise.all([pg.waitForEvent('filechooser'), el.click()]); await fc.setFiles(JPG); };
+  // what the reader answers: one thing every time, or a list, in order
+  const say = (r) => pg.evaluate((x) => { let n = 0; window.__photoReply = () => (Array.isArray(x) ? x[Math.min(n++, x.length - 1)] : x); }, r);
+  const page = dlg(/^Check your /), form = dlg('Add a food');
+  try {
+    await run({ t, pg, check, db, W, btn, snap, say, page, form, notice: dlg('Before you use photo logging'), shot: dlg('Photo of the food'), log: dlg('Log food'), acc: dlg('Photo reading'),
+      food: btn(/^Take a photo of the food for /), addBtn: page.getByRole('button', { name: /^(Add|Nothing)/ }), dish: (i) => page.getByRole('region', { name: new RegExp('^Dish ' + i + ':') }),
+      cam: form.getByRole('button', { name: /^Take (a|another) photo of the label/ }), val: (l) => form.getByLabel(new RegExp('^(' + l + ') in ')).inputValue(),
+      mine: () => db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19')),
+      sent: () => db(() => (window.__photoSent || []).map(({ image, ...b }) => ({ ...b, len: (image || '').length, head: (image || '').slice(0, 6) }))) });
+    check('no errors on the page', t.errs.length === 0, t.errs);
+  } catch (e) { check('a part stopped early', false, String(e && e.stack || e).slice(0, 380)); }
+  await t.b.close();
+};
+Promise.all([
+  // ── nothing shows until it's set up, or for someone who isn't switched on ──
+  part(null, async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn('Intake').click(); await W(900);
+  check('A1 not set up: no photo reading on Intake', await pg.getByText('Photo of the food').count() === 0 && await btn(/^Find food for /).count() === 1);
+  await btn(/^Find food for /).click(); await W(700);
+  check('A2 …nor in Log food, where the plain photo stays', await pg.getByText('AI names the dishes').count() === 0 && await btn('Take a photo of the food').count() === 1);
+  await btn('Close').click(); await W(400); await btn(/account/i).click(); await W(900);
+  check('A3 …nor in your account', await pg.getByText('Photo reading').count() === 0 && await pg.getByText('Export a backup').count() === 1);
+  }),
+  part(ON({ allowed: false, owner: false }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn('Intake').click(); await W(900);
+  check('A4 not switched on by the owner: nothing shows', await pg.getByText('Photo of the food').count() === 0);
+  }),
+
+  // ── the notice ──
+  part(ON(), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn('Intake').click(); await W(900);
+  check('B1 the owner sees it on Intake', await food.count() === 1, await pg.locator('main').innerText().then(x => x.slice(0, 300)));
+  await food.click(); await W(700);
+  const words = await notice.innerText();
+  check('B2 the notice is first, in full', /AI can get it wrong/.test(words) && /oil, sugar or allergens/.test(words) && /isn’t medical advice/.test(words) && /sent to Google/.test(words) && /people there may see it/.test(words) && /18 or over/.test(words), words);
+  await t.shot('45-notice');
+  await notice.getByRole('button', { name: 'Not now' }).click(); await W(500);
+  check('B3 “Not now” sends nothing and keeps nothing', (await sent()).length === 0 && await db(() => window.__photoAi.words) === null && await notice.count() === 0);
+  await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: /^Take a photo of the food for/ }).click(); await W(500);
+  await db(() => { window.__photoFail = 'photo_ai_agree'; });
+  await notice.getByRole('button', { name: /I agree$/ }).click(); await W(500);
+  check('B4 an agreement that didn’t save says so', /wasn’t saved/.test(await notice.innerText()));
+  await db(() => { window.__photoFail = null; window.__photoAi.engine = 'claude'; });
+  await notice.getByRole('button', { name: /I agree$/ }).click(); await W(600);
+  const w2 = await notice.innerText();
+  check('B5 the AI was changed meanwhile: the new notice, to agree to again', /sent to Anthropic/.test(w2) && /changed just now/.test(w2) && !/sent to Google/.test(w2), w2);
+  await notice.getByRole('button', { name: /I agree$/ }).click(); await W(600);
+  check('B6 agreed: ready for a photo', await notice.count() === 0 && await shot.getByRole('button', { name: 'Take or choose a photo' }).count() === 1 && await db(() => window.__photoAi.words) === 1);
+
+  // ── a photo of the food ──
+  await say(meal(D('Laksa', { others: ['Mee rebus'] }), D('Kopi', { drink: true, kcal: [90, 130] })));
+  await snap(shot.getByRole('button', { name: 'Take or choose a photo' })); await W(1800);
+  const one = (await sent())[0];
+  check('C1 one small photo is sent, with the dish names and nothing about you', one.name === 'read-photo' && one.kind === 'meal' && /^(UklGR|\/9j\/)/.test(one.head) && one.len < 330000 && /(^|\n)Laksa(\n|$)/.test(one.dishes) && one.dishes.length < 12000 && Object.keys(one).sort().join() === 'dishes,head,kind,len,name,type', { ...one, dishes: one.dishes && one.dishes.length });
+  const txt = await page.innerText();
+  check('C2 the check page: what it looks like, and that AI can be wrong', /Laksa/.test(txt) && /Kopi/.test(txt) && /Read by AI, so it may be wrong\. Check it before you add it\./.test(txt), txt);
+  await t.shot('45-check');
+  const hpb = await db(() => ({ l: SG_ALL.find(d => d.name === 'Laksa').n.kcal, k: SG_ALL.find(d => d.name === 'Kopi').n.kcal, s: SG_ALL.find(d => d.name === 'Kopi siu dai').n.kcal, m: SG_ALL.find(d => d.name === 'Mee rebus').n.kcal }));
+  check('C3 with the board’s numbers, not the AI’s', (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.k) + ' kcal') && !/guess/.test(txt), [await addBtn.innerText(), hpb]);
+  check('C4 the other dish it could be is offered', await dish(1).getByRole('radio', { name: /^Mee rebus/ }).count() === 1);
+  await dish(2).getByRole('radio', { name: 'Less (siu dai)' }).click(); await W(300);
+  check('C5 “How sweet?” changes the drink', await dish(2).getByRole('radio', { name: /^Kopi siu dai/ }).getAttribute('aria-checked') === 'true' && (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.s) + ' kcal'), await addBtn.innerText());
+  await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
+  const n0 = (await mine()).length;
+  await addBtn.click(); await W(1500);
+  const now = (await mine()).slice(n0);
+  check('C6 both go in, the laksa at half', now.length === 2 && now[0].name === 'Laksa' && now[0].qty === 0.5 && Math.abs(now[0].n.kcal - hpb.l / 2) < 1 && now[1].name === 'Kopi siu dai', now);
+  check('C7 each is marked: named by AI, numbers from the board', now.every(r => r.src === 'SG FoodID, named by AI'), now.map(r => r.src));
+  check('C8 the photo is on the first, and it doesn’t become an item', (now[0].photos || []).length === 1 && !(now[1].photos || []).length && await db(() => !(__db.products || []).some(p => p.photo)), [now.map(r => (r.photos || []).length), await db(() => (__db.products || []).map(p => [p.name, p.note, !!p.photo]))]);
+  await btn('Undo').click(); await W(800);
+  check('C9 one Undo takes them back', (await mine()).length === n0);
+  await btn('Close').click(); await W(500);
+  }),
+
+  part(ON(AGREED), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn('Intake').click(); await W(900);
+  // agreed before: straight to the camera. Not on the list, pieces, "Something else", missed, leave out
+  await say(meal(D('Truffle arancini', { sure: false, kcal: [600, 800] }), D('Chicken satay with sauce', { pieces: 6, portion: 1 }), D('Hainanese chicken rice')));
+  await snap(food); await W(2200);
+  check('D1 agreed already: straight to the camera, then the check page', await page.count() === 1 && await notice.count() === 0);
+  const r1 = await dish(1).innerText();
+  check('D2 a dish the board doesn’t have: the AI’s own guess, as a range, said to be one', /Not sure/.test(r1) && /own guess/.test(r1) && /600 to 800 kcal/.test(r1) && /~700 kcal/.test(r1), r1);
+  check('D3 six sticks of satay are six', /6/.test(await dish(2).getByRole('group', { name: /^How much/ }).innerText()) && /sticks/.test(await dish(2).innerText()), await dish(2).innerText());
+  check('D4 another name for a dish finds the board’s', /closest to “Hainanese chicken rice”/.test(await dish(3).innerText()) && /Steamed chicken rice/.test(await dish(3).innerText()), await dish(3).innerText());
+  await t.shot('45-check-2');
+  await dish(3).getByRole('button', { name: /^Leave out/ }).click(); await W(300);
+  check('D5 leave one out', await dish(3).count() === 0 && /^Add 2 to /.test(await addBtn.innerText()));
+  await dish(2).getByRole('button', { name: 'Something else' }).click(); await W(500);
+  const find = pg.getByRole('dialog', { name: 'What is it?' });
+  await find.getByLabel('A dish or a drink').fill('beef satay'); await W(400);
+  await find.getByRole('button', { name: /^Use Beef satay with sauce/ }).click(); await W(500);
+  check('D6 “Something else” swaps it, still six', /^Dish 2: Beef satay with sauce$/.test(await dish(2).getAttribute('aria-label')) && /6/.test(await dish(2).getByRole('group', { name: /^How much/ }).innerText()), await dish(2).innerText());
+  await page.getByRole('button', { name: 'Something it missed' }).click(); await W(500);
+  await find.getByLabel('A dish or a drink').fill('barley drink'); await W(400);
+  await find.getByRole('button', { name: /^Use Barley drink,/ }).click(); await W(500);
+  check('D7 “Something it missed” adds one', /You added/.test(await dish(3).innerText()) && /^Add 3 to /.test(await addBtn.innerText()));
+  const n1 = (await mine()).length; await addBtn.click(); await W(1500);
+  const now = (await mine()).slice(n1);
+  check('D8 marked for what each is: a guess, and your own picks', now.length === 3 && now[0].src === 'AI estimate' && now[0].n.kcal === 700 && now[1].src === 'SG FoodID' && now[1].qty === 6 && now[2].src === 'SG FoodID', now.map(r => [r.name, r.src, r.qty]));
+  await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(900);
+  check('D9 the day says which are AI estimates', /AI estimate/.test(await pg.locator('main').innerText()));
+
+  // ── when it doesn't work ──
+  await say([{ ok: false, why: 'busy', wait: 3, left: 13 }, meal(D('Laksa'))]);
+  await snap(food); await W(1300);
+  check('E1 busy: it says it’s trying again by itself', /The AI is busy/.test(await shot.innerText()) && /Trying again in \d second/.test(await shot.innerText()), await shot.innerText());
+  await W(3200);
+  check('E2 …and then it does', await page.count() === 1);
+  await page.getByRole('button', { name: 'Close' }).click(); await W(500);
+  check('E3 closed: nothing added, and the photo waits for the food you pick', /Pick the food and it goes with it/.test(await pg.getByRole('dialog', { name: 'Log food' }).innerText()));
+  const again = log.getByRole('button', { name: /^Take a photo of the food for/ });
+  const cases = [['person', /used your 15 photos\. More from 4 pm tomorrow/, false], ['app', /all used, for everyone\. More from 4 pm tomorrow/, false], ['nothing', /No food found/, 'Take another photo'], ['blocked', /wouldn’t read that photo/, 'Take another photo'], ['key', /isn’t set up right yet/, 'Try again'], ['failed', /didn’t work/, 'Try again']];
+  for (const [why, re, next] of cases) {
+    await say({ ok: false, why }); await snap(again); await W(900);
+    const x = await shot.innerText();
+    check('E4 ' + why + ': says what happened and what to do', re.test(x) && /Type it instead/.test(x) && (next ? x.includes(next) : !/Try again|another photo/.test(x)), x);
+    await shot.getByRole('button', { name: 'Type it instead' }).click(); await W(400);
+  }
+  await say({ error: { name: 'FunctionsFetchError' } }); await snap(again); await W(900);
+  check('E5 no signal: the photo is kept', /photo is still here/.test(await shot.innerText()));
+  await say(meal(D('Laksa'))); await shot.getByRole('button', { name: 'Try again' }).click(); await W(900);
+  check('E6 …and goes with one tap', await page.count() === 1);
+  await page.getByRole('button', { name: 'Close' }).click(); await W(400);
+  await db(() => { window.__photoReply = () => new Promise(() => {}); });
+  await snap(again); await W(900);
+  check('E7 while it looks, you can type it instead', /Looking at your plate/.test(await shot.innerText()));
+  await shot.getByRole('button', { name: 'Type it instead' }).click(); await W(500);
+  check('E8 …and you’re in the search box', await pg.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'A dish, a drink or a place' && await shot.count() === 0);
+  await db(() => { window.__photoAi.running = false; window.__photoAi.owner = false; window.__photoReply = () => ({ ok: false, why: 'off' }); });
+  await snap(again); await W(900);
+  check('E9 paused while you were at it: said, and gone', /isn’t switched on for you now/.test(await shot.innerText()));
+  await shot.getByRole('button', { name: 'Type it instead' }).click(); await W(400);
+  check('E10 …from Log food too', await again.count() === 0);
+  }),
+
+  // ── paused by the owner while a friend is checking ──
+  part(ON({ owner: false, ...AGREED }), async ({ check, db, W, btn, snap, say, page, food, addBtn, mine, pg }) => {
+  await btn('Intake').click(); await W(900);
+  await say(meal(D('Laksa'))); await snap(food); await W(1800);
+  await db(() => { window.__photoAi.running = false; }); await pg.evaluate(() => photoAiLoad('me', true)); await W(500);
+  check('H1 paused with the dishes already read: you can still add them', await page.count() === 1 && /^Add to /.test((await addBtn.innerText()).trim()));
+  const n = (await mine()).length; await addBtn.click(); await W(1200);
+  check('H2 …and they go in', (await mine()).length === n + 1);
+  }),
+
+  // ── a photo of the label ──
+  part(ON({ words: 1, agreedTo: 'google' }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn('Intake').click(); await W(900);
+  await btn(/^Type or paste a new food for/).click(); await W(900);
+  check('F1 a new food offers a photo of the label', await cam.count() === 1);
+  await say(label()); await snap(cam); await W(1500);
+  const lb = (await sent())[0], ft = await form.innerText();
+  check('F2 the label is sent bigger than a meal, on its own', lb.kind === 'label' && !lb.dishes && lb.len < 960000, lb);
+  check('F3 the serving’s column is picked, by its name', await form.getByRole('radio', { name: /^Per serving \(200 ml\)/ }).getAttribute('aria-checked') === 'true' && await val('Calories|Energy') === '300', await val('Calories|Energy'));
+  check('F4 every number is in, units worked out: salt to sodium, IU to µg, and a blank in one column moves nothing', await val('Protein') === '12' && await val('Sugar') === '9' && await val('Sodium') === '80' && await val('Vitamin D') === '4' && await val('Carb[a-z]*') === '40.4', [await val('Protein'), await val('Sugar'), await val('Sodium'), await val('Vitamin D')]);
+  check('F5 the ones to look at first: one hard to read, one whose columns don’t match', /Look at the 2 in yellow first/.test(ft) && /Zinc \(hard to read\)/.test(ft) && /Calcium \(its columns don’t match\)/.test(ft) && await form.getByLabel(/^Calcium in mg, check this one/).count() === 1 && await form.getByLabel(/check this one/).count() === 2, ft.slice(0, 1500));
+  check('F6 what it couldn’t read, and what isn’t tracked, are said', /couldn’t read: Iron/.test(ft) && /Not tracked in the app: Choline/.test(ft) && await form.getByLabel(/^Iron in /).inputValue() === '');
+  check('F7 name, brand, serving and note are filled in', await form.getByLabel('Item name').inputValue() === 'Hi-Cal Drink' && await form.getByLabel('Brand').inputValue() === 'Acme' && await form.getByLabel('One serving').inputValue() === '1 bottle (200 ml)' && /^Read by AI from a photo of the label, 19 Dec 2026$/.test(await form.getByLabel('Source or note').inputValue()), await form.getByLabel('Source or note').inputValue());
+  check('F8 the warning, and how many photos are left when it’s few', /Read by AI, so it may be wrong/.test(ft) && /4 photos left until 4 pm tomorrow/.test(ft));
+  await cam.scrollIntoViewIfNeeded(); await t.shot('45-label');
+  await form.getByLabel(/^Calcium in mg/).fill('240'); await W(300); await form.getByLabel(/^Zinc in/).scrollIntoViewIfNeeded(); await t.shot('45-label-2');
+  check('F9 a yellow one you’ve corrected isn’t yellow', await form.getByLabel(/^Calcium in mg, check/).count() === 0 && await form.getByLabel(/check this one/).count() === 1);
+  await form.getByRole('radio', { name: /^Per 100 ml/ }).click(); await W(300);
+  check('F10 the other column, with a way to make it one serving', await val('Calories|Energy') === '150' && await val('Sugar') === '' && /not your serving/.test(await form.innerText()) && await form.getByLabel('Serving size in grams or ml').inputValue() === '200', await form.getByLabel('Serving size in grams or ml').inputValue());
+  await form.getByRole('button', { name: 'Scale' }).click(); await W(300);
+  check('F11 …and it scales', await val('Calories|Energy') === '300' && await val('Protein') === '12');
+  await form.getByRole('switch', { name: 'Save as an item' }).click(); const n2 = (await mine()).length;
+  await form.getByRole('button', { name: /^Add to / }).click(); await W(1200);
+  const now = (await mine()).slice(n2);
+  check('F12 logged once only: marked as read by AI', now.length === 1 && now[0].src === 'Label, read by AI' && now[0].n.kcal === 300, now);
+  const odd = await pg.evaluate(() => { const x = labelFromAi({ columns: ['Per serving', '% NRV'], rows: [{ name: 'Energy', unit: 'kJ/kcal', amounts: ['1255/300', ''], sure: true }, { name: 'Protein', unit: 'g', amounts: ['6,5', '13%'], sure: true }] }); return [x.cols, x.rows.kcal, x.rows.protein]; });
+  check('F12b “1255/300 kJ/kcal” is 300 kcal, a comma is a point, and a % column is left out', JSON.stringify(odd) === '[1,[300],[6.5]]', odd);
+  // numbers that can't be right, with one column and nothing marked unsure
+  await btn(/^New food/).click(); await W(900);
+  await say(label({ name: '', columns: ['Per bar'], rows: [['Energy', 'kcal', '95'], ['Protein', 'g', '12'], ['Fat', 'g', '10'], ['Carbohydrate', 'g', '40'], ['Sugars', 'g', '4']].map(([name, unit, a]) => ({ name, unit, amounts: [a], sure: true })) }));
+  await snap(cam); await W(1300);
+  check('F13 calories that don’t add up are pointed out', /don’t add up/.test(await form.innerText()) && await form.getByLabel(/check this one/).count() === 4 && await form.getByRole('radio').count() === 0);
+  await say({ ok: false, why: 'nothing', left: 3 }); await snap(form.getByRole('button', { name: /^Take another photo of the label/ })); await W(1200);
+  check('F14 no table in the picture: says how to take a better one, and keeps what was there', /No nutrition table found/.test(await form.innerText()) && await val('Protein') === '12');
+  await form.getByRole('button', { name: 'Back to log' }).click(); await W(400);
+  }),
+
+  // ── your account ──
+  part(ON(), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn(/account/i).click(); await W(900);
+  await btn(/^Food and labels by photo/).click(); await W(900);
+  const use = acc.getByRole('switch', { name: /^Use photo reading/ }), alex = acc.getByRole('switch', { name: 'Alex can use photo reading' });
+  check('G1 the owner’s page lists friends, none on yet', await alex.getAttribute('aria-checked') === 'false' && await acc.getByRole('switch').count() === 3, await acc.innerText());
+  await alex.click(); await W(500);
+  check('G2 a friend is switched on', await alex.getAttribute('aria-checked') === 'true' && await db(() => window.__photoAi.people.join()) === 'f1');
+  await t.shot('45-account');
+  await db(() => { window.__photoFail = 'photo_ai_let'; }); await alex.click(); await W(500);
+  check('G3 a change that didn’t save says so, and stays as it was', /Alex wasn’t changed/.test(await acc.innerText()) && await alex.getAttribute('aria-checked') === 'true');
+  await db(() => { window.__photoFail = null; }); await alex.click(); await W(500);
+  check('G4 …and off again', await alex.getAttribute('aria-checked') === 'false' && await db(() => window.__photoAi.people.length) === 0);
+  await use.click(); await W(400); await notice.getByRole('button', { name: /I agree$/ }).click(); await W(500);
+  check('G5 switching it on for yourself shows the notice first', await use.getAttribute('aria-checked') === 'true' && /15 of your 15 photos left/.test(await acc.innerText()));
+  await say({ ok: false, why: 'key', missing: true, secret: 'GEMINI_API_KEY' }); await acc.getByRole('button', { name: 'Check it’s working' }).click(); await W(500);
+  check('G6 “Check it’s working” says what’s missing', /No key yet/.test(await acc.innerText()) && /GEMINI_API_KEY/.test(await acc.innerText()));
+  await say({ ok: true, engine: 'google' }); await acc.getByRole('button', { name: 'Check it’s working' }).click(); await W(500);
+  check('G7 …or that it’s fine', /It’s working/.test(await acc.innerText()));
+  await acc.getByRole('radio', { name: /^Claude/ }).click(); await W(300);
+  check('G8 changing the AI says what it costs and does first', /Claude is paid/.test(await acc.innerText()) && /asked to agree again/.test(await acc.innerText()) && await db(() => window.__photoAi.engine) === 'google');
+  await acc.getByRole('button', { name: 'Switch to Claude' }).click(); await W(600);
+  check('G9 …then does it, and everyone agrees again, you too', await db(() => window.__photoAi.engine) === 'claude' && await use.getAttribute('aria-checked') === 'false' && /Photos go to Anthropic/.test(await acc.innerText()), await acc.innerText());
+  await use.click(); await W(400); await notice.getByRole('button', { name: /I agree$/ }).click(); await W(500);
+  await acc.getByRole('switch', { name: 'Photo reading is on' }).click(); await W(500);
+  check('G10 pause it for everyone', await db(() => window.__photoAi.running) === false && /Paused\. Nobody can send a photo/.test(await acc.innerText()));
+  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900);
+  check('G11 …and Intake no longer offers it', await pg.getByText('Photo of the food').count() === 0);
+  }),
+  part(ON({ owner: false, ...AGREED }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  await btn(/account/i).click(); await W(900); await btn(/^Food and labels by photo/).click(); await W(700);
+  const use = acc.getByRole('switch', { name: /^Use photo reading/ });
+  check('G12 a friend has only their own switch', await acc.getByRole('switch').count() === 1 && !/Who can use it|Which AI/.test(await acc.innerText()), await acc.innerText());
+  await use.click(); await W(500);
+  check('G13 …and can switch it off for themselves', await use.getAttribute('aria-checked') === 'false' && await db(() => window.__photoAi.words) === null);
+  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900);
+  check('G14 …which takes it off Intake', await pg.getByText('Photo of the food').count() === 0);
+  }),
+]);

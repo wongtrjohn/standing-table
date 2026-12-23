@@ -27,6 +27,9 @@ The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
 place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
 their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
 
+`photo_reading.sql` and the `read-photo` function turn on photo reading (see [Photo reading](#photo-reading)).
+Without them the app shows nothing of it.
+
 `food_shares.sql` (run after `intake.sql`) turns on share links for the food log: Intake → Daily
 summary → Sharing → Links. Each link covers the days you pick (all days, a range, or keeps adding new days),
 can be turned off and on, and opens at `/f/<code>` without signing in. Viewers get only the foods on
@@ -161,6 +164,40 @@ The app checks for new ones every minute and when it comes back to the front (in
 Realtime is on). The inbox can also ask for browser alerts while the app is in the background; alerts on a
 phone with the app closed would need web push, which isn't set up. Without the SQL there is no bell and
 Invite copies the link as before.
+
+## Photo reading
+
+A photo of your food, and an AI names the dishes; a photo of a label, and it copies the numbers into the form.
+You check everything before it's added, and the numbers for a dish come from the Health Promotion Board's list
+or your own items wherever there's a match. Supplements have no photo button.
+
+**Setting it up** (once, in the Supabase dashboard):
+
+1. Get a free key at [aistudio.google.com](https://aistudio.google.com), in a new project **without billing**: over
+   the limit then gives an error, never a bill.
+2. Edge Functions → Secrets: add it as `GEMINI_API_KEY`. Never put it in the app, in GitHub or in a chat.
+3. SQL editor: paste `supabase/photo_reading.sql`, put your email where it says `PUT-YOUR-EMAIL-HERE` (there only,
+   not in the copy on GitHub), and run it. That account is the owner.
+4. Edge Functions → Deploy a new function → Via Editor: name it `read-photo`, paste
+   `supabase/functions/read-photo/index.ts`, Deploy.
+5. In the app: your account → Photo reading → **Check it's working**. If it says Supabase turned the request
+   away, switch off “Verify JWT” in the function's Details; the function checks who's asking by itself.
+
+**Who can use it:** the owner, and the friends the owner switches on under your account → Photo reading. A friend is
+someone on a shared list with the owner; off all of them, it stops for them. Everyone agrees to a notice before their
+first photo, and again if its words (`PHOTO_WORDS` in `index.html`) or the AI change.
+
+**Limits**, set in the `photo_ai` table: 15 photos a day each, 450 a day and 12 a minute for everyone together, which
+is a little under what Google's free plan gives. The day starts again when Google's does: 4 pm in Singapore, 3 pm from
+mid-March to early November. A photo the AI couldn't take isn't counted.
+
+**Changing the AI:** the same page switches between Google (free) and Claude (paid; needs `ANTHROPIC_API_KEY` in the
+same Secrets). `photo_ai.model` names another model of the same company, for when one is retired.
+
+**What's kept:** counts for today and yesterday, who's switched on and who agreed. The photo is made small on the phone,
+which also drops where it was taken, and isn't kept by the function. The photo of a meal stays with the food you log,
+as any meal photo does; the photo of a label is thrown away. A logged food says where it came from: “HPB, named by AI”,
+“AI estimate” (the AI's own guess, when nothing on the lists matches) or “Label, read by AI”.
 
 ## Logging food and visits
 
