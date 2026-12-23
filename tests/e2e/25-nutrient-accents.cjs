@@ -27,11 +27,18 @@ const { open } = require('./lib.cjs');
   const said = async (n) => (await tile(n).innerText()).replace(/\s+/g, ' ');
   const words = [await said('Protein'), await said('Carbs'), await said('Fat'), await said('Sodium')];
   check('A2 each tile says in words where you stand: a floor, a ceiling, over it', /at least 60 g/.test(words[0]) && /up to 260 g/.test(words[1]) && /up to 70 g/.test(words[2]) && /0\.4 g over the limit/.test(words[3]), words);
-  const bars = await tiles.locator('button').evaluateAll(bs => bs.map(b => [...b.querySelectorAll('span')].map(s => getComputedStyle(s).backgroundColor).filter(c => !/rgba\(0, 0, 0, 0\)/.test(c)).join('|')));
-  check('A3 …and the bars are one colour for every nutrient, met or over, so colour isn’t a verdict', bars.length === 4 && new Set(bars).size === 1, bars);
+  // colour by how you're doing, always with a tick or "!" beside it, never colour alone
+  const look = (n) => tile(n).evaluate(b => ({ ring: b.querySelector('.fl-ring-arc').getAttribute('stroke'), icon: b.querySelector('svg path').getAttribute('d'), badge: (b.querySelector('[data-badge]') || { dataset: {} }).dataset.badge || null }));
+  const carbs = await look('Carbs'), fat = await look('Fat'), protein = await look('Protein'), sodium = await look('Sodium');
+  check('A3 Carbs and Fat, both met, share the green; Sodium, over, is red; Protein, on the way, is orange', carbs.ring === '#6E8040' && fat.ring === carbs.ring && sodium.ring === '#8C4A4A' && protein.ring === '#C9572E', { carbs, fat, sodium, protein });
+  check('A3b …each with its own icon, and a mark for met and over', carbs.icon !== fat.icon && carbs.badge === 'met' && fat.badge === 'met' && sodium.badge === 'over' && protein.badge === null, { carbs, fat, sodium, protein });
 
   // ── the goals in the set: each nutrient's own icon, status colours kept ──
+  const card = pg.getByRole('region', { name: 'All your goals' });
+  check('A3c the goals card stands out: a filled green card, saying how many are met', /3 of 6 met/.test(await card.innerText()) && /gradient/.test(await card.getByRole('button').first().evaluate(b => getComputedStyle(b).backgroundImage)) && (await card.getByRole('button').first().boundingBox()).height >= 100);
   await pg.getByRole('button', { name: /^Your nutrition goals/ }).click(); await W(800);
+  const goalBars = await card.locator('[data-goal]').evaluateAll(rs => rs.map(r => r.dataset.goal + ' ' + getComputedStyle(r.querySelector('.fl-bar-fill')).backgroundColor));
+  check('A3d its bars are green for met, red for over, orange on the way', new Set(goalBars).size === 3 && goalBars.includes('met rgb(110, 128, 64)') && goalBars.includes('over rgb(140, 74, 74)') && goalBars.includes('short rgb(217, 137, 90)'), goalBars);
   const icons = await pg.evaluate(() => {
     const out = {};
     for (const s of document.querySelectorAll('span')) {
