@@ -7304,7 +7304,7 @@ function useBoxWidth(first) {
   return [ref, w];
 }
 // The day on a round table. The rim fills as you go towards your goal; what you've eaten sits on
-// the marble in the order of the day, with an empty seat for a meal still to come.
+// it in the order of the day, with an empty seat for a meal still to come.
 function DayTable({ foods, seats, frac, color, track, icon, iconColor, big, unit, small, label, open, onCenter, onSeat, onFood }) {
   const [ref, w] = useBoxWidth(358);
   const S = Math.max(240, Math.min(318, w)), z = S / 318;
@@ -12582,10 +12582,14 @@ function placePatchFromVisits(place, list) {
 }
 function visitOverall(v, place) { return fullScore(v.s) ? calcWeighted(v.s, (place && place.weights) || window.AXIS_WEIGHTS || AXIS_WEIGHTS) : null; }
 
-// ── the round marble table ─────────────────────────────────────────────────
-// Seen from above: a wooden rim and dishes on the marble. With `frac` the rim is a gauge that
-// fills clockwise from the top. plates: [{ x, y, size, node }], in the table's own pixels.
-const TABLE_VEINS = [['M.12 .38C.3 .3 .38 .5 .6 .36S.84 .3 .9 .24', 1.6, .75], ['M.14 .66C.32 .74 .44 .62 .62 .76S.8 .74 .88 .68', 1.3, .7], ['M.42 .1C.46 .22 .36 .26 .4 .36', 1.1, .6], ['M.7 .88C.66 .78 .74 .7 .7 .62', 1.1, .6]];
+// ── the round table ────────────────────────────────────────────────────────
+// Seen from above: a pale oak top of six planks. With `frac` the rim is a gauge that fills clockwise from the
+// top. plates: [{ x, y, size, node }], in the table's own pixels. The planks' tones stay close, so the plates
+// and the numbers are what you see.
+// each plank cut to a circle of radius 1: [its shape, its tone], then the seams between them
+const TABLE_CUT = Array.from({ length: 7 }, (_, i) => { const x = i / 3 - 1; return [x.toFixed(4), Math.sqrt(Math.max(0, 1 - x * x)).toFixed(4)]; });
+const TABLE_PLANKS = TABLE_CUT.slice(1).map(([x, y], i) => { const [a, b] = TABLE_CUT[i]; return ['M' + a + ' -' + b + 'A1 1 0 0 1 ' + x + ' -' + y + 'V' + y + 'A1 1 0 0 1 ' + a + ' ' + b + 'Z', ['#EFDDC1', '#EBD7B8', '#F2E2C9', '#EDDABD'][i % 4]]; });
+const TABLE_SEAMS = TABLE_CUT.slice(1, 6).map(([x, y]) => 'M' + x + ' -' + y + 'V' + y).join('');
 function RoundTable({ size, rim = 16, frac, color, track, plates, children }) {
   const r = size / 2, R = r - rim / 2 - 1, C = 2 * Math.PI * R, gauge = frac != null;
   const f = Math.max(0, Math.min(1, useFlGrow(frac || 0)));
@@ -12595,9 +12599,8 @@ function RoundTable({ size, rim = 16, frac, color, track, plates, children }) {
         <circle cx={r} cy={r + 8} r={r - 2} fill="#2A1B10" opacity=".14" />
         <circle cx={r} cy={r} r={r - 1} fill={gauge ? track || WM.rim : '#8A5A34'} />
         {gauge && f > 0 && <circle className="fl-ring-arc" cx={r} cy={r} r={R} fill="none" stroke={color || WM.wal} strokeWidth={rim} strokeLinecap="round" strokeDasharray={(C * f).toFixed(1) + ' ' + C.toFixed(1)} transform={'rotate(-90 ' + r + ' ' + r + ')'} />}
-        <circle cx={r} cy={r} r={r - rim - 1} fill="#F7F4EE" />
+        <g data-table-top="" transform={'translate(' + r + ' ' + r + ') scale(' + (r - rim - 1) + ')'}><circle r="1" fill="#EFDDC1" />{TABLE_PLANKS.map(([d, c]) => <path key={d} d={d} fill={c} />)}<path d={TABLE_SEAMS} fill="none" stroke="#D2B48A" strokeWidth={1 / (r - rim - 1)} opacity=".6" /></g>
         <circle cx={r} cy={r} r={r - rim - 1} fill="none" stroke="#6E4526" strokeWidth="1" opacity=".35" />
-        <g transform={'scale(' + size + ')'}>{TABLE_VEINS.map(([d, w, o]) => <path key={d} d={d} fill="none" stroke="#CFC6B8" strokeWidth={w / size} opacity={o} strokeLinecap="round" />)}</g>
       </svg>
       {(plates || []).map((p, i) => <span key={p.key || i} style={{ position: 'absolute', left: p.x, top: p.y, transform: 'translate(-50%, -50%)', display: 'block' }}>{p.node}</span>)}
       {children && <span style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', display: 'block' }}>{children}</span>}
