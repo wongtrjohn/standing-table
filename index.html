@@ -6588,6 +6588,55 @@ function WInput({ value, onChange, placeholder, label, type = 'text', style, inp
       style={{ width: '100%', boxSizing: 'border-box', minHeight: 48, padding: '0 14px', borderRadius: 12, border: '1.5px solid ' + WM.ctl, background: WM.card, fontFamily: WM_SANS, fontSize: 16, color: WM.ink, ...(style || {}) }} />
   );
 }
+// what was typed as an amount: 1.25, 1,25, 1/3 or 1 1/2. Null unless it's from 0.05 to 50
+const QTY_MAX = 50;
+function qtyOf(t) {
+  const v = String(t == null ? '' : t).trim().replace(',', '.'), f = v.match(/^(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/);
+  const n = f ? Number(f[1] || 0) + Number(f[2]) / Number(f[3]) : /^(\d+\.?\d*|\.\d+)$/.test(v) ? Number(v) : NaN;
+  return n >= 0.05 && n <= QTY_MAX ? Math.round(n * 100) / 100 : null;
+}
+// how much of a food: − and +, and the number between them, which you tap to type any amount.
+// count: food counted in pieces, so − and + go one at a time. wait: hold what's typed until you pause or leave
+// the box, where each change is saved online.
+function QtyStep({ value, onChange, less, more, label, count, wait }) {
+  const [typed, setTyped] = React.useState(null), [on, setOn] = React.useState(false);
+  const box = React.useRef(null), before = React.useRef(value), due = React.useRef(null), cb = React.useRef(null), sent = React.useRef(value);
+  cb.current = (q) => { sent.current = q; if (q !== value) onChange(q); };
+  const drop = () => { const d = due.current; if (d) clearTimeout(d.t); due.current = null; return d; };
+  const flush = () => { const d = drop(); if (d) cb.current(d.q); };
+  React.useEffect(() => flush, []);
+  React.useEffect(() => { if (on && box.current) box.current.select(); }, [on]);
+  // changed from outside, like another dish picked: that's the amount now, not what was being typed
+  React.useEffect(() => { if (value !== sent.current) { drop(); sent.current = before.current = value; setTyped(null); } }, [value]);
+  // not an amount (yet): it goes back to what it was, so "100" doesn't leave the 10 on the way there
+  const type = (t) => {
+    const q = qtyOf(t), to = q == null ? before.current : q;
+    setTyped(t); drop();
+    if (wait) due.current = { q: to, t: setTimeout(flush, 700) }; else cb.current(to);
+  };
+  const step = (d) => {
+    const p = drop(), q = p ? p.q : value;
+    const to = count && q >= 1 && q + d >= 1 ? Math.round(q) + d : d < 0 ? Math.round((q - 0.5) * 4) / 4 : q < 1 ? 1 : q + 0.5;
+    const next = Math.min(QTY_MAX, Math.max(0.25, Math.round(to * 100) / 100));
+    before.current = next; setTyped(null); cb.current(next);
+  };
+  const bad = typed != null && /[^0.,\s]/.test(typed) && qtyOf(typed) == null;
+  const leave = () => {
+    flush(); setOn(false); setTyped(null);
+    if (bad) flSay('Type a number from 0.05 to ' + QTY_MAX + '. It’s still ' + fracLabel(before.current) + '.', { up: 96 });
+  };
+  const btn = (off) => ({ ...wBtn, width: 44, height: 44, borderRadius: 22, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: off ? 0.5 : 1 });
+  return (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0, position: 'relative' }}>
+      <button type="button" onClick={() => step(-1)} disabled={value <= 0.25} aria-label={less} style={btn(value <= 0.25)}><Ic d={IP.minus} size={16} c={WM.ink} sw={2.2} /></button>
+      <input ref={box} className="num" value={typed != null ? typed : on ? String(value) : fracLabel(value)} onChange={e => type(e.target.value.slice(0, 7))} inputMode="decimal" enterKeyHint="done" autoComplete="off" aria-label={label} aria-invalid={bad || undefined}
+        onFocus={() => { before.current = value; setOn(true); }} onBlur={leave} onClick={e => { if (typed == null) e.currentTarget.select(); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+        style={{ width: 46, height: 44, boxSizing: 'border-box', padding: 0, textAlign: 'center', borderRadius: 10, border: (bad ? '2px solid ' + WM.rose : '1.5px solid ' + WM.ctl), background: WM.card, color: WM.ink, fontSize: 16, fontWeight: 700 }} />
+      <span aria-live="polite" style={{ position: 'absolute', left: 0, top: 0, clipPath: 'inset(50%)', pointerEvents: 'none', whiteSpace: 'nowrap' }}>{on ? '' : fracLabel(value)}</span>
+      <button type="button" onClick={() => step(1)} disabled={value >= QTY_MAX} aria-label={more} style={btn(value >= QTY_MAX)}><Ic d={IP.plus} size={16} c={WM.ink} sw={2.2} /></button>
+    </span>
+  );
+}
 function WAvatar({ name, i, size = 40, on = true, ring, onClick, label }) {
   const t = String(name || '').trim();
   const ini = t.length <= 2 ? t : (t[0] || '?').toUpperCase();
@@ -8183,16 +8232,11 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
           <section aria-label="Just added" style={{ marginTop: 14, padding: '4px 14px 10px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
             {mine.map((r, i) => {
               const qn = Number(r.qty) || 1, ph = intake.photosOk && intake.entryPhotos ? intake.entryPhotos(r).filter(p => p.t || p._local)[0] : null;
-              const step = (d) => intake.setQty(r.id, Math.max(0.25, d < 0 ? Math.round((qn - 0.5) * 4) / 4 || 0.25 : qn < 1 ? 1 : qn + 0.5));
               return (
                 <div key={r.id} className="fade-up" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderTop: i ? '1px solid ' + WM.line : 'none' }}>
                   <DishPic name={r.name} photo={ph || picOf(r)} size={42} />
                   <button type="button" onClick={() => setSheet({ kind: 'entry', row: r })} aria-label={'Change or remove ' + r.name} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 44, textAlign: 'left', color: WM.ink }}><span className="fl-2l" style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.25 }}>{r.name}</span><span style={{ display: 'block', fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}>{[(r.n && r.n[G.main] != null ? intakeMainAmt(r.n[G.main], G.main) : 'No numbers yet'), r.slot === slot ? null : SLOT[r.slot].label, r.visit_id && (r.place_name || window.placeNameOf(r.place_id)) ? 'At ' + (r.place_name || window.placeNameOf(r.place_id)) : null].filter(Boolean).join(' · ')}</span></button>
-                  <span style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-                    <button type="button" onClick={() => step(-1)} disabled={qn <= 0.25} aria-label={'Less ' + r.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.minus} size={16} c={WM.ink} sw={2.2} /></button>
-                    <span className="num" aria-live="polite" style={{ minWidth: 34, textAlign: 'center', fontSize: 16, fontWeight: 700 }}>{fracLabel(qn)}</span>
-                    <button type="button" onClick={() => step(1)} aria-label={'More ' + r.name} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={16} c={WM.ink} sw={2.2} /></button>
-                  </span>
+                  <QtyStep value={qn} onChange={q => intake.setQty(r.id, q)} wait less={'Less ' + r.name} more={'More ' + r.name} label={'Servings of ' + r.name} />
                 </div>
               );
             })}
@@ -9649,14 +9693,10 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
             <WInput value={serving} onChange={setServing} placeholder={supp ? 'Each time, e.g. 1 tablet' : 'Serving, e.g. 1 bottle · 200 ml'} label="One serving" />
           </div>
   </>);
-  const stepQty = (d) => setQty(q => Math.min(20, Math.max(0.25, d < 0 ? Math.round((q - 0.5) * 4) / 4 || 0.25 : q < 1 ? 1 : q + 0.5)));
-  const stepBtn = { ...wBtn, width: 44, height: 44, borderRadius: 22, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center' };
   const howMuch = (
           <div role="group" aria-label="How many servings" style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 48 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600 }}>Servings you had</span>
-            <button type="button" onClick={() => stepQty(-1)} disabled={qty <= 0.25} aria-label="Fewer servings" style={stepBtn}><Ic d={IP.minus} size={16} c={WM.ink} sw={2.2} /></button>
-            <span className="num" aria-live="polite" style={{ minWidth: 34, textAlign: 'center', fontSize: 17, fontWeight: 700 }}>{fracLabel(qty)}</span>
-            <button type="button" onClick={() => stepQty(1)} aria-label="More servings" style={stepBtn}><Ic d={IP.plus} size={16} c={WM.ink} sw={2.2} /></button>
+            <QtyStep value={qty} onChange={setQty} less="Fewer servings" more="More servings" label="Servings you had" />
           </div>
   );
   const numbers = (<>
@@ -14427,7 +14467,7 @@ function DishNumbers({ intake, initial, current, onPick, onEdit, shareNote }) {
   );
 }
 
-Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, QtyStep, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── photo reading: a photo of your food, or of a label, read by an AI ─────
@@ -14435,10 +14475,10 @@ Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, Noti
 // who may use it and how many are left today (supabase/photo_reading.sql), then asks the AI the owner
 // chose. Until both are set up, and for anyone not switched on, nothing of this shows.
 // PHOTO_WORDS: the notice's wording. Change the notice, add 1, and everyone is asked again.
-const PHOTO_WORDS = 1;
+const PHOTO_WORDS = 2;
 const PHOTO_ENGINES = {
-  google: { to: 'Google', label: 'Google', cost: 'Free', secret: 'GEMINI_API_KEY', sent: 'On its free plan, Google may use it to improve its products, and people there may see it.' },
-  claude: { to: 'Anthropic', label: 'Claude', cost: 'Paid', secret: 'ANTHROPIC_API_KEY', sent: 'Anthropic makes Claude, the AI that reads it. It says it doesn’t train its AI on photos sent this way, and deletes them within 30 days unless one is flagged for a safety check.' },
+  google: { to: 'Google', label: 'Google', cost: 'Free', secret: 'GEMINI_API_KEY', sent: 'On its free plan, Google may use it to improve its products, and people there may see it.', also: 'With a photo of food go the names of foods you often log, and up to 4 of your earlier food photos that look like it.' },
+  claude: { to: 'Anthropic', label: 'Claude', cost: 'Paid', secret: 'ANTHROPIC_API_KEY', sent: 'Anthropic makes Claude, the AI that reads it. It says it doesn’t train its AI on photos sent this way, and deletes them within 30 days unless one is flagged for a safety check.', also: 'With a photo of food go the names of foods you often log, and the names you’ve corrected.' },
 };
 const photoEngine = (me) => PHOTO_ENGINES[me && me.engine] || PHOTO_ENGINES.google;
 const PHOTO_CARE = 'Read by AI, so it may be wrong. Check it before you add it.';
@@ -14491,17 +14531,34 @@ function photoResets(iso) {
 
 // ── sending one ──
 const PHOTO_SENT = {
-  meal: { dim: 1080, bytes: 240 * 1024, minDim: 800 },
+  meal: { dim: 1440, bytes: 440 * 1024, minDim: 1000, q: [0.8, 0.7, 0.6, 0.5] },
   label: { dim: 1800, bytes: 700 * 1024, minDim: 1300, q: [0.86, 0.78, 0.68, 0.56] }, // small print needs more of it
 };
-// shot: { file }. It's made small once, and kept for another try.
-async function photoAsk(kind, shot, uid) {
+const PHOTO_KEPT = { dim: 512, bytes: 45 * 1024, minDim: 320 }; // the copy it learns from
+// Every dish on the list, the everyday ones first. If the list hasn't loaded in 4 seconds, those only.
+async function photoDishNames() {
+  await Promise.race([sgFoodsLoad().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+  return Array.from(new Set(Object.keys(SG_POP_RANK).concat(SG_ALL.map(d => d.name)))).join('\n');
+}
+// The foods you log most, from the last 90 days: names only, and never one of your supplements or medicines.
+function photoUsual(intake) {
+  const from = isoOf(new Date(Date.now() - 90 * 864e5)), n = {}, supp = suppsOf(intake.settings).items.map(p => foodKey(p.name)).filter(Boolean);
+  (intake.entries || []).forEach(r => {
+    const k = foodKey(r.name);
+    if (!k || k.length > 80 || String(r.day) < from || supp.some(x => x.includes(k) || k.includes(x))) return;
+    (n[k] = n[k] || { name: r.name.trim(), c: 0 }).c++;
+  });
+  return Object.values(n).sort((a, b) => b.c - a.c).slice(0, 50).map(x => x.name).join('\n');
+}
+// shot: { file }. It's made small once, and kept for another try. more: what else goes with a photo of food.
+async function photoAsk(kind, shot, uid, more) {
   if (!shot.body) {
     try {
       const src = await photoOpen(shot.file);
       try {
-        const type = await photoType(), url = await photoDataUrl((await photoShrinkTo(src, PHOTO_SENT[kind], type)).blob);
-        shot.body = { kind, type, image: url.slice(url.indexOf(',') + 1), ...(kind === 'meal' ? { dishes: Object.keys(SG_POP_RANK).join('\n') } : {}) };
+        const meal = kind === 'meal', type = meal ? 'image/jpeg' : await photoType(); // looking for photos like it takes JPEG only
+        const [url, dishes] = await Promise.all([photoShrinkTo(src, PHOTO_SENT[kind], type).then(x => photoDataUrl(x.blob)), meal ? photoDishNames() : null]);
+        shot.body = { kind, type, image: url.slice(url.indexOf(',') + 1), ...(meal ? { dishes, ...(more || {}) } : {}) };
       } finally { if (src.close) src.close(); }
     } catch (e) { return { ok: false, why: 'photo' }; }
   }
@@ -14509,6 +14566,15 @@ async function photoAsk(kind, shot, uid) {
   if (PHOTO_AI.uid === uid && PHOTO_AI.me && r.left != null) photoAiPut(uid, { ...PHOTO_AI.me, left: r.left, resets: r.resets || PHOTO_AI.me.resets });
   if (['agree', 'no', 'off'].includes(r.why)) await photoAiLoad(uid, true);
   return r;
+}
+// Once the food is added: a small copy of the photo and the names you settled on, for next time.
+// Nothing waits for it, and if it isn't saved it just hasn't learnt from this one.
+async function photoRemember(file, dishes, wrong, look) {
+  try {
+    const src = await photoOpen(file);
+    let url; try { url = await photoDataUrl((await photoShrinkTo(src, PHOTO_KEPT, 'image/jpeg')).blob); } finally { if (src.close) src.close(); }
+    await sb.rpc('photo_ai_remember', { p_photo: url.slice(url.indexOf(',') + 1), p_dishes: dishes, p_wrong: wrong, p_look: look || null });
+  } catch (e) {}
 }
 async function photoCall(body) {
   try {
@@ -14535,7 +14601,7 @@ function photoWhy(r, me, kind) {
 }
 const PHOTO_AGAIN = ['net', 'busy', 'failed', 'key', 'model', 'setup'];
 // one photo at a time: st.p is idle, reading, wait (busy; it tries again by itself), bad or done
-function usePhotoRead(kind, uid, onDone) {
+function usePhotoRead(kind, uid, onDone, more) {
   const [st, setSt] = React.useState({ p: 'idle' });
   const turn = React.useRef(0), shot = React.useRef(null), timer = React.useRef(null), done = React.useRef(onDone); done.current = onDone;
   const quiet = () => { turn.current++; clearTimeout(timer.current); };
@@ -14544,9 +14610,9 @@ function usePhotoRead(kind, uid, onDone) {
     quiet();
     const mine = turn.current;
     setSt({ p: 'reading' });
-    const r = await photoAsk(kind, shot.current, uid);
+    const r = await photoAsk(kind, shot.current, uid, more && more());
     if (turn.current !== mine) return;
-    if (r.ok && r[kind]) { flHaptic('success'); setSt({ p: 'done' }); done.current(r[kind]); return; }
+    if (r.ok && r[kind]) { flHaptic('success'); setSt({ p: 'done' }); done.current(r[kind], r); return; }
     if (r.why === 'busy' && tries < 2) {
       const s = Math.min(70, Math.max(3, Number(r.wait) || 20));
       setSt({ p: 'wait', until: Date.now() + s * 1000 });
@@ -14614,7 +14680,8 @@ function PhotoNoticeText({ me }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {part(IP.alert, 'AI can get it wrong.', 'It can misname a dish, misjudge a portion or misread a number. It can’t see oil, sugar or allergens. Check everything before you add it.')}
       {part(IP.medical, 'This isn’t medical advice.', 'Don’t use it to decide on medicine, insulin, allergies, or a diet your doctor or dietitian has set.')}
-      {part(IP.camera, 'Your photo is sent to ' + e.to + '.', e.sent + ' Keep out faces, names, medicine packs and anything private.')}
+      {part(IP.camera, 'Your photo is sent to ' + e.to + '.', e.sent + ' ' + e.also + ' Keep out faces, names, medicine packs and anything private.')}
+      {part(IP.bookmark, 'It remembers, to get better.', 'When you add food from a photo, a small copy is kept in the app’s database with the names you picked, up to 200 of them. In the app, only you can see them, and you can delete them in your account.')}
       {part(IP.user, 'You must be 18 or over.', 'If you aren’t, type your food in instead.')}
     </div>
   );
@@ -14677,7 +14744,12 @@ function plateOptions(ai, intake) {
   const exact = templateOf(ai.name);
   const lists = [ai.name].concat(ai.others || []).map(nm => {
     const d = templateOf(nm), l = d ? [plateDish(d)] : [];
-    dishMatches(nm, { intake, max: 5 }).filter(m => !/ only\)/.test(m.name) || / only/.test(nm)).slice(0, 3).forEach(m => l.push(plateFood(m, plateWords(nm).every(w => plateWords(m.name).includes(w)) ? null : nm)));
+    // the search also takes the start of a word (fish finds fishball): those are left out if any has the words
+    // themselves, and the ones with the whole name in it go first
+    const words = plateWords(nm), all = dishMatches(nm, { intake, max: 14 }).filter(m => !/ only\)/.test(m.name) || / only/.test(nm));
+    const has = (m) => { const d = /^sg:/.test(m.origin || '') && SG_ALL.find(x => 'sg:' + x.id === m.origin), b = plateWords(m.name + ' ' + ((d && d.a) || '')); return words.every(w => b.includes(w)); };
+    const full = all.filter(has), run = (m) => (' ' + plateWords(m.name).join(' ') + ' ').includes(' ' + words.join(' ') + ' ');
+    (full.length ? full.filter(run).concat(full.filter(m => !run(m))) : all).slice(0, 3).forEach(m => l.push(plateFood(m, words.every(w => plateWords(m.name).includes(w)) ? null : nm)));
     if (!l.length) { const c = closestDish(nm); if (c) l.push(plateDish(c, nm)); }
     return l;
   });
@@ -14715,7 +14787,8 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
   const me = usePhotoAI(intake.uid), sg = useSgFoods(), mk = intakeGoals(intake).main;
   const [file, setFile] = React.useState(null), [plate, setPlate] = React.useState(null), [rows, setRows] = React.useState(null);
   const [find, setFind] = React.useState(null); // the row it's for, or 'new'
-  const url = usePhotoUrl(file), read = usePhotoRead('meal', intake.uid, (m) => { setRows(null); setPlate(m.dishes); }), p = read.st.p;
+  const url = usePhotoUrl(file), learn = React.useRef(null);
+  const read = usePhotoRead('meal', intake.uid, (m, r) => { learn.current = r.learns ? { look: r.look, said: m.dishes.map(d => d.name) } : null; setRows(null); setPlate(m.dishes); }, () => ({ usual: photoUsual(intake), at: lbl })), p = read.st.p;
   const take = (f) => { setPlate(null); setRows(null); setNums(false); setFile(f); onShot(f); read.start(f); };
   React.useEffect(() => { if (file0 && photoAiReady(PHOTO_AI.me)) take(file0); }, []);
   const n = React.useRef(0), row = (ai, opts, mine) => ({ id: ++n.current, ai, opts, pick: opts[0].key, qty: plateQty(ai, opts[0]), mine });
@@ -14732,19 +14805,22 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
   };
   // paused, or the AI changed, with the dishes already read: you can still check and add them
   if (!rows && !photoAiOn(me)) return <PhotoGone onClose={onClose} dlg={dlg} />;
-  const step = (r, d) => put(r.id, x => ({ qty: Math.min(30, Math.max(0.25, PLATE_COUNT.test(chosen(x).unit || '') && x.qty >= 1 && x.qty + d >= 1 ? Math.round(x.qty) + d : d < 0 ? Math.round((x.qty - 0.5) * 4) / 4 || 0.25 : x.qty < 1 ? 1 : x.qty + 0.5)) }));
   const amt = (o, q) => (o.base && o.base[mk] != null ? intakeMainAmt(o.base[mk] * q, mk) : null);
   // own: the numbers for one, once you've changed any
   const baseOf = (r) => r.own || chosen(r).base || {};
   const sum = (rows || []).reduce((t, r) => { const v = baseOf(r)[mk]; return v == null ? t : (t || 0) + v * r.qty; }, null);
-  const add = () => onAdd(rows.map(r => { const o = chosen(r); return { name: o.name, base: baseOf(r), src: r.own && !o.item ? 'Yours' : o.src || 'Yours', qty: r.qty, ...(o.origin ? { origin: o.origin } : {}), ...(o.item ? { item: o.item, origin: 'p:' + o.item, photo: o.photo || null } : {}), ...(o.mine ? {} : { ai: true }) }; }));
+  const add = () => {
+    const l = learn.current; learn.current = null;
+    if (l && file) photoRemember(file, rows.map(r => ({ name: chosen(r).name, ...(r.ai ? { said: r.ai.name } : {}) })), l.said.filter(x => !rows.some(r => r.ai && r.ai.name === x)), l.look);
+    onAdd(rows.map(r => { const o = chosen(r); return { name: o.name, base: baseOf(r), src: r.own && !o.item ? 'Yours' : o.src || 'Yours', qty: r.qty, ...(o.origin ? { origin: o.origin } : {}), ...(o.item ? { item: o.item, origin: 'p:' + o.item, photo: o.photo || null } : {}), ...(o.mine ? {} : { ai: true }) }; }));
+  };
   const typeIt = <WPill kind="ghost" onClick={onType} style={{ width: '100%' }}><Ic d={IP.pencil} size={17} c={WM.ink} sw={1.9} />Type it instead</WPill>;
   return (
     <div ref={dlg} tabIndex={-1} role="dialog" aria-modal="true" aria-label={!rows ? 'Photo of the food' : nums ? 'Nutrition of your ' + lbl : 'Check your ' + lbl} className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       {!rows && !photoAiReady(me) && <PhotoNotice uid={intake.uid} me={me} onClose={onClose} onAgreed={() => { if (file) read.again(); }} />}
       <WTop key={!rows ? 'photo' : nums ? 'nums' : 'check'} onBack={back} title={!rows ? 'Photo of the food' : nums ? 'Nutrition' : 'Check your ' + lbl} backLabel={nums ? 'Back' : 'Close'} />
       <div key={nums ? 'body2' : 'body1'} style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {rows && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}><strong style={{ color: WM.ink }}>{'Step ' + (nums ? 2 : 1) + ' of 2.'}</strong>{nums ? ' Set how much you had, and change any number that’s off.' : ' Pick the right name for each dish. Its nutrition is next.'}</p>}
+        {rows && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}><strong style={{ color: WM.ink }}>{'Step ' + (nums ? 2 : 1) + ' of 2.'}</strong>{nums ? ' Set how much you had, and change any number that’s off.' : ' Pick the right name for each dish. Its nutrition is next.' + (learn.current ? ' It learns from what you pick.' : '')}</p>}
         {url && !nums && <img src={url} alt="Your photo" style={{ width: '100%', height: rows ? 170 : 300, objectFit: 'cover', borderRadius: 18, display: 'block', flexShrink: 0, background: WM.peach2 }} />}
         {p === 'idle' && <>
           <p style={{ margin: 0, fontSize: 16, lineHeight: 1.5, color: WM.ink2 }}>Get everything you’re having in the picture, from above, in good light. Keep out faces, names and anything private.</p>
@@ -14759,7 +14835,7 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
           {typeIt}
         </>}
         {rows && nums && <>
-          {rows.map((r, i) => { const o = chosen(r); return <PlateNums key={r.id + o.key} i={i} o={o} r={r} base={baseOf(r)} mk={mk} onOwn={(own) => put(r.id, () => ({ own }))} onStep={(d) => step(r, d)} />; })}
+          {rows.map((r, i) => { const o = chosen(r); return <PlateNums key={r.id + o.key} i={i} o={o} r={r} base={baseOf(r)} mk={mk} onOwn={(own) => put(r.id, () => ({ own }))} onQty={(q) => put(r.id, () => ({ qty: q }))} />; })}
           <PhotoCareNote me={me} />
         </>}
         {rows && !nums && <>
@@ -14810,7 +14886,7 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
 // one dish's amount and numbers. The numbers are for the whole amount; what you type is kept for one,
 // so changing the amount afterwards still works them out
 const PLATE_NUMS = ['kcal', 'protein', 'carbs', 'fat', 'sugar', 'sodium'];
-function PlateNums({ i, o, r, base, mk, onOwn, onStep }) {
+function PlateNums({ i, o, r, base, mk, onOwn, onQty }) {
   const [txt, setTxt] = React.useState({}); // what's being typed, as typed
   const [more, setMore] = React.useState(false);
   React.useEffect(() => { setTxt({}); }, [r.qty]);
@@ -14823,7 +14899,6 @@ function PlateNums({ i, o, r, base, mk, onOwn, onStep }) {
     onOwn(n);
   };
   const first = PLATE_NUMS.concat(['fluid', mk].filter((k, j, a) => a.indexOf(k) === j && !PLATE_NUMS.includes(k) && (k === mk || (o.base || {})[k] > 0))), keys = more ? NUTS.map(x => x.k) : first;
-  const round = { ...wBtn, width: 44, height: 44, borderRadius: 22, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 };
   const box = { width: '100%', minWidth: 0, minHeight: 44, borderRadius: 10, border: '1.5px solid ' + WM.ctl, background: WM.card, textAlign: 'right', padding: '0 6px', fontFamily: WM_MONO, fontSize: 16, boxSizing: 'border-box' };
   return (
     <section aria-label={'Dish ' + (i + 1) + ': ' + o.name} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '14px 12px 12px', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -14833,9 +14908,7 @@ function PlateNums({ i, o, r, base, mk, onOwn, onStep }) {
       </div>
       <div role="group" aria-label={'How much ' + o.name} style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 48 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 15, lineHeight: 1.35 }}><strong style={{ fontWeight: 600 }}>{o.est ? 'How much of the photo' : 'How much you had'}</strong><span style={{ display: 'block', fontSize: 14, color: WM.ink2 }}>{o.est ? '1 is all of it' : unit ? 'In ' + unitText(unit, 2) : 'In servings'}</span></span>
-        <button type="button" onClick={() => onStep(-1)} disabled={r.qty <= 0.25} aria-label={'Less ' + o.name} style={round}><Ic d={IP.minus} size={16} c={WM.ink} sw={2.2} /></button>
-        <span className="num" aria-live="polite" style={{ minWidth: 34, textAlign: 'center', fontSize: 17, fontWeight: 700 }}>{fracLabel(r.qty)}</span>
-        <button type="button" onClick={() => onStep(1)} aria-label={'More ' + o.name} style={round}><Ic d={IP.plus} size={16} c={WM.ink} sw={2.2} /></button>
+        <QtyStep value={r.qty} onChange={onQty} count={PLATE_COUNT.test(unit)} less={'Less ' + o.name} more={'More ' + o.name} label={(o.est ? 'How much of the photo: ' : 'How many ' + (unit ? unitText(unit, 2) : 'servings') + ' of ') + o.name} />
       </div>
       <div role="group" aria-label={'Nutrition of ' + o.name} style={{ borderTop: '1px solid ' + WM.line, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <NutNumGrid keys={keys} est={(estMarks(o.name, all, r.qty) || []).filter(k => keys.includes(k))} box={k => <input value={show(k)} onChange={e => type(k, e.target.value)} onBlur={() => setTxt({})} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={box} />} />
@@ -14948,6 +15021,62 @@ function PhotoLabelCard({ uid, me, card, onRead, children }) {
   );
 }
 
+// ── what it remembers: your photos and the names you picked, to see and to delete ──
+// Nothing of it shows until supabase/photo_memory.sql is run.
+function PhotoKept({ uid, head, box, small }) {
+  const [k, setK] = React.useState(null); // { total, photos } | 'none' | 'bad'
+  const [show, setShow] = React.useState(3); // so the rest of the page isn't pushed far down
+  const [busy, setBusy] = React.useState(false), [sure, setSure] = React.useState(false), [err, setErr] = React.useState(null);
+  const load = async (before) => {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    try {
+      const { data, error } = await sb.rpc('photo_ai_kept', { p_before: before || null });
+      if (error) { if (error.code === 'PGRST202') { setK('none'); return; } throw error; }
+      setK(o => ({ total: data.total, photos: before && o && o.photos ? o.photos.concat(data.photos) : data.photos }));
+    } catch (e) { if (before) setErr('The rest didn’t load. Check your connection and try again.'); else setK('bad'); }
+    finally { setBusy(false); }
+  };
+  React.useEffect(() => { load(); }, [uid]);
+  const forget = async (id) => {
+    if (busy) return;
+    setBusy(true); setErr(null); flHaptic('light');
+    try { const { data, error } = await sb.rpc('photo_ai_forget', { p_id: id || null }); if (error) throw error; setK(o => ({ total: data, photos: id ? o.photos.filter(x => x.id !== id) : [] })); setSure(false); }
+    catch (e) { setErr('That wasn’t deleted. Check your connection and try again.'); }
+    setBusy(false);
+  };
+  if (!k || k === 'none') return null;
+  const names = (p) => p.dishes.map(d => d.name).join(', ');
+  // what the AI made of it, where that isn't what you picked
+  const aiSaid = (p) => {
+    const said = p.dishes.filter(d => d.said && foodKey(d.said) !== foodKey(d.name)).map(d => d.said).concat(p.wrong || []), missed = p.dishes.filter(d => !d.said).map(d => d.name);
+    return [said.length ? 'AI said: ' + said.join(', ') : '', missed.length ? 'AI missed: ' + missed.join(', ') : ''].filter(Boolean).join('. ') || 'AI had it right';
+  };
+  return <>
+    {head('What it has learnt')}
+    <div style={{ ...box, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {k === 'bad' ? <><AlertBox>What it remembers didn’t load. Check your connection.</AlertBox><WPill kind="soft" onClick={() => load()} style={{ minHeight: 44 }}>Try again</WPill></> : <>
+        <p style={{ ...small, margin: 0 }}>{!k.total ? 'Nothing yet. It learns each time you add food from a photo.' : k.total + (k.total === 1 ? ' photo' : ' photos') + ' with the names you picked. The ones most like your next photo help the AI name it. Only you can see them here. Delete any with a wrong name.'}</p>
+        {err && <AlertBox>{err}</AlertBox>}
+        {k.photos.length > 0 && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {k.photos.slice(0, show).map((p, i) => (
+            <li key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
+              <img src={'data:image/jpeg;base64,' + p.image} alt="" style={{ width: 58, height: 58, borderRadius: 12, objectFit: 'cover', flexShrink: 0, background: WM.peach2 }} />
+              <span style={{ flex: 1, minWidth: 0 }}><span className="fl-wrap" style={{ display: 'block', fontSize: 16, fontWeight: 600, lineHeight: 1.3 }}>{names(p)}</span><span className="fl-wrap" style={{ display: 'block', ...small }}>{aiSaid(p)}</span></span>
+              <button type="button" disabled={busy} onClick={() => forget(p.id)} aria-label={'Delete the photo of ' + names(p)} style={{ ...wBtn, width: 44, height: 44, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.trash} size={18} c={WM.ink2} sw={1.8} /></button>
+            </li>
+          ))}
+        </ul>}
+        {Math.min(show, k.photos.length) < k.total && <WPill kind="soft" disabled={busy} onClick={() => { const seen = Math.min(show, k.photos.length), n = seen < 12 ? 12 : seen + 12; setShow(n); if (n > k.photos.length && k.photos.length < k.total) load(k.photos.length ? k.photos[k.photos.length - 1].at : null); }} style={{ minHeight: 44 }}>Show more</WPill>}
+        {k.total > 0 && (sure ? <div role="group" aria-label="Delete everything it has learnt" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{'Delete ' + (k.total === 1 ? 'it' : 'all ' + k.total) + '? It starts learning again from nothing. The food you’ve logged stays.'}</span>
+          <div style={{ display: 'flex', gap: 8 }}><WPill disabled={busy} onClick={() => forget(null)} style={{ flex: 1 }}>Delete</WPill><WPill kind="ghost" onClick={() => setSure(false)}>Cancel</WPill></div>
+        </div> : <button type="button" onClick={() => setSure(true)} style={{ ...wBtn, minHeight: 44, color: WM.clay2, fontSize: 15, fontWeight: 600, textAlign: 'left' }}>Delete everything it has learnt</button>)}
+      </>}
+    </div>
+  </>;
+}
+
 // ── in your account: on or off for you, and, for the owner, for your friends ──
 function PhotoSwitch({ on, onClick, title, sub, pic, disabled, label }) {
   return (
@@ -14959,7 +15088,7 @@ function PhotoSwitch({ on, onClick, title, sub, pic, disabled, label }) {
   );
 }
 function photoCheckText(r) {
-  if (r.ok) return 'It’s working: the function answers, and ' + photoEngine(r).label + ' accepts your key.';
+  if (r.ok) return 'It’s working: the function answers, and ' + photoEngine(r).label + ' accepts your key.' + (r.memory ? (r.looks === false ? ' It learns the names you correct, but can’t look for photos like yours: Google’s gemini-embedding-2 didn’t answer. Check again later.' : ' It learns from what you pick.') : r.memory === false ? ' It doesn’t learn from what you pick yet: run photo_memory.sql in Supabase’s SQL Editor.' : ' It doesn’t learn from what you pick yet: that needs the newest read-photo function, pasted over this one.');
   if (r.why === 'key') return r.missing ? 'No key yet. In Supabase, open Edge Functions → Secrets and add ' + r.secret + '.' : photoEngine(PHOTO_AI.me).label + ' didn’t accept the key. Copy it again into ' + (r.secret || 'your secret') + ', under Edge Functions → Secrets in Supabase.';
   if (r.why === 'setup' || r.why === 'net') return 'The function didn’t answer. If you’re online, check in Supabase → Edge Functions that one is there named read-photo.';
   if (r.why === 'signin') return 'Supabase turned the request away. Under Edge Functions → read-photo → Details, switch off “Verify JWT”; the function checks who’s asking by itself.';
@@ -15006,10 +15135,11 @@ function PhotoReadingPage({ uid, onClose }) {
             <PhotoSwitch on={on} disabled={!!busy} title="Use photo reading" sub={on ? (me.running ? me.left + ' of your ' + me.per_person + ' photos left until ' + photoResets(me.resets) : 'Paused for everyone at the moment') : 'Off. Turning it on shows the notice first'} onClick={() => (on ? change('me', 'photo_ai_agree', { p_words: null, p_engine: me.engine }) : setNotice('agree'))} />
             <button type="button" onClick={() => setNotice('read')} style={{ ...wBtn, minHeight: 44, color: WM.clay2, fontSize: 15, fontWeight: 600, textAlign: 'left' }}>Read the notice</button>
           </div>
+          <PhotoKept uid={uid} head={head} box={box} small={small} />
           {owner && <>
             {head('Who can use it')}
             <div style={box}>
-              <p style={{ ...small, margin: '6px 0 4px' }}>You always can. Switch on the friends who can too. Each gets their own {me.per_person} photos a day, and sees the notice first.</p>
+              <p style={{ ...small, margin: '6px 0 4px' }}>You always can. Switch on the friends who can too. Each gets their own {me.per_person} photos a day, and sees the notice first. Switching one off also deletes what it has learnt from them.</p>
               {!mates || !adm ? (err ? <WPill kind="soft" onClick={load} style={{ minHeight: 44, marginTop: 6 }}>Try again</WPill> : <span role="status" style={small}>Loading your friends…</span>)
                 : !mates.length ? <p style={{ margin: '6px 0 0', fontSize: 15, lineHeight: 1.45 }}>No friends yet. People show here once you’re on a shared list together.</p>
                 : mates.map((m, i) => { const yes = adm.people.includes(m.id); return <div key={m.id} style={{ borderTop: i ? '1px solid ' + WM.line2 : 'none' }}><PhotoSwitch on={yes} disabled={busy === m.id} pic={<WAvatar name={m.name} i={i} size={38} />} title={m.name} sub={yes ? 'Can use it' : 'Can’t use it'} label={m.name + ' can use photo reading'} onClick={() => change(m.id, 'photo_ai_let', { p_person: m.id, p_on: !yes }, m.name + ' wasn’t changed. Check your connection and try again.')} /></div>; })}

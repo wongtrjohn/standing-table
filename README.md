@@ -27,7 +27,7 @@ The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
 place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
 their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
 
-`photo_reading.sql` and the `read-photo` function turn on photo reading (see [Photo reading](#photo-reading)).
+`photo_reading.sql` and the `read-photo` function turn on photo reading, and `photo_memory.sql` lets it learn (see [Photo reading](#photo-reading)).
 Without them the app shows nothing of it.
 
 `food_shares.sql` (run after `intake.sql`) turns on share links for the food log: Intake → Daily
@@ -185,12 +185,25 @@ or your own items wherever there's a match. Supplements have no photo button.
    not in the copy on GitHub), and run it. That account is the owner.
 4. Edge Functions → Deploy a new function → Via Editor: name it `read-photo`, paste
    `supabase/functions/read-photo/index.ts`, Deploy.
-5. In the app: your account → Photo reading → **Check it's working**. If it says Supabase turned the request
+5. SQL editor: paste and run `supabase/photo_memory.sql` (nothing to fill in), so it learns. After a change to the
+   function, paste the newest one over the old and Deploy again; the check in step 6 says if either is missing.
+6. In the app: your account → Photo reading → **Check it's working**. If it says Supabase turned the request
    away, switch off “Verify JWT” in the function's Details; the function checks who's asking by itself.
 
 **Who can use it:** the owner, and the friends the owner switches on under your account → Photo reading. A friend is
 someone on a shared list with the owner; off all of them, it stops for them. Everyone agrees to a notice before their
 first photo, and again if its words (`PHOTO_WORDS` in `index.html`) or the AI change.
+
+**How it learns:** the AI itself can't be trained on Google's free plan, so the app remembers for it. When you add food
+from a photo, `photo_ai_memory` keeps a small copy, the names you settled on, what the AI had said, and the photo's
+“look”: 768 numbers from Google's `gemini-embedding-2`, close for photos that look alike. With your next photo the function
+finds up to 4 of your most alike ones and shows them to the AI with their right names, along with the names you've had
+to correct. A corrected name is also offered as a choice the next time the AI gives the wrong one. Each person's memory is
+separate, holds 200 photos (the oldest go first), and can be seen and deleted in your account. The owner
+switching a friend off deletes theirs. Claude has no “look”, so it gets the corrected names but not the photos.
+
+**What goes with a photo of food:** every dish name on the app's list, the meal, and the 50 foods you logged most in the last
+90 days, leaving out any that match your supplements or medicines.
 
 **Limits**, set in the `photo_ai` table: 15 photos a day each, 450 a day and 12 a minute for everyone together, which
 is a little under what Google's free plan gives. The day starts again when Google's does: 4 pm in Singapore, 3 pm from
@@ -200,7 +213,8 @@ mid-March to early November. A photo the AI couldn't take isn't counted.
 same Secrets). `photo_ai.model` names another model of the same company, for when one is retired.
 
 **What's kept:** counts for today and yesterday, who's switched on and who agreed. The photo is made small on the phone,
-which also drops where it was taken, and isn't kept by the function. The photo of a meal stays with the food you log,
+which also drops where it was taken, and isn't kept by the function. If it learns, a smaller copy of a food photo is
+kept in the database as above, once you've added the food. The photo of a meal stays with the food you log,
 as any meal photo does; the photo of a label is thrown away. A logged food says where it came from: “HPB, named by AI”,
 “AI estimate” (the AI's own guess, when nothing on the lists matches) or “Label, read by AI”.
 
@@ -214,6 +228,9 @@ A food that isn't yours yet (a search or barcode result, or **New food**) opens 
 servings, **Paste the label** (it fills the numbers as you paste) and every nutrient. **Save as an item** at the
 bottom starts on, so next time it's one tap; switch it off to log it just this once. The same food with the same
 numbers stays one item, and Undo takes back both the food and an item it made.
+
+How much you had: tap the number between − and + and type any amount from 0.05 to 50 servings (0.8, 1.25, 1/3), on a
+food's own page before it's added, on the check page after a photo, and beside a food just added.
 
 **Add a meal** is at the top of Intake, and of Home when its layout is "Your nutrition": breakfast, lunch, dinner
 and snack, each with what's in it so far. The one for now is picked. Under it are one-tap foods (the same as
