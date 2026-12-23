@@ -7541,7 +7541,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
   // what's in By Meals, said on its head
   const mealsHad = mealsNow.filter(m => m.rows.length).map(m => m.s.label), suppDueNow = suppOn(suppsOf(intake.settings), viewDay).filter(p => suppDue(p, viewDay) > 0);
   const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toLowerCase() : x))) + ' logged' : 'Supplements, breakfast, lunch, snack, dinner') + (suppDueNow.length ? ' · ' + suppDueNow.filter(p => suppTaken(suppsOf(intake.settings), p, viewDay) > 0).length + ' of ' + suppDueNow.length + ' supplements taken' : '');
-  const lowest = setKeys.map(k => { const g = G.goal(k); return { k, f: g.type === 'max' ? 1 : (t[k] || 0) / g.goal }; }).sort((a, b) => a.f - b.f)[0];
+  const lowest = setKeys.filter(k => !NO_REC[k]).map(k => { const g = G.goal(k); return { k, f: g.type === 'max' ? 1 : (t[k] || 0) / g.goal }; }).sort((a, b) => a.f - b.f)[0];
 
   const saveSlot = async (slot) => {
     const rows = dayRows.filter(r => r.slot === slot);
@@ -8946,18 +8946,25 @@ function suppPrivateKeys(intake) {
   ((intake && intake.entries) || []).forEach(r => Object.keys(r.n || {}).forEach(k => { if (Number(r.n[k]) > 0) delete has[k]; }));
   return Object.keys(has);
 }
-// Vitamins, minerals and the like in your supplements that have an official amount: what can become goals
+const SET_MAX = 80; // goals in one set: room for every nutrient
+// What's in your supplements that can become goals: vitamins and minerals, then the extras with no official amount
 function suppGoalKeys(items) {
   const has = {}; items.forEach(p => Object.keys(p.n || {}).forEach(k => { if (p.n[k] > 0) has[k] = 1; }));
-  return NUTS.map(d => d.k).filter(k => has[k] && !NO_REC[k] && !['kcal', 'protein', 'carbs', 'fat', 'satfat', 'sugar', 'fiber', 'sodium', 'fluid'].includes(k));
+  return NUTS.map(d => d.k).filter(k => has[k] && !['kcal', 'protein', 'carbs', 'fat', 'satfat', 'sugar', 'fiber', 'sodium', 'fluid'].includes(k)).sort((a, b) => (NO_REC[a] || 0) - (NO_REC[b] || 0));
 }
-// adds them to the set in use, on Singapore's recommended amounts; null when there's nothing to add
+// how the goals for these start: at official amounts, or at a study dose and never called recommended
+function suppGoalWords(add) {
+  const e = add.filter(k => NO_REC[k]), o = add.length - e.length, extra = e.length === 1 ? NUT[e[0]].label + ' has' : (o ? e.length + ' of them' : 'They') + ' have', many = e.length > 1;
+  return [o ? (e.length ? o + (o === 1 ? ' uses' : ' use') : 'They use') + ' Singapore’s recommended amounts (US where Singapore has none), and your other recommended goals switch to Singapore’s.' : '',
+    e.length ? extra + ' no official amount, so ' + (many ? 'their goals start' : 'its goal starts') + ' at a study dose or another starting point. That can be more than your supplement has; change ' + (many ? 'them' : 'it') + ' any time.' : ''].filter(Boolean).join(' ');
+}
+// adds them to the set in use; null when there's nothing to add
 function suppGoalPatch(st, items) {
   const set = intakeActiveSet(st); if (!set) return null;
-  const add = suppGoalKeys(items).filter(k => !(set.items || []).some(it => it.k === k)).slice(0, Math.max(0, 40 - (set.items || []).length));
+  const add = suppGoalKeys(items).filter(k => !(set.items || []).some(it => it.k === k)).slice(0, Math.max(0, SET_MAX - (set.items || []).length));
   if (!add.length) return null;
   const pr = profOf(st);
-  return { add, patch: { sets: (st.sets || []).map(x => x.id === set.id ? { ...x, items: (x.items || []).concat(add.map(k => ({ k, auto: true, sp: true }))), show: x.show && x.show.length ? x.show : intakeGoals({ settings: st }).show } : x), profile: { sex: pr.sex, age: pr.age, std: 'sg' } } };
+  return { add, patch: { sets: (st.sets || []).map(x => x.id === set.id ? { ...x, items: (x.items || []).concat(add.map(k => ({ k, auto: true, sp: true }))), show: x.show && x.show.length ? x.show : intakeGoals({ settings: st }).show } : x), ...(add.some(k => !NO_REC[k]) ? { profile: { sex: pr.sex, age: pr.age, std: 'sg' } } : {}) } };
 }
 // words: "½ serving (2 capsules) once a day"
 function suppUnits(p, q) {
@@ -9122,7 +9129,7 @@ function SuppSetup({ intake, items, onDone }) {
         )}
         {gp && (
           <div style={{ background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14 }}>
-            <IntakeToggleRow title="Add their nutrients to my goals" sub={gp.add.length + ' more in your set, at Singapore’s recommended amounts (US where Singapore has none). Your other recommended goals switch to Singapore’s too.'} on={goals} onChange={setGoals} />
+            <IntakeToggleRow title="Add their nutrients to my goals" sub={gp.add.length + ' more in your set. ' + suppGoalWords(gp.add)} on={goals} onChange={setGoals} />
           </div>
         )}
         {intake.error && <span role="alert" style={{ fontSize: 14, color: WM.rose }}>{intake.error}</span>}
@@ -9336,7 +9343,7 @@ function SuppScreen({ intake, onClose, overlay, onShare, onFriend }) {
         </div>
         {gp && (
           <div style={{ padding: 14, borderRadius: 18, background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>
-            <span>{gp.add.length + ' nutrient' + (gp.add.length === 1 ? '' : 's') + ' in these ' + (gp.add.length === 1 ? 'isn’t' : 'aren’t') + ' in your goals yet. Adding them uses Singapore’s recommended amounts (US where Singapore has none), and switches your other recommended goals to Singapore’s.'}</span>
+            <span>{gp.add.length + ' nutrient' + (gp.add.length === 1 ? '' : 's') + ' in these ' + (gp.add.length === 1 ? 'isn’t' : 'aren’t') + ' in your goals yet. ' + suppGoalWords(gp.add)}</span>
             <WPill kind="olive" onClick={() => intake.saveSettings(gp.patch)} style={small}>Add to my goals</WPill>
           </div>
         )}
@@ -10526,7 +10533,7 @@ function intakeCleanSet(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return null;
   const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
   const seen = {}, items = [];
-  raw.items.slice(0, 40).forEach(it => {
+  raw.items.slice(0, SET_MAX).forEach(it => {
     const k = it && it.k;
     if (typeof k !== 'string' || !NUT[k] || seen[k]) return;
     seen[k] = 1;
@@ -10766,7 +10773,7 @@ function IntakeSetEditor({ intake, set, onClose, onShare }) {
   });
   const save = (after) => {
     const num = (v, lo, hi) => { const n = parseFloat(v); return isFinite(n) && n >= lo && n <= hi ? n : null; };
-    const items = d.items.filter(it => NUT[it.k]).slice(0, 40).map(it => {
+    const items = d.items.filter(it => NUT[it.k]).slice(0, SET_MAX).map(it => {
       const sp = it.sp ? { sp: true } : {};
       if (it.auto) return { k: it.k, auto: true, ...sp };
       const out = { ...sp, k: it.k, type: GOAL_TYPES[it.type] ? it.type : NUT[it.k].type, perKg: num(it.perKg, 0.001, 1000), pct: KCAL_PER_G[it.k] ? num(it.pct, 0.1, 100) : null, per1000: num(it.per1000, 0.01, 1000), goal: num(it.goal, 0.001, 100000) };
@@ -10840,10 +10847,10 @@ function IntakeSetEditor({ intake, set, onClose, onShare }) {
 
   // your supplements: what's in them becomes goals, on Singapore's amounts
   const [suppOpen, setSuppOpen] = React.useState(false);
-  const mySupps = suppTaking(suppsOf(st)), suppKeys = suppGoalKeys(mySupps).filter(k => !has(k)).slice(0, Math.max(0, 40 - d.items.length));
+  const mySupps = suppTaking(suppsOf(st)), suppKeys = suppGoalKeys(mySupps).filter(k => !has(k)).slice(0, Math.max(0, SET_MAX - d.items.length));
   const addSupps = () => {
     const pr = profOf(st);
-    if (pr.std !== 'sg') intake.saveSettings({ profile: { sex: pr.sex, age: pr.age, std: 'sg' } });
+    if (pr.std !== 'sg' && suppKeys.some(k => !NO_REC[k])) intake.saveSettings({ profile: { sex: pr.sex, age: pr.age, std: 'sg' } });
     setD(x => ({ ...x, items: x.items.concat(suppKeys.map(k => ({ k, auto: true, sp: true }))) }));
   };
   if (suppOpen) return <SuppScreen intake={intake} onClose={() => setSuppOpen(false)} />;
@@ -10890,7 +10897,8 @@ function IntakeSetEditor({ intake, set, onClose, onShare }) {
         {sectionHead('Add my supplements', <span style={{ fontSize: 14, color: WM.ink3 }}>optional</span>)}
         <div style={{ background: WM.oliveT, borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{mySupps.length ? mySupps.length + (mySupps.length === 1 ? ' supplement or medicine' : ' supplements and medicines') + ' set. They count toward these goals each day you take them, and only you can see them.' : 'If you take any, add them here. They count toward the goals each day, and only you can see them.'}</span>
-          {suppKeys.length > 0 && <WPill kind="olive" onClick={addSupps} style={{ minHeight: 44, fontSize: 14 }}>{'Add their ' + suppKeys.length + ' nutrient' + (suppKeys.length === 1 ? '' : 's') + ', at Singapore’s amounts'}</WPill>}
+          {suppKeys.length > 0 && <WPill kind="olive" onClick={addSupps} style={{ minHeight: 44, fontSize: 14 }}>{'Add their ' + suppKeys.length + ' nutrient' + (suppKeys.length === 1 ? '' : 's')}</WPill>}
+          {suppKeys.length > 0 && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{suppGoalWords(suppKeys)}</span>}
           {mySupps.length > 0 && !suppKeys.length && suppGoalKeys(mySupps).length > 0 && <span style={{ fontSize: 14, fontWeight: 600, color: WM.olive2 }}>✓ Their nutrients are in this set</span>}
           <WPill kind="ghost" onClick={() => setSuppOpen(true)} style={{ minHeight: 44, fontSize: 14 }}>{mySupps.length ? 'Change my supplements' : 'Set my supplements'}</WPill>
         </div>
@@ -11146,7 +11154,7 @@ function intakeGoalsFromSnapshot(x) {
   if (!x || typeof x !== 'object' || !NUT[x.main] || !x.goals || typeof x.goals !== 'object') return null;
   const ok = (k) => { const g = x.goals[k]; return NUT[k] && g && Number(g.goal) > 0 && GOAL_WORD[g.type]; };
   if (!ok(x.main)) return null;
-  const keys = (Array.isArray(x.keys) ? x.keys : []).filter((k, i, a) => k !== x.main && ok(k) && a.indexOf(k) === i).slice(0, 40);
+  const keys = (Array.isArray(x.keys) ? x.keys : []).filter((k, i, a) => k !== x.main && ok(k) && a.indexOf(k) === i).slice(0, SET_MAX);
   return { name: String(x.name || 'Goals').slice(0, 40), main: x.main, keys, goal: (k) => ({ goal: Number(x.goals[k].goal), type: x.goals[k].type }) };
 }
 function intakeGoalLine(x) {
@@ -11371,7 +11379,7 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
           <FlChev open={on} size={11} c={WM.ink3} sw={2} />
         </button>
         {own && <div data-goal={x.st.state} style={{ padding: '1px 0 9px' }}><WBar frac={x.v == null ? 0 : x.v / x.g.goal} color={x.st.color} track={WM.peach2} h={8} /></div>}
-        <FlCollapse open={on}><div style={{ background: WM.cream, borderRadius: 16, padding: '6px 12px 10px', margin: '2px 0 8px', display: 'flex', flexDirection: 'column', gap: 8 }}><MetricFoods k={x.k} rows={rows} /></div></FlCollapse>
+        <FlCollapse open={on}><div style={{ background: WM.cream, borderRadius: 16, padding: '6px 12px 10px', margin: '2px 0 8px', display: 'flex', flexDirection: 'column', gap: 8 }}><MetricFoods k={x.k} rows={rows} />{own && NO_REC[x.k] && NUT_INFO[x.k] && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{NUT_INFO[x.k].why[0]}</span>}</div></FlCollapse>
       </div>
     );
   };

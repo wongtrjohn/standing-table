@@ -16,7 +16,7 @@ const goals = async () => {
   const p2 = t2.pg, W2 = (ms) => p2.waitForTimeout(ms || 500);
   await p2.locator('[data-tour=tab-intake]').click(); await W2(900); await p2.meals();
   await p2.getByRole('button', { name: /nutrition goals/i }).first().click(); await W2(700); await p2.getByRole('button', { name: 'New set' }).click(); await W2(700);
-  const addB = p2.getByRole('button', { name: /Add their \d+ nutrients, at Singapore’s amounts/ }); t2.check('G1 a new goal set offers supplements', await addB.count() === 1);
+  const addB = p2.getByRole('button', { name: /Add their \d+ nutrients/ }); t2.check('G1 a new goal set offers supplements', await addB.count() === 1);
   const at = async (l) => (await l.first().boundingBox()).y, ys = [await at(p2.getByText('Presets', { exact: true })), await at(p2.getByText('Add my supplements', { exact: true })), await at(p2.getByRole('separator', { name: 'Metrics in this set' })), await at(p2.getByText('Main metric', { exact: true }))];
   t2.check('G1b in order: presets, supplements, a line, then the metrics', ys.every((y, i) => !i || y > ys[i - 1]), ys); await p2.getByRole('separator', { name: 'Metrics in this set' }).scrollIntoViewIfNeeded(); await W2(200); await t2.shot('348-newset'); await addB.click(); await W2(400);
   await p2.getByRole('button', { name: 'Change my supplements' }).click(); await W2(500); t2.check('G2 the list opens from there and comes back', await p2.getByText('Test Multivitamin').count() > 0);
