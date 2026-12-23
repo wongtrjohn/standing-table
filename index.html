@@ -5646,10 +5646,15 @@ function metGoal(v, g) {
 // how a goal stands: 'met' (a max you're under, a min you've reached, a target in range),
 // 'over' (past a max, or well past a target), 'short' (still to go) or 'none' (no number yet)
 const GOAL_WORD = { max: 'at most', min: 'at least', target: 'about' };
+// The colours of a goal, everywhere on Intake: green for met, dark red for over, orange for on the
+// way. A tick or "!" and words always say the same, so colour is never the only sign.
+const GOAL_C = { met: '#6E8040', metInk: '#4F5E25', over: '#8C4A4A', overInk: '#7E3B3B', short: '#D9895A', main: '#C9572E', past: '#A8401C' };
+// the main goal's own colour: orange until you're there, green when met, deep orange when over
+const mainTone = (left, type) => (left < 0 && type !== 'min' ? GOAL_C.past : left <= 0 ? GOAL_C.met : GOAL_C.main);
 function goalStatus(v, g) {
-  const met = { state: 'met', color: WM.wal, ink: WM.ink, icon: IP.check };
-  const over = { state: 'over', color: WM.wal, ink: WM.ink, icon: 'M10 15.5v-11M5.5 9L10 4.5L14.5 9' };
-  const short = { state: 'short', color: WM.wal, ink: WM.ink, icon: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12' };
+  const met = { state: 'met', color: GOAL_C.met, ink: GOAL_C.metInk, icon: IP.check };
+  const over = { state: 'over', color: GOAL_C.over, ink: GOAL_C.overInk, icon: 'M10 4.5v7M10 14.6v.4' };
+  const short = { state: 'short', color: GOAL_C.short, ink: WM.ink2, icon: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12' };
   if (v == null) return { state: 'none', color: WM.faint, ink: WM.ink3, icon: 'M6.5 10h7' };
   if (g.type === 'max') return v <= g.goal ? met : over;
   if (g.type === 'target') return v > g.goal * 1.05 ? over : v >= g.goal * 0.8 ? met : short;
@@ -7195,7 +7200,7 @@ function useBoxWidth(first) {
 }
 // The day on a round table. The rim fills as you go towards your goal; what you've eaten sits on
 // the marble in the order of the day, with an empty seat for a meal still to come.
-function DayTable({ foods, seats, frac, big, unit, small, label, open, onCenter, onSeat, onFood }) {
+function DayTable({ foods, seats, frac, color, track, icon, iconColor, big, unit, small, label, open, onCenter, onSeat, onFood }) {
   const [ref, w] = useBoxWidth(358);
   const S = Math.max(240, Math.min(318, w)), z = S / 318;
   // up to eight things fit around the table: every seat, then the foods, spread over the meals
@@ -7217,15 +7222,16 @@ function DayTable({ foods, seats, frac, big, unit, small, label, open, onCenter,
   const c = Math.round(130 * Math.max(.92, z));
   const [probe, fits] = useFits(c - 6, c - 10);
   const words = <React.Fragment>
+    <span aria-hidden="true" style={fits ? { position: 'absolute', top: z < .95 ? 4 : 8, left: 0, right: 0, display: 'flex', justifyContent: 'center' } : { display: 'flex' }}><Ic d={icon} size={17} c={iconColor} sw={1.9} /></span>
     <span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.node}</span>
     <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{unit}</span>
     <span className="num" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.3 }}>{small}</span>
   </React.Fragment>;
-  const mid = { ...wBtn, background: WM.card, boxShadow: open ? 'inset 0 0 0 2.5px ' + WM.ink : '0 1px 5px rgba(42,27,16,.16)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: WM.ink, fontFamily: WM_SANS, textAlign: 'center' };
+  const mid = { ...wBtn, position: 'relative', background: WM.card, boxShadow: open ? 'inset 0 0 0 2.5px ' + WM.ink : '0 1px 5px rgba(42,27,16,.16)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: WM.ink, fontFamily: WM_SANS, textAlign: 'center' };
   return (
     <div ref={ref} style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '2px 0 12px' }}>
       <span ref={probe} aria-hidden="true" style={FIT_PROBE}><span style={{ display: 'flex', flexDirection: 'column', fontFamily: WM_SANS, gap: 1 }}><span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.text}</span><span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{String(unit).split(' ')[0] + ' to'}</span><span style={{ fontSize: 14, lineHeight: 1.3 }}>0</span></span></span>
-      <RoundTable size={S} rim={17} frac={frac} plates={plates}>
+      <RoundTable size={S} rim={17} frac={frac} color={color} track={track} plates={plates}>
         {fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: c, height: c, borderRadius: '50%', padding: 4 }}>{words}</button>}
       </RoundTable>
       {!fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: '100%', borderRadius: 18, padding: '10px 14px' }}>{words}</button>}
@@ -7234,23 +7240,36 @@ function DayTable({ foods, seats, frac, big, unit, small, label, open, onCenter,
 }
 // what a goal says in plain words: where you are against it, without a verdict
 function goalWords(v, g, k) {
-  const u = NUT[k].u === 'kcal' ? ' kcal' : ' ' + NUT[k].u, amt = (x) => (NUT[k].u === 'mg' && g.goal >= 1000 ? (Math.round(x / 100) / 10) + ' g' : fmtAmt(x, k) + u);
+  const u = '\u00a0' + NUT[k].u, amt = (x) => (NUT[k].u === 'mg' && g.goal >= 1000 ? (Math.round(x / 100) / 10) + '\u00a0g' : fmtAmt(x, k) + u);
   const x = v || 0;
-  if (g.type === 'max') return x > g.goal ? amt(x - g.goal) + ' over the limit' : x >= g.goal * .85 ? amt(g.goal - x) + ' under the limit' : 'up to ' + amt(g.goal);
+  if (g.type === 'max') return x > g.goal ? amt(x - g.goal) + ' over the limit' : x >= g.goal * .85 && x < g.goal ? amt(g.goal - x) + ' left' : 'up to ' + amt(g.goal);
   if (g.type === 'target') return x > g.goal * 1.05 ? amt(x - g.goal) + ' over' : x >= g.goal * .95 ? 'right on target' : 'about ' + amt(g.goal);
   return x >= g.goal ? 'reached ' + amt(g.goal) : 'at least ' + amt(g.goal);
 }
-function GoalTile({ k, v, g, on, onClick, label }) {
-  const big = NUT[k].u === 'mg' && g.goal >= 1000, x = v || 0;
+function GoalTile({ k, v, g, color, on, onClick, label }) {
+  const big = NUT[k].u === 'mg' && g.goal >= 1000, x = v || 0, gs = goalStatus(v, g), told = gs.state === 'met' || gs.state === 'over';
+  const col = told ? gs.color : color;
   return (
-    <button type="button" onClick={onClick} aria-expanded={on} aria-label={label} style={{ ...wBtn, minHeight: 84, padding: '11px 14px 12px', borderRadius: 14, background: WM.card, boxShadow: on ? 'inset 0 0 0 2.5px ' + WM.ink : 'inset 0 0 0 1px ' + WM.line, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 6, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS, minWidth: 0 }}>
-      <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '0 8px', width: '100%' }}>
-        <span style={{ fontSize: 15, fontWeight: 600 }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].short}</span>
-        <span className="num" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap' }}>{big ? (Math.round(x / 100) / 10) + ' g' : fmtAmt(x, k) + (NUT[k].u === 'kcal' ? '' : ' ' + NUT[k].u)}</span>
+    <button type="button" onClick={onClick} aria-expanded={on} aria-label={label} style={{ ...wBtn, position: 'relative', minHeight: 132, padding: '11px 3px 10px', borderRadius: 20, background: on ? WM.card : WM.cream, boxShadow: on ? 'inset 0 0 0 2.5px ' + col + ', 0 6px 14px -10px rgba(90,60,30,.45)' : 'inset 0 0 0 1px ' + WM.line2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center', color: WM.ink, fontFamily: WM_SANS, minWidth: 0, transition: 'box-shadow .25s ease, background-color .25s ease' }}>
+      <span style={{ position: 'relative', display: 'block', marginBottom: 4 }}>
+        <WRing size={50} r={21} stroke={5} frac={x / g.goal} color={col} track={WM.peach2}><Ic d={IP[NUT[k].icon] || IP.leaf} size={18} c={gs.color} sw={1.9} /></WRing>
+        {told && <span aria-hidden="true" data-badge={gs.state} className="fl-pop" style={{ position: 'absolute', top: -4, right: -7, width: 20, height: 20, borderRadius: 10, background: gs.color, boxShadow: '0 0 0 2px ' + WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={gs.icon} size={12} c={WM.cream} sw={3} /></span>}
       </span>
-      <WBar frac={x / g.goal} color={WM.wal} track={WM.peach2} h={8} />
-      <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.3 }}>{goalWords(v, g, k)}</span>
+      <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2, color: WM.ink2 }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].short}</span>
+      <span className="num" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap', lineHeight: 1.25, color: gs.state === 'over' ? gs.ink : WM.ink }}>{big ? (Math.round(x / 100) / 10) + ' g' : fmtAmt(x, k) + (NUT[k].u === 'kcal' ? '' : ' ' + NUT[k].u)}</span>
+      <span style={{ fontSize: 14, lineHeight: 1.25, color: told ? gs.ink : WM.ink2 }}>{goalWords(v, g, k)}</span>
     </button>
+  );
+}
+// the tiles in one row, or two by two when there isn't room for their words
+function GoalTiles({ n, children }) {
+  const [ref, w] = useBoxWidth(346), one = 1 / Math.max(1, n);
+  const [probe, fits] = useFits((w - 7 * (n - 1)) * one - 6, 60);
+  return (
+    <div ref={ref} role="group" aria-label="Your set’s key metrics" style={{ position: 'relative', width: '100%', display: 'grid', gridTemplateColumns: 'repeat(' + (fits ? n : Math.min(2, n)) + ', minmax(0, 1fr))', gap: 7 }}>
+      <span ref={probe} aria-hidden="true" style={FIT_PROBE}><span style={{ fontFamily: WM_SANS, fontSize: 14, fontWeight: 600 }}>0.4 g over</span></span>
+      {children}
+    </div>
   );
 }
 // the last visit you haven't scored, for two weeks: one tap to score it, or to say you won't
@@ -7407,7 +7426,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
     : mg.type === 'max' ? 'Over for today. Tomorrow’s a new page.' : 'Goal met. Nicely done.';
   const overBad = left < 0 && mg.type !== 'min';
 
-  const SUB_COLORS = [WM.clay, '#D98A4E', WM.honey, WM.clay2];
+  const SUB_COLORS = [GOAL_C.main, '#D98A4E', WM.honey, GOAL_C.past];
   const macroRows = G.show.map((k, i) => { const g = G.goal(k); const v = t[k] || 0; return { k, v, g, frac: v / g.goal, color: SUB_COLORS[i % 4] }; });
   const subAmt = (v, g, k) => (NUT[k].u === 'mg' && g >= 1000 ? [(v / 1000).toFixed(1), '/' + (g / 1000).toFixed(1) + 'g'] : [fmtAmt(v, k), '/' + fmtAmt(g, k) + (NUT[k].u === 'kcal' ? '' : NUT[k].u)]);
   const mealsNow = SLOTS.map(s => ({ s, rows: slotRows(s.k) }));
@@ -7438,23 +7457,26 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         <window.AvatarBtn />
       </header>
       {!isToday && <div style={{ padding: '4px 16px 0' }}><button type="button" onClick={() => setViewDay(today)} style={{ ...wBtn, minHeight: 44, padding: '0 16px', borderRadius: 12, background: WM.peach4, fontSize: 15, color: WM.clay2, fontWeight: 700 }}>Back to today</button></div>}
+      {!G.set && <div style={{ padding: '10px 16px 0' }}>
+        <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
+      </div>}
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
-      <section aria-label={isToday ? 'Today so far' : 'That day'} style={{ margin: '14px 16px 0', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <DayTable foods={tableFoods} seats={tableSeats} frac={target ? eaten / target : 0} open={metric === mk}
+      <section aria-label={isToday ? 'Today so far' : 'That day'} style={{ margin: '12px 12px 0', padding: '14px 10px 12px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        <DayTable foods={tableFoods} seats={tableSeats} frac={target ? eaten / target : 0} color={mainTone(left, mg.type)} track={mk === 'fluid' ? WM.skyTrack : WM.track} icon={IP[NUT[mk].icon] || IP.leaf} iconColor={mk === 'fluid' ? WM.sky2 : GOAL_C.past} open={metric === mk}
           big={{ text: fmtAmt(Math.abs(left), mk), node: <FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /> }}
           unit={left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}
-          small={<React.Fragment><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}{mk === 'kcal' ? '' : ' ' + NUT[mk].u}</React.Fragment>}
+          small={<React.Fragment><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}</React.Fragment>}
           label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk) + '. ' + (metric === mk ? 'Hide' : 'Show') + ' what adds to it'}
           onCenter={() => setMetric(metric === mk ? null : mk)} onSeat={(k) => logFood({ slot: k })} onFood={(f) => { const r = dayRows.find(x => x.id === f.id); if (r) setEditRow(r); }} />
         {(eaten === 0 || !isToday) && <p style={{ margin: 0, fontSize: 16, lineHeight: 1.4, color: WM.ink2, textAlign: 'center' }}>{line}</p>}
         {macroRows.length > 0 && (
-          <div role="group" aria-label="Your set’s key metrics" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(max(124px, 8.4em), 1fr))', gap: 8 }}>
+          <GoalTiles n={macroRows.length}>
             {macroRows.map(m => {
               const gs = goalStatus(t[m.k], m.g), on = metric === m.k;
-              return <GoalTile key={m.k} k={m.k} v={t[m.k]} g={m.g} on={on} onClick={() => setMetric(on ? null : m.k)} label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + (gs.state === 'met' ? ', met' : gs.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} />;
+              return <GoalTile key={m.k} k={m.k} v={t[m.k]} g={m.g} color={m.color} on={on} onClick={() => setMetric(on ? null : m.k)} label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + (gs.state === 'met' ? ', met' : gs.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} />;
             })}
-          </div>
+          </GoalTiles>
         )}
         <div style={{ width: '100%' }}>{[...(macroRows.some(m => m.k === mk) ? [] : [{ k: mk, g: { ...mg, goal: target } }]), ...macroRows].map(m => (
           <FlCollapse key={m.k} open={metric === m.k} style={{ width: '100%' }}>
@@ -7464,42 +7486,40 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         ))}</div>
       </section>
 
-      {!G.set && <div style={{ padding: '4px 16px 8px' }}>
-        <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
-      </div>}
-      <section style={{ padding: '4px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className={flashK === 'goal' ? 'fl-glow' : undefined} style={{ borderRadius: 14 }}>
-          <button onClick={() => setSetOpen(o => !o)} aria-expanded={setOpen} aria-label={'Your nutrition goals: ' + setMet + ' of ' + setKeys.length + ' met. ' + (setOpen ? 'Hide' : 'Show') + ' the set in use'} style={{ ...wBtn, width: '100%', minHeight: 60, padding: '8px 0', borderBottom: '1px solid ' + WM.line, color: WM.ink, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
-            <Ic d={G.icon === 'bone' ? IP.bone : IP.target} size={22} c={WM.ink2} sw={1.9} />
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 16, fontWeight: 600, lineHeight: 1.3 }}>All your goals</span>
-              <span className="fl-2l" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}>{G.name + (setMet ? ' · ' + setMet + ' of ' + setKeys.length + (isToday ? ' met so far' : ' met') : ' · ' + setKeys.length + (setKeys.length === 1 ? ' goal' : ' goals'))}</span>
+      <section aria-label="All your goals" style={{ padding: '14px 16px 0' }}>
+        <div className={flashK === 'goal' ? 'fl-glow' : undefined} style={{ borderRadius: 24, overflow: 'hidden', boxShadow: '0 10px 24px -16px rgba(30,60,40,.55)' }}>
+          <button onClick={() => setSetOpen(o => !o)} aria-expanded={setOpen} aria-label={'Your nutrition goals: ' + setMet + ' of ' + setKeys.length + ' met. ' + (setOpen ? 'Hide' : 'Show') + ' the set in use'} style={{ ...wBtn, width: '100%', minHeight: 108, padding: '16px 14px 16px 16px', background: 'linear-gradient(120deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left', fontFamily: WM_SANS }}>
+            <WRing size={72} r={30} stroke={7} frac={setKeys.length ? setMet / setKeys.length : 0} color={WM.cream} track="rgba(255,248,239,.26)" fill="rgba(255,248,239,.12)"><Ic d={G.icon === 'bone' ? IP.bone : IP.target} size={27} c={WM.cream} sw={1.8} /></WRing>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.3 }}>All your goals</span>
+              <span key={setMet} className="fl-pop" style={{ fontFamily: WM_SERIF, fontSize: 'clamp(26px, 7.7vw, 30px)', fontWeight: 700, lineHeight: 1.05 }}>{setMet + ' of ' + setKeys.length + ' met'}</span>
+              <span className="fl-2l" style={{ fontSize: 15, lineHeight: 1.35 }}>{G.name + (setOpen ? '' : ' · see each one')}</span>
             </span>
-            <FlChev open={setOpen} size={16} c={WM.ink2} sw={2.1} />
+            <span style={{ width: 36, height: 36, borderRadius: 18, background: 'rgba(255,248,239,.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><FlChev open={setOpen} size={16} c={WM.cream} sw={2.2} /></span>
           </button>
           <FlCollapse open={setOpen}>
-          <div style={{ padding: '10px 0 14px', borderBottom: '1px solid ' + WM.line, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ padding: '14px 16px 16px', background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span className="fl-wrap" style={{ fontSize: 15, color: WM.ink2 }}>{'Every goal in “' + G.name + '”'}</span>
-              <button onClick={() => setScreen({ kind: 'trackers' })} aria-label={'Edit set “' + G.name + '”'} style={{ ...wBtn, minHeight: 46, padding: '0 16px 0 12px', borderRadius: 12, background: WM.peach4, color: WM.clay2, display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, flexShrink: 0 }}>
-                <Ic d={IP.pencil} size={16} c={WM.clay2} sw={2} />Edit set
+              <button onClick={() => setScreen({ kind: 'trackers' })} aria-label={'Edit set “' + G.name + '”'} style={{ ...wBtn, minHeight: 46, padding: '0 16px 0 12px', borderRadius: 23, background: WM.dusk, color: WM.cream, display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, flexShrink: 0, boxShadow: '0 6px 16px -8px rgba(30,60,40,.7)' }}>
+                <Ic d={IP.pencil} size={16} c={WM.cream} sw={2} />Edit set
               </button>
             </div>
             {setKeys.map(k => {
               const g = G.goal(k), v = t[k];
-              const gs = goalStatus(v, g);
+              const gs = goalStatus(v, g), told = gs.state === 'met' || gs.state === 'over';
               const u = NUT[k].u === 'kcal' ? ' kcal' : ' ' + NUT[k].u;
               return (
-                <div key={k} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div key={k} data-goal={gs.state} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '0 10px' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 15, fontWeight: 600, color: WM.ink }}><Ic d={IP[NUT[k].icon] || IP.leaf} size={16} c={gs.color} sw={1.8} />{NUT[k].label}</span>
-                    <span className="num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 15, color: WM.ink2 }}>{(gs.state === 'met' || gs.state === 'over') && <Ic d={gs.icon} size={13} c={WM.ink} sw={2.4} />}<b style={{ color: WM.ink }}>{v == null ? <React.Fragment>—<span className="fl-sr"> no number yet, </span></React.Fragment> : fmtAmt(v, k) + u}</b>{GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k) + u}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 15, fontWeight: 600, color: WM.ink }}><Ic d={IP[NUT[k].icon] || IP.leaf} size={17} c={gs.color} sw={1.9} />{NUT[k].label}</span>
+                    <span className="num" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 15, color: WM.ink2 }}>{told && <Ic d={gs.icon} size={14} c={gs.color} sw={2.8} />}<b style={{ color: told ? gs.ink : WM.ink }}>{v == null ? <React.Fragment>—<span className="fl-sr"> no number yet, </span></React.Fragment> : fmtAmt(v, k) + u}</b>{GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k) + u}</span>
                   </span>
-                  <WBar frac={v == null ? 0 : v / g.goal} color={gs.color} track={WM.peach2} h={8} />
+                  <WBar frac={v == null ? 0 : v / g.goal} color={gs.color} track={WM.cream} h={9} />
                 </div>
               );
             })}
-            {lowest && <span style={{ fontSize: 15, color: WM.ink2, lineHeight: 1.45 }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
+            {lowest && <span style={{ fontSize: 15, color: WM.ink2, lineHeight: 1.45, paddingTop: 10, borderTop: '1px dashed rgba(62,107,79,.35)' }}>{NUT[lowest.k].label} is lowest {isToday ? 'today' : 'that day'}.{dayRows.some(r => r.n && r.n[lowest.k] == null) ? ' Some foods have no number for it yet, so this may be low.' : ''}</span>}
           </div>
           </FlCollapse>
         </div>
@@ -7535,7 +7555,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <button onClick={() => rows.length ? setOpenSlot(open ? null : s.k) : logFood({ slot: s.k })} aria-expanded={rows.length ? open : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 66, padding: '10px 4px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
                   {rows.length ? <span aria-hidden="true" style={{ display: 'flex', flexShrink: 0 }}>{(coverPh ? [{ ph: coverPh, n: '' }] : []).concat(rows.filter(r => !coverPh || itemPhotos(r, rows)[0] !== coverPh).map(r => ({ ph: intake.photosOk ? itemPhotos(r, rows)[0] : null, n: r.name }))).slice(0, 2).map((x, i) => <span key={i} style={{ marginLeft: i ? -20 : 0, borderRadius: 22 }}><DishPic name={x.n} photo={x.ph} size={42} /></span>)}</span>
-                    : <span style={{ width: 42, height: 42, borderRadius: 21, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s.icon]} size={20} c={WM.ink2} sw={1.7} /></span>}
+                    : <span style={{ width: 42, height: 42, borderRadius: 21, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP[s.icon]} size={20} c={s.ink} sw={1.7} /></span>}
                   <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
                     <span style={{ fontSize: 17, fontWeight: 600, color: WM.ink, lineHeight: 1.3 }}>{s.label}</span>
                     <span className="fl-2l" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>{open ? rows.length + (rows.length === 1 ? ' item' : ' items') + ' · tap to change' : sub}</span>
@@ -10904,8 +10924,8 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
         })}
       </div>
       {mine}
-      <div style={{ background: WM.peach2, borderRadius: 16, padding: '8px 12px' }}>
-        <span style={{ fontSize: 14, fontWeight: 700, color: WM.ink }}>{'Main goal ' + (mainMet ? 'met' : isToday ? 'so far' : 'not met')}</span>
+      <div style={{ background: mainMet ? WM.oliveT : WM.peach4, borderRadius: 16, padding: '8px 12px' }}>
+        <span style={{ fontSize: 14, fontWeight: 700, color: mainMet ? WM.olive2 : WM.clay2 }}>{'Main goal ' + (mainMet ? 'met' : isToday ? 'so far' : 'not met')}</span>
         {goalRow(s.main)}
       </div>
       {s.others.length > 0 && (
@@ -11916,7 +11936,7 @@ function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection }) {
   const target = mg.goal, eaten = t[mk] || 0, left = target - eaten;
   // blue box when fluid is the main goal; the ring is red until the goal is met, then green
   const fluidMain = mk === 'fluid';
-  const ringColor = left < 0 && mg.type !== 'min' ? WM.clay2 : left <= 0 ? WM.olive : WM.clay;
+  const ringColor = mainTone(left, mg.type);
   const keys = G.keys;
   const met = keys.filter(k => metGoal(t[k], G.goal(k))).length;
   const wc = weightChange(intake.weights, 14);
@@ -12054,14 +12074,14 @@ function visitOverall(v, place) { return fullScore(v.s) ? calcWeighted(v.s, (pla
 // Seen from above: a wooden rim and dishes on the marble. With `frac` the rim is a gauge that
 // fills clockwise from the top. plates: [{ x, y, size, node }], in the table's own pixels.
 const TABLE_VEINS = [['M.12 .38C.3 .3 .38 .5 .6 .36S.84 .3 .9 .24', 1.6, .75], ['M.14 .66C.32 .74 .44 .62 .62 .76S.8 .74 .88 .68', 1.3, .7], ['M.42 .1C.46 .22 .36 .26 .4 .36', 1.1, .6], ['M.7 .88C.66 .78 .74 .7 .7 .62', 1.1, .6]];
-function RoundTable({ size, rim = 16, frac, color, plates, children }) {
+function RoundTable({ size, rim = 16, frac, color, track, plates, children }) {
   const r = size / 2, R = r - rim / 2 - 1, C = 2 * Math.PI * R, gauge = frac != null;
   const f = Math.max(0, Math.min(1, useFlGrow(frac || 0)));
   return (
     <span style={{ position: 'relative', display: 'inline-block', width: size, height: size, flexShrink: 0 }}>
       <svg aria-hidden="true" width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} style={{ position: 'absolute', inset: 0, display: 'block', overflow: 'visible' }}>
         <circle cx={r} cy={r + 8} r={r - 2} fill="#2A1B10" opacity=".14" />
-        <circle cx={r} cy={r} r={r - 1} fill={gauge ? WM.rim : '#8A5A34'} />
+        <circle cx={r} cy={r} r={r - 1} fill={gauge ? track || WM.rim : '#8A5A34'} />
         {gauge && f > 0 && <circle className="fl-ring-arc" cx={r} cy={r} r={R} fill="none" stroke={color || WM.wal} strokeWidth={rim} strokeLinecap="round" strokeDasharray={(C * f).toFixed(1) + ' ' + C.toFixed(1)} transform={'rotate(-90 ' + r + ' ' + r + ')'} />}
         <circle cx={r} cy={r} r={r - rim - 1} fill="#F7F4EE" />
         <circle cx={r} cy={r} r={r - rim - 1} fill="none" stroke="#6E4526" strokeWidth="1" opacity=".35" />

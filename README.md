@@ -189,7 +189,8 @@ top right of each main page.
 - Text is 14 px or more, and boxes you type in are 16 px (an iPhone zooms in on anything smaller).
 - Anything you tap is at least 44 px. Sheets take focus, close on Escape or Back, and give focus back.
 - Cormorant is for headings of 26 px or more; Hanken Grotesk is for everything else.
-- Terracotta is for actions. Goal bars are one walnut colour and say how you're doing in words.
+- Terracotta is for actions. On Intake, green is a goal met, dark red is over, orange is on the way, and the
+  panel turns blue when fluid is the main goal. A tick or "!" and words always say the same as the colour.
 - Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
   (`srcShort`). The stored source names haven't changed.
 
