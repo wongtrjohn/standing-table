@@ -20,14 +20,15 @@ const { open } = require('./lib.cjs');
   const W = (ms) => pg.waitForTimeout(ms || 600);
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
 
-  // ── the tiles under the ring ──
+  // ── the tiles under the table ──
   const tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
   const tile = (n) => tiles.getByRole('button', { name: new RegExp('^' + n + ' ') });
   check('A1 a met or over tile says so', /, met\./.test(await tile('Carbs').getAttribute('aria-label')) && /, over\./.test(await tile('Sodium').getAttribute('aria-label')) && !/, (met|over)\./.test(await tile('Protein').getAttribute('aria-label')));
-  const look = (n) => tile(n).evaluate(b => ({ icon: [...b.querySelectorAll('path')].map(p => p.getAttribute('d')).join('|'), ring: b.querySelectorAll('circle')[2].getAttribute('stroke'), badge: b.querySelectorAll(':scope > span[aria-hidden="true"]').length }));
-  const carbs = await look('Carbs'), fat = await look('Fat'), protein = await look('Protein'), sodium = await look('Sodium');
-  check('A2 Carbs and Fat, both met, keep the same status colour but show different icons', carbs.ring === fat.ring && carbs.icon !== fat.icon, { carbs, fat });
-  check('A3 met and over tiles get a corner mark; one on the way does not', carbs.badge === 1 && sodium.badge === 1 && protein.badge === 0, { carbs, sodium, protein });
+  const said = async (n) => (await tile(n).innerText()).replace(/\s+/g, ' ');
+  const words = [await said('Protein'), await said('Carbs'), await said('Fat'), await said('Sodium')];
+  check('A2 each tile says in words where you stand: a floor, a ceiling, over it', /at least 60 g/.test(words[0]) && /up to 260 g/.test(words[1]) && /up to 70 g/.test(words[2]) && /0\.4 g over the limit/.test(words[3]), words);
+  const bars = await tiles.locator('button').evaluateAll(bs => bs.map(b => [...b.querySelectorAll('span')].map(s => getComputedStyle(s).backgroundColor).filter(c => !/rgba\(0, 0, 0, 0\)/.test(c)).join('|')));
+  check('A3 …and the bars are one colour for every nutrient, met or over, so colour isn’t a verdict', bars.length === 4 && new Set(bars).size === 1, bars);
 
   // ── the goals in the set: each nutrient's own icon, status colours kept ──
   await pg.getByRole('button', { name: /^Your nutrition goals/ }).click(); await W(800);
@@ -35,8 +36,8 @@ const { open } = require('./lib.cjs');
     const out = {};
     for (const s of document.querySelectorAll('span')) {
       const name = s.textContent.trim();
-      if (!['Iron', 'Vitamin C', 'Fat', 'Fluid'].includes(name) || s.children.length) continue;
-      const p = s.parentElement.querySelector('svg path'); if (p && !out[name]) out[name] = p.getAttribute('d');
+      if (!['Iron', 'Vitamin C', 'Fat', 'Fluid'].includes(name)) continue;
+      const p = s.querySelector('svg path'); if (p && !out[name]) out[name] = p.getAttribute('d');
     }
     return out;
   });
@@ -54,10 +55,11 @@ const { open } = require('./lib.cjs');
   await pg.getByRole('button', { name: 'Change or remove Chicken rice' }).click(); await W(800);
   const sh = pg.getByRole('dialog', { name: 'Change this item' });
   await sh.getByRole('button', { name: 'All nutrients' }).click(); await W(400);
-  const grid = await sh.locator('input[aria-label$=" in kcal"], input[aria-label$=" in g"], input[aria-label$=" in mg"], input[aria-label$=" in ml"], input[aria-label$=" in µg"]').evaluateAll(ins => ins.map(i => { const b = i.getBoundingClientRect(); const name = i.previousElementSibling; return { l: Math.round(b.left), w: Math.round(b.width), nameRight: Math.round(name.getBoundingClientRect().right), over: name.scrollWidth > name.clientWidth + 1 }; }));
+  const grid = await sh.locator('input[aria-label$=" in kcal"], input[aria-label$=" in g"], input[aria-label$=" in mg"], input[aria-label$=" in ml"], input[aria-label$=" in µg"]').evaluateAll(ins => ins.map(i => { const b = i.getBoundingClientRect(); const name = i.previousElementSibling, nb = name.getBoundingClientRect(), cell = i.parentElement.getBoundingClientRect(); return { gap: Math.round(b.top - nb.bottom), out: nb.right > cell.right + 1, h: Math.round(b.height), fs: parseFloat(getComputedStyle(i).fontSize), l: Math.round(b.left), w: Math.round(b.width), over: name.scrollWidth > name.clientWidth + 1 }; }));
   const lefts = new Set(grid.map(x => x.l)), widths = new Set(grid.map(x => x.w));
   check('A6 at 360 px every box lines up in two columns, all the same width', grid.length === 24 && lefts.size === 2 && widths.size === 1 && grid[0].w >= 46, { n: grid.length, lefts: [...lefts], widths: [...widths] });
-  check('A7 no name runs into its box or out of its space', grid.every(x => !x.over && x.nameRight <= x.l - 4), grid.filter(x => x.over || x.nameRight > x.l - 4));
+  check('A7 each name sits above its box, clear of it and inside its own space', grid.every(x => !x.over && !x.out && x.gap >= 2 && x.gap < 20), grid.filter(x => x.over || x.out || x.gap < 2 || x.gap >= 20));
+  check('A7b every box is tall enough to tap, with text big enough that an iPhone doesn’t zoom in', grid.every(x => x.h >= 44 && x.fs >= 16), grid.filter(x => x.h < 44 || x.fs < 16));
   await sh.getByText('Sodium', { exact: true }).click(); await W(200);
   check('A8 tapping a name still puts you in its box', await pg.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label')) === 'Sodium in mg');
 

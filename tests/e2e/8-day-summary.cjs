@@ -42,7 +42,7 @@ const { open } = require('./lib.cjs');
   const order = ['Chicken rice', 'Fish soup', 'Kopi C', 'Mystery kueh'].map(n => txt.indexOf(n));
   check('D items biggest first, unknown last', order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])), { order, txt: txt.slice(0, 400) });
   check('D same food put together', /2 × Kopi C/.test(txt) && (txt.match(/Kopi C/g) || []).length === 1, txt.slice(0, 400));
-  check('D main goal status shown', /Main goal (met|not met)/i.test(txt));
+  check('D main goal status shown', /Main goal (met|so far)/i.test(txt));
   check('D yesterday not in today', !/Laksa/.test(txt));
 
   await pg.getByRole('button', { name: 'Share this day' }).click(); await W();

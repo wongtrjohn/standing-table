@@ -45,7 +45,7 @@ const stalls = seed.replace('})();', `for (let i = 0; i < 10; i++) db.places.pus
   db.shared_places.push({ id: 'dup', table_id: 't1', created_by: 'f1', name: 'Stall 3', address: '3 Lane', photos: [], tags: [], status: 'want' }); })();`);
 const many = async () => {
   const t = await open({ seed: stalls }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
-  await pg.getByRole('button', { name: /^Wishlist\s*Places you are saving/ }).click(); await W(800);
+  await pg.getByRole('button', { name: /^Wishlist\s*Saved for later/ }).click(); await W(800);
   await pg.getByRole('button', { name: 'Select', exact: true }).click(); await W(300);
   for (let i = 0; i < 10; i++) await pg.getByText('Stall ' + i, { exact: true }).click();
   await pg.getByRole('button', { name: 'Add to…' }).click(); await W(700);

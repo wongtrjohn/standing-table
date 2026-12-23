@@ -4,6 +4,31 @@ const { chromium } = require('playwright');
 const fs = require('fs'); const path = require('path');
 const ROOT = path.join(__dirname, '..', '..'); const NM = path.join(ROOT, 'node_modules') + '/'; const DIST = path.join(ROOT, 'dist') + '/';
 const SHOTS = path.join(ROOT, 'tests', 'e2e', 'shots'); fs.mkdirSync(SHOTS, { recursive: true });
+// Steps many tests share, by the names the app gives things. Each takes the page.
+const steps = exports.steps = (pg) => {
+  const W = (ms) => pg.waitForTimeout(ms);
+  const btn = (name) => pg.getByRole('button', { name }).first();
+  const s = {
+    // from a place's page: a new visit slip, or an earlier visit opened again
+    newVisit: async () => { await btn(/^New visit$|^I went\. Log the visit$/).click(); await W(900); },
+    openVisit: async (re) => { await pg.getByRole('region', { name: 'Your visits' }).getByRole('button', { name: re }).filter({ hasNotText: 'Score it' }).first().click(); await W(1000); },
+    // a dish by name only (an exact name on the lists would bring its numbers with it, as Enter does)
+    dish: async (name) => { await pg.getByLabel('Dish name').fill(name); await btn('Add “' + name + '” without numbers').click(); await W(300); },
+    dishSheet: async (name) => { await btn(new RegExp('^Change ' + name + ', ')).click(); await W(500); return pg.getByRole('dialog', { name }); },
+    closeSheet: async (name) => { await pg.getByRole('dialog', { name }).getByRole('button', { name: 'Done' }).click(); await W(400); },
+    fold: async (title) => { const b = pg.locator('button[aria-expanded]').filter({ hasText: title }).first(); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(300); } },
+    // one part at a time: tap the part, then its number
+    rate: async (n) => { for (const ax of ['Food', 'Value', 'Vibe', 'Service']) { await btn(new RegExp('^' + ax + ', ')).click(); await pg.getByRole('radio', { name: ax + ' ' + n + ' out of 10' }).click(); } },
+    again: (yes) => pg.getByRole('radio', { name: yes ? 'Go again' : 'Once was enough' }).click(),
+    countInDay: async (on) => { const x = pg.getByRole('switch', { name: /^Count it in my day/ }); if ((await x.getAttribute('aria-checked') === 'true') !== on) { await x.click(); await W(200); } },
+    // save, then leave the "Saved" page if it's up (a new visit has one; an earlier visit goes straight back)
+    save: async (ms) => { await btn(/^Save (visit|review)/).click(); await W(ms || 1500); const d = pg.getByRole('region', { name: 'Saved' }).getByRole('button', { name: 'Done' }); if (await d.count()) { await d.click(); await W(600); } },
+    // Log food: a tap adds the food at once; Done closes it
+    done: async (ms) => { await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(ms || 600); },
+    find: () => pg.getByLabel('A dish, a drink or a place'),
+  };
+  return s;
+};
 exports.open = async function (opts = {}) {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 400, height: 860 }, deviceScaleFactor: 1 });
@@ -15,6 +40,7 @@ exports.open = async function (opts = {}) {
     window.Date = D;
   });
   const pg = await ctx.newPage();
+  if (process.env.E2E_TIMEOUT) pg.setDefaultTimeout(+process.env.E2E_TIMEOUT); // shorter waits while working on a test
   const errs = [];
   pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
   pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|maps|fonts|favicon/i.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });
@@ -38,5 +64,5 @@ exports.open = async function (opts = {}) {
   const check = (name, ok, detail) => { if (!ok) process.exitCode = 1; results.push({ name, ok: !!ok }); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok || !detail ? '' : '  → ' + JSON.stringify(detail).slice(0, 400))); };
   const db = (f) => pg.evaluate(f);
   const shot = (n) => pg.screenshot({ path: path.join(SHOTS, n + '.png') });
-  return { b, pg, errs, check, db, shot, results };
+  return { b, pg, errs, check, db, shot, results, ...steps(pg) };
 };

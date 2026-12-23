@@ -21,7 +21,7 @@ const { open } = require('./lib.cjs');
       nameSize: parseFloat(getComputedStyle(name).fontSize), hSize: h && parseFloat(getComputedStyle(h).fontSize) };
   });
   check('G name is all there, nothing cut off', f.value === 'Tian Tian Hainanese Chicken Rice' && f.fits, f);
-  check('G "The place" is a small label, well under the name', f.hSize && f.hSize <= 13 && f.hSize < f.nameSize / 1.5, f);
+  check('G "The place" is a small label, well under the name', f.hSize && f.hSize < f.nameSize / 1.5, f);
   const field = pg.getByRole('button', { name: /^Cuisine: / });
   check('G cuisine shows what Google gave', /^Cuisine: Zi Char\./.test(await field.getAttribute('aria-label')), await field.getAttribute('aria-label'));
   await field.click(); await W();

@@ -73,7 +73,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   const it = pg.locator('button', { hasText: 'Test Fish Oil' }).first();
   check('O4 it’s in Items, without a sample tag', await it.count() === 1 && /Test Co · 4 capsules/.test(await it.innerText()) && !/sample/.test(await it.innerText()), await it.innerText().catch(() => ''));
   await it.scrollIntoViewIfNeeded(); await t.shot('330-catalogue');
-  await it.click(); await W(400); await pg.getByRole('button', { name: /^Add to breakfast/ }).click(); await W(900);
+  await it.click(); await W(900); await t.done();
   const row = await db(() => __db.intake_entries.find(e => /Test Fish/.test(e.name)));
   check('O5 one tap logs the full serving', row && Number(row.qty) === 1 && eq(row.n, WANT), row);
   const bf = pg.getByRole('button', { name: /^Breakfast/ }).first(); if (await bf.getAttribute('aria-expanded') !== 'true') { await bf.click(); await W(600); }
@@ -98,8 +98,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   await pg.goto(pg.url()); await W(2500); await put(); await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W();
-  const dm = pg.locator('button', { hasText: 'Test Multivitamin' }).first(); await dm.scrollIntoViewIfNeeded(); await dm.click(); await W(400); await t.shot('333-mix-picked');
-  await pg.getByRole('button', { name: /^Add to breakfast/ }).click(); await W(900);
+  const dm = pg.locator('button', { hasText: 'Test Multivitamin' }).first(); await dm.scrollIntoViewIfNeeded(); await dm.click(); await W(900); await t.shot('333-mix-picked'); await t.done();
   const b2 = pg.getByRole('button', { name: /^Breakfast/ }).first(); if (await b2.getAttribute('aria-expanded') !== 'true') { await b2.click(); await W(600); }
   const mr = pg.getByRole('button', { name: /Change or remove Test Multivitamin/ }); const body = await pg.locator('body').innerText();
   check('D7 logged with no calories: nothing on the screen reads NaN or undefined', await mr.count() === 1 && !/NaN|undefined/.test(body)); await mr.scrollIntoViewIfNeeded(); await t.shot('334-logged');

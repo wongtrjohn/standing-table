@@ -8,12 +8,10 @@ const { open } = require('./lib.cjs');
 
   // F — a journal visit becomes my verdict on the linked shared list
   await btn(/Burnt Ends/).click(); await W();
-  await btn(/We went again/).click(); await W();
+  await t.newVisit();
   await pg.getByRole('radio', { name: 'Dinner' }).click(); await W(300);
-  await pg.getByRole('button', { name: 'Rate it now' }).click();
-  for (const ax of ['Food', 'Value', 'Vibe', 'Service']) await pg.getByRole('button', { name: ax + ' 10 out of 10' }).click();
-  await btn(/^Go again$/).click();
-  await btn(/Save visit/).click(); await W(1500);
+  await t.rate(10); await t.again(true);
+  await t.save();
   let s = await db(() => ({ v: __db.visits.filter(v => v.place_id === 'j1').length, p: __db.places.find(p => p.id === 'j1'), r: __db.shared_reviews.filter(r => r.user_id === 'me').map(r => [r.place_id, Number(r.overall)]), f1: __db.shared_reviews.find(r => r.user_id === 'f1' && r.place_id === 'sp1') }));
   check('F1 journal visit saved (3 visits at Burnt Ends)', s.v === 3, s.v);
   check('F2 journal score = average of visits (9.0)', Number(s.p.overall) === 9, s.p.overall);
@@ -64,8 +62,9 @@ const { open } = require('./lib.cjs');
   await t.shot('23-candlenut');
   await pg.getByRole('button', { name: /Oct 2026|1 Oct/ }).first().click(); await W();
   await t.shot('24-visit');
-    const del = pg.getByRole('button', { name: /delete this visit/i }).last();
-  await del.click(); await W(200); await del.click(); await W(1000);
+  await btn('Delete this visit').click(); await W(300);
+  check('I0 it asks first, and says the food stays unless you say so', /It stays in your lunch/.test(await pg.getByRole('dialog', { name: 'Delete this visit?' }).innerText().catch(() => '')) && await db(() => __db.visits.some(v => v.id === 'v2b')));
+  await btn('Delete visit').click(); await W(1000);
   s = await db(() => ({ v: __db.visits.filter(v => v.id === 'v2b').length, e1: __db.intake_entries.find(e => e.id === 'e1') }));
   check('I1 visit deleted', s.v === 0);
   check('I2 its meal is kept, no longer pointing at the visit', s.e1 && s.e1.visit_id == null && s.e1.place_id === 'j2b', s.e1);

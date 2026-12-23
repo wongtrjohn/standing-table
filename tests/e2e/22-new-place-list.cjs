@@ -27,7 +27,7 @@ const { open } = require('./lib.cjs');
   await t.shot('221-new-place-list-picked');
   await pg.getByRole('button', { name: 'Done' }).last().click(); await W(800);
   txt = await body();
-  check('L5 Done goes to the place', /Zhen Zhen Porridge/.test(txt) && /I went — log the visit/.test(txt), txt.slice(0, 300));
+  check('L5 Done goes to the place', /Zhen Zhen Porridge/.test(txt) && /I went\. Log the visit/.test(txt), txt.slice(0, 300));
 
   // ── or not now ──
   await pg.getByRole('button', { name: /^Back/ }).first().click().catch(() => {}); await W(600);
@@ -35,7 +35,7 @@ const { open } = require('./lib.cjs');
   await addPlace('Ah Chiang’s Porridge');
   await pg.getByRole('button', { name: 'Not now' }).click(); await W(800);
   s = await db(() => { const p = __db.places.find(x => x.name === 'Ah Chiang’s Porridge'); return { p, inList: __db.personal_list_places.filter(x => x.place_id === (p && p.id)).length }; });
-  check('L6 Not now: on the wishlist only, and on to the place', s.p && s.p.status === 'want' && s.inList === 0 && /I went — log the visit/.test(await body()), s);
+  check('L6 Not now: on the wishlist only, and on to the place', s.p && s.p.status === 'want' && s.inList === 0 && /I went\. Log the visit/.test(await body()), s);
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
 })();

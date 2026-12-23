@@ -120,10 +120,9 @@ which, and "Save as a meal" / "Save as an item" use the same colours. Foods logg
 read "Item"; nothing in the database changed. On a visit, "Add from my saved items" (under What you ate)
 puts any of your items down as dishes, with their numbers and picture.
 
-Each dish on a visit shows its calories, protein, carbs and fat (for the whole dish; an item's for one
-serving). "Nutrition" opens every number to read and change (All nutrients for the rest), with Look up
-beside it to swap in a match's numbers; changed numbers are marked as yours. Each person's meal lists
-what each food comes to for them.
+Each dish on a visit shows your share of its calories. Tap it for how much came, who had some, its photos and
+its numbers: every one can be read and changed (All nutrients for the rest), with Look up beside them to swap
+in a match's numbers; changed numbers are marked as yours. "Who had what" lists what each person's comes to.
 
 A place's Photos looks for photos that look the same: the same file listed twice, or the same picture
 saved more than once (on the place, on a dish, on another visit). Each photo is shrunk to a tiny grey
@@ -139,9 +138,8 @@ the visit. "Add" puts new photos on the place itself (up to six). A visit has "O
 bottom for anything that isn't one dish. Any photo thumbnail opens big when tapped.
 
 Adding a place, to your journal or a shared list, puts it on the wishlist; both use the same form. In the journal the button reads "Add to wishlist", and the last step asks "Add to a list?": tick any of your lists, copy it to a shared list's wishlist, or "Not now". Ticking waits for the place to finish saving first.
-The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went — log
-the visit" or, on a shared list, "We went", which opens the same visit form. That form goes in numbered
-steps; an answered step (the meal, the bill) folds to one line, with "Change" to open it again.
+The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went. Log
+the visit" or, on a shared list, "We went", which opens the same visit form (see Logging food and visits).
 
 `notifications.sql` turns on notifications: a bell on Home with a count, a banner when a new one comes
 in while the app is open, and an inbox. You can only notify someone you share a list with, and at most
@@ -158,6 +156,42 @@ The app checks for new ones every minute and when it comes back to the front (in
 Realtime is on). The inbox can also ask for browser alerts while the app is in the background; alerts on a
 phone with the app closed would need web push, which isn't set up. Without the SQL there is no bell and
 Invite copies the link as before.
+
+## Logging food and visits
+
+**Log**, in the middle of the bottom bar, asks one question: what did you eat? One search looks through
+the hawker list, your items and meals, and your places. A tap on a food puts it in your day at once, with
+Undo. If a save fails, the food stays on the screen with Try again. Under "Eating out?" are slips you
+haven't finished, then the places you've been to lately; tapping one opens its slip.
+
+A visit is **one slip**: the meal, who came, the dishes, the score, a line to remember it by, and the bill,
+photos and shares folded at the end. Dishes match the Health Promotion Board's list as you type, and you
+pick the match. One Save keeps the review and puts your share in your day; "Count it in my day" is on
+unless you switch it off, and one Undo takes back both. Changing the visit later changes your day with it.
+If a dish is already in that meal, it asks whether it's the same plate. The meal is never guessed, and a
+dish without numbers shows "—", never 0.
+
+The slip is kept on the phone as you go (`localStorage`, `st-draft:…`, for 30 days), so it's there again
+if you close it, the app reloads or a save fails. Finish it from the place or from Log.
+
+You can save without a score. Intake asks about the latest unscored visit for two weeks ("How was …?"), and
+"Don't ask about this one" stops it. Parts you score are kept (`meals.part`), and the visit gets an overall
+score, and counts in the place's average, once all four are in. None of this needs new SQL.
+
+Someone you add to a visit sees the dishes and your overall score, not your note, the four parts or the bill.
+
+**Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on the
+marble, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
+top right of each main page.
+
+## Style
+
+- Text is 14 px or more, and boxes you type in are 16 px (an iPhone zooms in on anything smaller).
+- Anything you tap is at least 44 px. Sheets take focus, close on Escape or Back, and give focus back.
+- Cormorant is for headings of 26 px or more; Hanken Grotesk is for everything else.
+- Terracotta is for actions. Goal bars are one walnut colour and say how you're doing in words.
+- Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
+  (`srcShort`). The stored source names haven't changed.
 
 ## Hawker dishes
 
@@ -183,7 +217,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

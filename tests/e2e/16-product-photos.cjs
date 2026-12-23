@@ -45,11 +45,11 @@ const seed = `(() => {
   const up0 = await ups();
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W(500);
-  const cwBtn = pg.locator('button', { hasText: CW }).first();
+  const cwBtn = pg.getByRole('dialog', { name: 'Log food' }).locator('button', { hasText: CW }).first();
   check('P5 Products shows its picture', /cw1-t/.test(await pg.getByRole('button', { name: 'View picture of ' + CW }).locator('img').getAttribute('src')));
   await cwBtn.click(); await W(400);
-  check('P6 in the basket it shows the picture, no camera needed', await pg.getByRole('button', { name: 'Add a photo of ' + CW }).count() === 0);
-  await pg.getByRole('button', { name: /^Add to snack/ }).click(); await W(1000);
+  check('P6 among the foods just added it shows the picture, no camera needed', /cw1-t/.test(await pg.getByRole('region', { name: 'Just added' }).locator('img').first().getAttribute('src').catch(() => '')));
+  await t.done(1000);
   const sn = pg.getByRole('button', { name: /^Snack/ }).first();
   if (await sn.getAttribute('aria-expanded') !== 'true') { await sn.click(); await W(600); }
   check('P7 the logged item shows the same picture, and nothing was uploaded', /cw1-t/.test(await src(/View photo of MyProtein Clear Whey/).catch(() => '')) && await ups() === up0);
@@ -58,7 +58,7 @@ const seed = `(() => {
   const lunch = pg.getByRole('button', { name: /^Lunch/ }).first();
   if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(600); }
   await pg.getByRole('button', { name: /From your Candlenut/ }).click(); await W(1000);
-  await pg.getByRole('button', { name: /Lunch/ }).filter({ hasText: /dishes/ }).first().click(); await W(1000);
+  await t.openVisit(/lunch/); await t.fold('Keep for next time');
   const asMeal = pg.getByRole('button', { name: /^Save as a meal/ }), asProd = pg.getByRole('button', { name: /^Save as an item/ });
   check('P8 the visit offers both, clearly apart', await asMeal.count() === 1 && await asProd.count() === 1 && /Meals/.test(await asMeal.innerText()) && /Items/.test(await asProd.innerText()));
   await asMeal.click(); await W(800);
@@ -71,8 +71,8 @@ const seed = `(() => {
   check('P11 …once, with the dish’s photo, its numbers and its place', s.length === 1 && s[0].photo && s[0].photo.id === 'ota' && s[0].n.kcal === 120 && s[0].serving === '1 dish' && s[0].brand === 'Candlenut', s);
 
   // remove Laksa's photo from the visit: the saved meal still shows it, so its files stay
-  await pg.getByRole('button', { name: 'Remove photo of Laksa' }).click(); await W(300);
-  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(4200);
+  await t.dishSheet('Laksa'); await pg.getByRole('button', { name: 'Remove photo of Laksa' }).click(); await W(300); await t.closeSheet('Laksa');
+  await t.save(4200);
   check('P13 a photo still in a saved meal keeps its files', !(await removed()).some(p => /lak/.test(p)), await removed());
 
   // ── log the saved meal: its photos come along, nothing uploaded ──
@@ -80,8 +80,7 @@ const seed = `(() => {
   await pg.locator('[data-tour=tab-intake]').click(); await W(800);
   await pg.getByRole('button', { name: 'Add to Dinner' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Meals' }).click(); await W(400);
-  await pg.getByRole('button', { name: /^Candlenut/ }).first().click(); await W(400);
-  await pg.getByRole('button', { name: /^Add to dinner/ }).click(); await W(1000);
+  await pg.getByRole('region', { name: 'From your lists' }).getByRole('button', { name: /^Candlenut/ }).first().click(); await W(1000); await t.done();
   s = await db(() => window.__db.intake_entries.filter(e => e.slot === 'dinner' && e.day === window.__T));
   check('P14 logged from Saved: each item points to the same photo, nothing uploaded', s.find(e => e.name === 'Laksa').photos[0].id === 'lak' && s.find(e => e.name === 'Otah').photos[0].id === 'ota' && await ups() === up1, s);
 
