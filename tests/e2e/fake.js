@@ -92,6 +92,22 @@
       .map(f => ({ id: 'id-' + f.path, name: f.path.slice(f.path.lastIndexOf('/') + 1), metadata: { size: f.size, mimetype: f.type } })), error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
     rpc: async (fn, args) => {
+      // photo reading (supabase/photo_reading.sql): window.__photoAi is what the database holds. Without it, it isn't set up.
+      if (/^photo_ai_/.test(fn)) {
+        (window.__photoCalls = window.__photoCalls || []).push([fn, args || null]);
+        const s = window.__photoAi, a = args || {};
+        if (!s) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + fn } };
+        if (window.__photoFail === fn) return { data: null, error: { message: 'No connection' } };
+        const me = () => !s.allowed || (!s.running && !s.owner) ? { allowed: false } : { allowed: true, owner: s.owner, running: s.running, engine: s.engine, agreed: s.agreedTo === s.engine ? s.words : null, off: s.agreedTo != null && s.words == null, per_person: s.per_person, left: s.left, resets: s.resets };
+        const admin = () => (s.owner ? { people: s.people.slice(), running: s.running, engine: s.engine, model: null, per_person: s.per_person, per_day: 450, used: s.used } : null);
+        await wait();
+        if (fn === 'photo_ai_me') return { data: me(), error: null };
+        if (fn === 'photo_ai_admin') return { data: admin(), error: null };
+        if (fn === 'photo_ai_agree') { if (a.p_words == null || a.p_engine === s.engine) { s.words = a.p_words; s.agreedTo = a.p_engine; } return { data: me(), error: null }; }
+        if (!s.owner) return { data: null, error: { message: 'Only the owner can change photo reading.' } };
+        if (fn === 'photo_ai_let') { s.people = s.people.filter(x => x !== a.p_person).concat(a.p_on ? [a.p_person] : []); return { data: admin(), error: null }; }
+        if (fn === 'photo_ai_change') { if (a.p_running != null) s.running = a.p_running; if (a.p_engine != null) s.engine = a.p_engine; return { data: admin(), error: null }; }
+      }
       // the share-link lookup in supabase/food_shares.sql
       if (fn === 'shared_food_log') {
         const sh = tbl('intake_shares').find(x => x.token === (args || {}).p_token && x.active);
@@ -132,6 +148,12 @@
       }
       return { data: null, error: null };
     },
+    // the read-photo function: window.__photoSent has what was sent, window.__photoReply(body) answers
+    functions: { invoke: async (name, o) => {
+      const b = (o && o.body) || {}; (window.__photoSent = window.__photoSent || []).push({ name, ...b });
+      const r = await (window.__photoReply ? window.__photoReply(b, window.__photoSent.length) : { ok: false, why: 'failed' });
+      return r && r.error ? { data: null, error: r.error } : { data: r, error: null };
+    } },
     channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {},
   };
   window.supabase = { createClient: () => client };

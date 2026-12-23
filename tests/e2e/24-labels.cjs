@@ -114,6 +114,20 @@ Pantothenic acid mg 0.77 1.54`;
   // a jumbled paste (as from a curved bottle) and a less-than value
   const j = await t.pg.evaluate(() => parseLabelText('Energy kcal 200 400\nProtein g 9.0 18\nSugars g <0.5 <1\nVitamin K µg 13\nCalcium mg 175 350 99\nFluoride mg 16 32').notes);
   check('U4 a line with the wrong number of values is named as left out; a “<” value is flagged', j.unplaced.some(x => x.k === 'calcium' && /Calcium mg 175 350 99/.test(x.line)) && j.lessThan.some(x => x.k === 'sugar') && j.untracked.includes('Fluoride'), j);
+  // small amounts: "D 3.4 µg" isn't vitamin D3 with 4 µg, ".5 mg" isn't 5, "Fat, total" is fat
+  const P = 'Energy kcal 200 400\nProtein g 9 18\nFat g 4 8\n';
+  const small = [
+    ['Vitamin D 3.4 µg', 'vitd', [3.4]], ['Vitamin D 2.0 µg', 'vitd', [2]], ['Vitamin D 2 µg', 'vitd', [2]], ['Vitamin D 3µg', 'vitd', [3]], ['Vitamin D 2 10%', 'vitd', [2]], ['Vitamin D 3,4 µg', 'vitd', [3.4]],
+    ['Vitamin D 2.5 5.0 µg', 'vitd', [2.5, 5]], ['Vitamin D 2 µg 4 µg', 'vitd', [2, 4]], ['Vitamin K 1.5 mcg', 'vitk', [1.5]], ['Vitamin K 2 mcg', 'vitk', [2]],
+    ['Vitamin D3 10 µg', 'vitd', [10]], ['Vitamin D 3 10 µg', 'vitd', [10]], ['Vitamin D-3 10 µg', 'vitd', [10]], ['Vitamin D3 2.5 µg', 'vitd', [2.5]], ['Vitamin K 2 (MK-7) 90 mcg', 'vitk', [90]], ['Vitamin K-2 90 mcg', 'vitk', [90]], ['Vitamin D 200 IU', 'vitd', [5]],
+    [P + 'Vitamin D 3 6', 'vitd', [3, 6]], [P + 'Vitamin D 3 1.7 3.4', 'vitd', [1.7, 3.4]], [P + 'Vitamin D 3 µg 1.7 3.4', 'vitd', [1.7, 3.4]],
+    ['Vitamin B 12 µg 0.27 0.54', 'b12', [0.27, 0.54]], ['Vitamin B6 0.3 mg', 'b6', [0.3]], ['Vitamin B2 .5 mg', 'b2', [0.5]], ['Iron .5 mg', 'iron', [0.5]], ['Calcium ........350 mg', 'calcium', [350]], ['Calcium . . . .350 mg', 'calcium', [350]],
+    ['Fat, total 3.6 g 12.0 g', 'fat', [3.6, 12]], ['Fat, total (g) 3.6 12', 'fat', [3.6, 12]], ['Fat, total <1 g', 'fat', [1]], ['Fiber, total dietary 2.4 g', 'fiber', [2.4]], ['Energy 80 kcal, Fat, total 3.6 g, Protein 4 g', 'fat', [3.6]],
+    ['Protein 8 g, total fat 5 g', 'fat', [5]], ['Protein 8 g, total fat 5 g', 'protein', [8]], ['Fatty acids, total saturated 1.2 g', 'satfat', [1.2]], ['Fat, trans 0 g', 'fat', null], ['Sugars, added 2 g', 'sugar', null],
+  ];
+  const got = await t.pg.evaluate(a => a.map(([x, k]) => parseLabelText(x).rows[k] || null), small);
+  const off = small.map(([x, k, want], i) => JSON.stringify(got[i]) === JSON.stringify(want) ? null : x + ' → ' + k + ' ' + JSON.stringify(got[i])).filter(Boolean);
+  check('S1 small vitamin D and K amounts, “.5”, “D-3” and “Fat, total” read right (' + small.length + ' lines)', !off.length, off);
   // the paste box shows it
   await t.pg.locator('[data-tour=tab-intake]').click(); await t.pg.waitForTimeout(1200);
   await t.pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await t.pg.waitForTimeout(700);
@@ -125,6 +139,13 @@ Pantothenic acid mg 0.77 1.54`;
   const txt = await note.innerText().catch(() => '');
   check('U5 the paste box lists what wasn’t used, and why', /Left out — couldn’t tell which column \(1\)/.test(txt) && /Calcium: “Calcium mg 175 350 99”/.test(txt) && /Read “less than” as that number \(1\)/.test(txt) && /Not tracked in the app \(2\): Fluoride, Chloride/.test(txt), txt);
   await note.scrollIntoViewIfNeeded().catch(() => {}); await t.shot('240-label-not-used');
+  // and in the form itself
+  await t.pg.getByLabel('Pasted nutrition label').fill('Energy 400 kcal\nFat, total 3.6 g\nVitamin D 3.4 µg\nVitamin K 1.5 µg');
+  await t.pg.getByRole('button', { name: 'Fill 4 nutrients' }).click(); await t.pg.waitForTimeout(400);
+  const seen = await t.pg.evaluate(() => { const o = {}; document.querySelectorAll('input').forEach(i => { const n = i.getAttribute('aria-label') || ''; if (/^(Fat|Vitamin D|Vitamin K)\b/.test(n)) o[n] = i.value; }); return o; });
+  const val = (n) => { const k = Object.keys(seen).find(x => x.startsWith(n)); return k ? seen[k] : null; };
+  check('S2 the form gets 3.6 g fat, 3.4 µg vitamin D and 1.5 µg vitamin K', val('Fat') === '3.6' && val('Vitamin D') === '3.4' && val('Vitamin K') === '1.5', seen);
+  await t.shot('241-small-amounts');
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
 })();
