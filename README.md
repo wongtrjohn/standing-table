@@ -233,7 +233,7 @@ How much you had: tap the number between − and + and type any amount from 0.05
 food's own page before it's added, on the check page after a photo, and beside a food just added.
 
 **Add a meal** is at the top of Intake, and of Home when its layout is "Your nutrition": breakfast, lunch, dinner
-and snack, each with what's in it so far. The one for now is picked. Under it are one-tap foods (the same as
+and snack, each with what's in it so far. It starts closed: tap it for the meals, then a meal for its one-tap foods (the same as
 yesterday while the meal is empty, your usuals, then what you save), search, a barcode, and a new food.
 
 If a save fails, the food stays on the screen with Try again. Below the search are two headings that open

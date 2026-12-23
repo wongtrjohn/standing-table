@@ -1927,7 +1927,6 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
     addmeal: <React.Fragment key="addmeal">
       {hasIntake && window.AddMeal && (
         <section aria-label="Add a meal" style={{ padding: '0 16px', marginTop: 26 }}>
-          <h2 className="serif" style={{ margin: '0 0 10px', fontSize: 26, fontWeight: 700, lineHeight: 1.15, color: 'var(--ink)' }}>Add a meal</h2>
           <window.AddMeal intake={intakeCard.props.intake} />
         </section>
       )}
@@ -7573,7 +7572,6 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
 
       <section aria-label="Add a meal" style={{ padding: '14px 16px 4px' }}>
-        <h2 style={{ margin: '0 0 10px', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 26, lineHeight: 1.1 }}>Add a meal</h2>
         <AddMeal intake={intake} day={viewDay} max={2} onAdded={(sl) => { setOpenSlot(sl); flash(sl); }} />
       </section>
 
@@ -7944,8 +7942,8 @@ function LogFold({ id, title, sub, open, onToggle, children }) {
 }
 
 // ── "Add a meal", at the top of Home (nutrition first) and Intake ──────────
-// Four meals; the one for now is picked. Under it, what you'd likely have: the same as yesterday and
-// your usuals, one tap each, then search, barcode, or a new food typed or pasted.
+// Closed until it's tapped, to keep the page short. Then four meals, and under the one you tap: search, barcode,
+// a new food typed or pasted, and what you'd likely have (the same as yesterday and your usuals, one tap each).
 const ADD_MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 function mealIdeas(intake, slot, day, max) {
   const rows = (intake.entries || []), at = (d) => rows.filter(r => String(r.day).slice(0, 10) === d && r.slot === slot);
@@ -7965,12 +7963,12 @@ function mealIdeas(intake, slot, day, max) {
 }
 function AddMeal({ intake, day, max, onAdded }) {
   const today = isoOf(new Date()), on = day || today, mk = intakeGoals(intake).main;
-  const [picked, setPicked] = React.useState(null), [busy, setBusy] = React.useState(null), [err, setErr] = React.useState(null);
+  const [open, setOpen] = React.useState(false), [picked, setPicked] = React.useState(null), [busy, setBusy] = React.useState(null), [err, setErr] = React.useState(null);
   const [hideUsual, hiddenNote] = useHideUsual();
   React.useEffect(() => { setPicked(null); setErr(null); if (intake.loadDay) intake.loadDay(addDays(on, -1)); }, [on]);
   const rowsOf = (k) => (intake.entries || []).filter(r => String(r.day).slice(0, 10) === on && r.slot === k);
-  // today: the meal for this time. Another day: its first meal with nothing in it
-  const slot = picked || (on === today ? slotForNow() : ADD_MEALS.find(k => !rowsOf(k).length) || 'lunch');
+  const slot = picked || slotForNow(); // nothing shows for a meal until one is tapped
+  const toggle = () => { flHaptic('light'); setErr(null); if (!open) setPicked(null); setOpen(!open); };
   const lbl = SLOT[slot].label.toLowerCase(), picOf = intakePicFinder(intake), ideas = mealIdeas(intake, slot, on, max || 3);
   const ai = usePhotoAI(intake.uid);
   const log = (start, photo) => flLog({ slot, ...(on === today ? {} : { day: on }), ...(start ? { start } : {}), ...(photo ? { photo } : {}), onAdded });
@@ -7987,10 +7985,18 @@ function AddMeal({ intake, day, max, onAdded }) {
   };
   const side = (label, ic, start) => <button type="button" onClick={() => log(start)} aria-label={label} style={{ ...wBtn, width: 50, height: 52, borderRadius: 14, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={ic} size={20} c={WM.clay2} sw={ic === IP.barcode ? 2.2 : 1.9} /></button>;
   return (
-    <div className="fl" style={{ fontFamily: WM_SANS, color: WM.ink, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div role="radiogroup" aria-label="Meal to add to" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5 }}>
+    <div className="fl" style={{ fontFamily: WM_SANS, color: WM.ink, borderRadius: 24, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
+      <h2 style={{ margin: 0 }}>
+        <button type="button" onClick={toggle} aria-expanded={open} style={{ ...wBtn, width: '100%', minHeight: 68, padding: '10px 14px 10px 12px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+          <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 22, background: WM.clay, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.plus} size={20} c={WM.cream} sw={2.4} /></span>
+          <span style={{ flex: 1, minWidth: 0, fontFamily: WM_SERIF, fontWeight: 700, fontSize: 24, lineHeight: 1.15 }}>Add a meal</span>
+          <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><FlChev open={open} size={16} c={WM.clay2} sw={2.2} /></span>
+        </button>
+      </h2>
+      <FlCollapse open={open}><div style={{ padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div role="radiogroup" aria-label="Meal to add to" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
         {ADD_MEALS.map(k => {
-          const s = SLOT[k], sel = k === slot, rows = rowsOf(k), v = sumN(rows)[mk];
+          const s = SLOT[k], sel = k === picked, rows = rowsOf(k), v = sumN(rows)[mk];
           return (
             <button key={k} type="button" role="radio" aria-checked={sel} aria-label={s.label + (rows.length ? ', ' + (v == null ? rows.length + (rows.length === 1 ? ' food' : ' foods') : intakeMainAmt(v, mk)) + ' so far' : ', nothing yet')} onClick={() => { flHaptic('light'); setErr(null); setPicked(k); }}
               style={{ ...wBtn, minWidth: 0, minHeight: 78, borderRadius: 14, padding: '9px 1px 8px', background: sel ? WM.ink : WM.peach2, color: sel ? WM.bg : WM.ink, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, transition: 'background .15s, color .15s' }}>
@@ -8001,6 +8007,7 @@ function AddMeal({ intake, day, max, onAdded }) {
           );
         })}
       </div>
+      <FlCollapse open={!!picked}><div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', gap: 6 }}>
         <button type="button" onClick={() => log()} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 52, padding: '6px 12px 6px 14px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1.5px ' + WM.ctl, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', fontSize: 16, lineHeight: 1.25, color: WM.ink2 }}><Ic d={IP.search} size={18} c={WM.ink} sw={2.2} /><span style={{ minWidth: 0 }}>{'Find food for ' + lbl}</span></button>
         {side('Scan a barcode for ' + lbl, IP.barcode, 'barcode')}
@@ -8026,6 +8033,8 @@ function AddMeal({ intake, day, max, onAdded }) {
         </div>
       )}
       {hiddenNote}
+      </div></FlCollapse>
+      </div></FlCollapse>
     </div>
   );
 }

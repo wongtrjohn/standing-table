@@ -31,7 +31,7 @@ const part = async (seed, run) => {
 Promise.all([
   // ── nothing shows until it's set up, or for someone who isn't switched on ──
   part(null, async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   check('A1 not set up: no photo reading on Intake', await pg.getByText('Photo of the food').count() === 0 && await btn(/^Find food for /).count() === 1);
   await btn(/^Find food for /).click(); await W(700);
   check('A2 …nor in Log food, where the plain photo stays', await pg.getByText('AI names the dishes').count() === 0 && await btn('Take a photo of the food').count() === 1);
@@ -39,13 +39,13 @@ Promise.all([
   check('A3 …nor in your account', await pg.getByText('Photo reading').count() === 0 && await pg.getByText('Export a backup').count() === 1);
   }),
   part(ON({ allowed: false, owner: false }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   check('A4 not switched on by the owner: nothing shows', await pg.getByText('Photo of the food').count() === 0);
   }),
 
   // ── the notice ──
   part(ON(), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   check('B1 the owner sees it on Intake', await food.count() === 1, await pg.locator('main').innerText().then(x => x.slice(0, 300)));
   await food.click(); await W(700);
   const words = await notice.innerText();
@@ -103,7 +103,7 @@ Promise.all([
   }),
 
   part(ON(AGREED), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   // agreed before: straight to the camera. Not on the list, pieces, "Something else", missed, leave out
   await say(meal(D('Truffle arancini', { sure: false, kcal: [600, 800] }), D('Chicken satay with sauce', { pieces: 6, portion: 1 }), D('Hainanese chicken rice')));
   await snap(food); await W(2200);
@@ -166,7 +166,7 @@ Promise.all([
 
   // ── it learns from what you pick ──
   part(ON({ ...AGREED, kept: [] }), async ({ t, pg, check, db, W, btn, snap, say, page, acc, food, addBtn, dish, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   const usual = await db(() => photoUsual({ settings: { supps: { items: [{ id: 'a', name: 'Zinc 25 mg' }] } }, entries: [['Kaya toast', 1], ['Laksa', 2], ['kaya toast ', 3], ['Zinc 25 mg', 1], ['Zinc', 1], ['Old porridge', 200]].map(([name, d]) => ({ name, day: isoOf(new Date(Date.now() - d * 864e5)) })) }));
   check('K1 your usual foods: the most often first, none old, never a supplement', usual === 'Kaya toast\nLaksa', usual);
   const kept = () => db(() => window.__photoAi.kept.map(({ image, ...k }) => ({ ...k, head: image.slice(0, 4), len: image.length })));
@@ -234,7 +234,7 @@ Promise.all([
 
   // ── paused by the owner while a friend is checking ──
   part(ON({ owner: false, ...AGREED }), async ({ check, db, W, btn, snap, say, page, food, addBtn, mine, pg }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   await say(meal(D('Laksa'))); await snap(food); await W(1800);
   await db(() => { window.__photoAi.running = false; }); await pg.evaluate(() => photoAiLoad('me', true)); await W(500);
   await addBtn.click(); await W(400);
@@ -245,7 +245,7 @@ Promise.all([
 
   // ── changing the numbers before adding ──
   part(ON(AGREED), async ({ t, check, db, W, btn, snap, say, page, food, addBtn, dish, mine, pg }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   await say(meal(D('Laksa', { others: ['Mee rebus'] }), D('Truffle arancini'), D('Kopi', { drink: true }))); await snap(food); await W(2000);
   const kcal = (i) => dish(i).getByLabel('Calories in kcal'), l = await db(() => SG_ALL.find(d => d.name === 'Laksa').n), m = await db(() => SG_ALL.find(d => d.name === 'Mee rebus').n);
   await addBtn.click(); await W(500);
@@ -272,7 +272,7 @@ Promise.all([
 
   // ── a photo of the label ──
   part(ON(AGREED), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
-  await btn('Intake').click(); await W(900);
+  await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   await btn(/^Type or paste a new food for/).click(); await W(900);
   check('F1 a new food offers a photo of the label', await cam.count() === 1);
   await say(label()); await snap(cam); await W(1500);
@@ -333,7 +333,7 @@ Promise.all([
   await use.click(); await W(400); await notice.getByRole('button', { name: /I agree$/ }).click(); await W(500);
   await acc.getByRole('switch', { name: 'Photo reading is on' }).click(); await W(500);
   check('G10 pause it for everyone', await db(() => window.__photoAi.running) === false && /Paused\. Nobody can send a photo/.test(await acc.innerText()));
-  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900);
+  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   check('G11 …and Intake no longer offers it', await pg.getByText('Photo of the food').count() === 0);
   }),
   part(ON({ owner: false, ...AGREED }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
@@ -342,7 +342,7 @@ Promise.all([
   check('G12 a friend has only their own switch', await acc.getByRole('switch').count() === 1 && !/Who can use it|Which AI/.test(await acc.innerText()), await acc.innerText());
   await use.click(); await W(500);
   check('G13 …and can switch it off for themselves', await use.getAttribute('aria-checked') === 'false' && await db(() => window.__photoAi.words) === null);
-  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900);
+  await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); await btn('Intake').click(); await W(900); await pg.addMeal('Snack');
   check('G14 …which takes it off Intake', await pg.getByText('Photo of the food').count() === 0);
   }),
 ]);
