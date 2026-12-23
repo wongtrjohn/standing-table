@@ -15,7 +15,7 @@ const seed = `(() => {
   const t = await open({ seed }); const { pg, check, db } = t;
   const W = (ms) => pg.waitForTimeout(ms || 500);
   const names = () => pg.getByRole('button', { name: /^Change or remove / }).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label').replace('Change or remove ', '').replace(/, \d+ photos?$/, '')));
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1500); await pg.meals();
   const lunch = pg.getByRole('button', { name: /^Lunch/ }).first();
   if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(600); }
   check('I1 the logged order to start', (await names()).join() === 'Teh peng,Fishball noodles,Ngoh hiang', await names());
@@ -25,6 +25,7 @@ const seed = `(() => {
   const order = () => list.getByRole('listitem').evaluateAll(xs => xs.map(x => x.getAttribute('aria-label')));
   check('I3 each food has a handle; the first photo is the meal photo', await list.getByRole('button', { name: /^Drag / }).count() === 3 && (await order())[1] === '2. Fishball noodles, featured photo', await order());
   // drag Ngoh hiang (last) to the top
+  await list.evaluate(e => e.scrollIntoView({ block: 'center' })); await W(300);
   const h = await list.getByRole('button', { name: 'Drag Ngoh hiang' }).boundingBox();
   await pg.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await pg.mouse.down();
   for (let i = 1; i <= 10; i++) { await pg.mouse.move(h.x + h.width / 2, h.y + h.height / 2 - i * 14); await W(20); }
@@ -41,7 +42,7 @@ const seed = `(() => {
   const cover = await lunch.locator('img').first().getAttribute('src');
   check('I8 the meal’s photo is the top food’s', /fbn-t/.test(cover || ''), cover);
   await pg.locator('[data-tour=tab-overview]').click(); await W(800);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
   const l2 = pg.getByRole('button', { name: /^Lunch/ }).first();
   if (await l2.getAttribute('aria-expanded') !== 'true') { await l2.click(); await W(600); }
   check('I9 still in that order after leaving Intake and coming back', (await names()).join() === 'Fishball noodles,Ngoh hiang,Teh peng', await names());

@@ -29,7 +29,7 @@ const seed = `(() => {
   const choose = async (button, f) => { const [fc] = await Promise.all([pg.waitForEvent('filechooser'), button.click()]); await fc.setFiles(f); };
 
   // ── a product's picture: on the item, in its sheet, in Products; each opens big ──
-  await pg.locator('[data-tour=tab-intake]').click(); await W(2000);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(2000); await pg.meals();
   const bf = pg.getByRole('button', { name: /^Breakfast/ }).first();
   if (await bf.getAttribute('aria-expanded') !== 'true') { await bf.click(); await W(); }
   await pg.getByRole('button', { name: 'View photo of ' + CW }).click(); await W(300);

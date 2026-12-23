@@ -24,6 +24,8 @@ const steps = exports.steps = (pg) => {
     // save, then leave the "Saved" page if it's up (a new visit has one; an earlier visit goes straight back)
     save: async (ms) => { await btn(/^Save (visit|review)/).click(); await W(ms || 1500); const d = pg.getByRole('region', { name: 'Saved' }).getByRole('button', { name: 'Done' }); if (await d.count()) { await d.click(); await W(600); } },
     // Log food: a tap adds the food at once; Done closes it
+    // supplements and each meal sit in By Meals, which starts closed
+    meals: async () => { const b = btn(/^By Meals/); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } },
     done: async (ms) => { await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(ms || 600); },
     find: () => pg.getByLabel('A dish, a drink or a place'),
     // a food that isn't yours yet opens its page first: add it, saving it as an item (as it starts) or not
@@ -43,6 +45,7 @@ exports.open = async function (opts = {}) {
   });
   const pg = await ctx.newPage();
   if (process.env.E2E_TIMEOUT) pg.setDefaultTimeout(+process.env.E2E_TIMEOUT); // shorter waits while working on a test
+  pg.meals = () => steps(pg).meals(); // Intake's By Meals starts closed
   const errs = [];
   pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
   pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|maps|fonts|favicon/i.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });

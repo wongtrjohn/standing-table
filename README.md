@@ -50,6 +50,10 @@ Without it, Share shares the Daily summary until you stop, as before.
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
 most first, just as tapping a metric under the ring does.
 
+On Intake, your own **Daily Summary** is the dark green box right under the ring and its metrics: how many goals are met,
+and inside, every goal with its bar, **Edit set**, what you ate, supplements, places and Share. **By Meals** is next:
+supplements, breakfast, lunch, snack and dinner. Both start closed; food added while By Meals is closed makes it glow.
+
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
 you were; an invite or goal set link still opens what it's for. The choice follows your account (`prefs.homeMode`).
@@ -116,7 +120,7 @@ no picture and nothing changes it. A photo or changed numbers on a food logged f
 version under Items, told apart by place, photo and numbers, so two stalls' sliced fish porridge are two items. Foods from
 before this are sorted once, the next time Intake opens, and listed there to look over; nothing logged changes.
 
-In Today's meals, an open meal with two or more foods has a small Reorder button: drag a food by its
+In By Meals, an open meal with two or more foods has a small Reorder button: drag a food by its
 handle, or tap ↑ to move it to the top. The highest food with a photo gives the meal its photo. The
 order is kept per day and meal in your Intake settings (`itemOrder`, the latest 150), so no SQL is needed.
 
@@ -168,7 +172,8 @@ Invite copies the link as before.
 ## Photo reading
 
 A photo of your food, and an AI names the dishes; a photo of a label, and it copies the numbers into the form.
-You check everything before it's added, and the numbers for a dish come from the Health Promotion Board's list
+You check everything before it's added: for a photo of food, first each dish's name, then how much and its nutrition,
+where any number can be changed (it's then marked as yours). The numbers for a dish come from the Health Promotion Board's list
 or your own items wherever there's a match. Supplements have no photo button.
 
 **Setting it up** (once, in the Supabase dashboard):
