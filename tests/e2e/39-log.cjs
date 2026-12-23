@@ -17,14 +17,14 @@ const { open } = require('./lib.cjs');
   check('L3 …and dishes, each with where its numbers come from', /HPB/.test(await row.innerText()) && /kcal/.test(await row.innerText()), await row.innerText());
   check('L4 …or a new place by that name', await btn('Find “roasted chicken ri” as a new place').count() === 1);
   const n0 = (await mine()).length;
-  await row.click(); await W(900);
+  await row.click(); await W(900); await t.addPage(false);
   let now = await mine();
-  check('L5 one tap adds it, and says which meal', now.length === n0 + 1 && /Roasted chicken rice.* is in your /.test(await pg.locator('body').innerText()), now.slice(-1));
+  check('L5 its page adds it, and says which meal', now.length === n0 + 1 && /Roasted chicken rice.* is in your /.test(await pg.locator('body').innerText()), now.slice(-1));
   await btn('Undo').click(); await W(800);
   check('L6 one tap takes it back', (await mine()).length === n0);
   // a save that fails keeps the food on the screen
   await db(() => { window.__failOnce = 'intake_entries'; });
-  await t.find().fill('laksa'); await W(900); await log.getByRole('button').filter({ hasText: /^Laksa/ }).first().click(); await W(900);
+  await t.find().fill('laksa'); await W(900); await log.getByRole('button').filter({ hasText: /^Laksa/ }).first().click(); await W(900); if (await pg.getByRole('dialog', { name: 'Add a food' }).count()) await t.addPage(false);
   check('L7 a failed save says so, and the food waits there', (await mine()).length === n0 && await btn('Try again').count() === 1);
   await btn('Try again').click(); await W(900);
   check('L8 Try again puts it in', (await mine()).length === n0 + 1 && await btn('Try again').count() === 0);

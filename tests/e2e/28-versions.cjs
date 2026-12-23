@@ -73,7 +73,7 @@ const seed = `(() => {
   await t.shot('281-versions-search');
   await pg.getByRole('button').filter({ hasText: /^Sliced fish porridge\s*Item · Zhen Zhen/ }).click();
   await W(900); await t.find().fill('sliced fish porridge'); await W(900);
-  await pg.getByRole('button').filter({ hasText: /^Sliced fish porridge\s*HPB/ }).first().click(); await W(900); await t.done(); await W(1500); // long enough for the pictures to be looked over
+  await pg.getByRole('button').filter({ hasText: /^Sliced fish porridge\s*HPB/ }).first().click(); await W(900); await t.addPage(false); await t.done(); await W(1500); // long enough for the pictures to be looked over
   let s = await db(() => __db.intake_entries.filter(r => r.slot === 'snack' && r.name === 'Sliced fish porridge').map(r => [r.src, (r.photos || []).map(x => x.id).join()]));
   check('C2 the item brings its own picture; the search result brings none', s.length === 2 && s.some(x => x[0] === 'Item' && x[1] === 'pB') && s.some(x => x[0] === 'SG FoodID' && !x[1]), s);
 
@@ -97,7 +97,7 @@ const seed = `(() => {
   await pg.getByRole('button', { name: 'Add to Snack' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Hawker' }).click().catch(() => {}); await t.find().fill('sliced fish porridge'); await W(900);
   check('D5 the search result still has its own numbers', (await pg.getByRole('button').filter({ hasText: /^Sliced fish porridge\s*HPB/ }).first().innerText()).replace(/,/g, '').includes(String(Math.round(SFP.kcal))));
-  // the item's own page and "Type it": the nutrients' icons and colours, boxes in line, on a narrow phone
+  // the item's own page and a new food's: the nutrients' icons and colours, boxes in line, on a narrow phone
   await t.find().fill(''); await W(300);
   await pg.setViewportSize({ width: 360, height: 780 });
   const grid = (root) => root.locator(['kcal', 'ml', 'g', 'mg', 'µg'].map(u => 'label input[aria-label$=" in ' + u + '"]').join()).evaluateAll(is => { const right = Math.max(...is.map(i => i.nextElementSibling.getBoundingClientRect().right)); return { n: is.length, lefts: new Set(is.map(i => Math.round(i.getBoundingClientRect().left))).size, widths: new Set(is.map(i => Math.round(i.getBoundingClientRect().width))).size, icons: is.filter(i => { const w = i.previousElementSibling.previousElementSibling; return w && w.querySelector('svg path') && getComputedStyle(w).backgroundColor !== 'rgba(0, 0, 0, 0)'; }).length, tones: new Set(is.map(i => getComputedStyle(i.previousElementSibling.previousElementSibling).backgroundColor)).size, cut: is.filter(i => i.scrollWidth > i.clientWidth).map(i => i.value), fits: right <= innerWidth - 16 && !is.some(i => i.previousElementSibling.scrollWidth > i.previousElementSibling.clientWidth + 1) }; });
@@ -108,9 +108,10 @@ const seed = `(() => {
   await pg.getByLabel('Calories in kcal').scrollIntoViewIfNeeded(); await t.shot('283-item-page');
   await pg.getByLabel('Zinc in mg').fill('2.5'); await pg.getByRole('button', { name: /^Save$/ }).click(); await W(900);
   check('F2 …and typing in them still saves', await db(() => __db.products.find(x => x.name === 'Laksa').n.zinc === 2.5));
-  await pg.getByRole('tab', { name: 'Type it' }).click(); await W(400);
+  await pg.getByRole('button', { name: /^New food/ }).click(); await W(600);
   const g2 = await grid(pg);
-  check('F3 “Type it” has them too', g2.n === 6 && g2.icons === 6 && g2.lefts === 2 && g2.widths === 1 && g2.fits, g2);
+  check('F3 a new food’s page has them too', g2.n === 24 && g2.icons === 24 && g2.lefts === 2 && g2.widths === 1 && g2.fits, g2);
+  await pg.getByRole('button', { name: 'Back to log' }).click(); await W(400);
   await pg.setViewportSize({ width: 400, height: 860 });
   // opened again: not sorted a second time
   const n0 = await db(() => __db.products.length);
