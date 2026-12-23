@@ -8636,10 +8636,13 @@ function labelUnitFactor(from, k) {
 }
 function parseLabelText(text) {
   const norm = String(text || '').replace(/\r/g, '').replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2')
-    .replace(/\([^()\n]*\)|\[[^\[\]\n]*\]|[(\[][^)\]\n]*?\.{2,}/g, m => m.replace(/[,;·]/g, ' ')); // "(as beta-carotene, acetate)" is one name
+    .replace(/\([^()\n]*\)|\[[^\[\]\n]*\]|[(\[][^)\]\n]*?\.{2,}/g, m => m.replace(/[,;·]/g, ' ')) // "(as beta-carotene, acetate)" is one name
+    .replace(/([^.\s][ \t]+)\.(?=\d)/g, '$10.') // ".5 mg" is 0.5, not 5 (a dotted line up to the number isn't a decimal point)
+    // "Fat, total 3.6 g" is one name too; "Protein 8 g, total fat 5 g" is still two lines
+    .replace(/(^|[,;·\n])([^\d,;·\n]*[a-z][^\d,;·\n]*),([ \t]+total(?:[ \t]+dietary)?)(?=[^a-z\d\n]*(?:\d|(?:kcal|kj|mcg|µg|μg|ug|mg|g|iu|less|unit)(?![a-z])))/gi, '$1$2$3');
   const chunks = [];
   norm.split('\n').forEach(line => line.split(/;|·|,\s+(?=[A-Za-z0-9~])/).forEach(c => { if (c.trim()) chunks.push(c); }));
-  const rows = {}, fromKj = {};
+  const rows = {}, fromKj = {}, otherWay = {};
   const vitA = {}; // vitamin A lines by form: retinol / beta-carotene (a label can list both)
   let salt = null;
   // what wasn't used, to tell you: nutrients the app doesn't track, lines that didn't fit a
@@ -8674,22 +8677,33 @@ function parseLabelText(text) {
     }
     const hasKj = /kj/.test(s), hasKcal = /kcal/.test(s);
     if (k === 'kcal' && hasKj && hasKcal && !/\d\s*kcal/.test(s)) s = s.slice(s.lastIndexOf('kcal'));
-    // drop name tokens that carry digits (B12, D3, K1) and %DV columns
-    s = s.replace(/\b(?:vit(?:amin|\.)?\s*)?(?:b\s*-?\s*(?:12|6|9|1|2|3|5|7)|d\s*[23]|k\s*[12])\b/g, ' ').replace(/\d+(?:\.\d+)?\s*%/g, ' ').replace(/omega\s*-?\s*\d/g, ' ');
-    const lineUnit = (s.match(UNIT_RE) || [])[1] || (k === 'kcal' ? 'kcal' : null);
-    let found = [];
-    const re = /~?\s*(\d+(?:\.\d+)?)(?:\s*(?:–|-|to)\s*(\d+(?:\.\d+)?))?\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)?(?![a-z])/g;
-    let m;
-    while ((m = re.exec(s))) { const v = parseFloat(m[1]); if (!isNaN(v)) found.push({ v, unit: m[3] || null }); }
-    if (k === 'kcal' && found.some(x => x.unit === 'kcal')) found = found.filter(x => x.unit === 'kcal');
+    // drop %DV columns and name tokens that carry digits (B12, D3, K-2), but not the start of an amount (D 3.4 µg)
+    s = s.replace(/\d+(?:\.\d+)?\s*%/g, ' ').replace(/\b(?:vit(?:amin|\.)?\s*)?(?:b\s*-?\s*(?:12|6|9|1|2|3|5|7)|(?:d-?[23]|k-?[12])(?!\.\d))\b/g, ' ').replace(/omega\s*-?\s*\d/g, ' ');
     const kj = k === 'kcal' && hasKj && !hasKcal;
-    const nums = found.map(x => {
-      const unit = x.unit || lineUnit;
-      if (k === 'salt') return x.v * (unit === 'mg' ? 0.4 : 400);
-      // beta-carotene in IU: 1 IU = 0.6 µg beta-carotene = 0.1 µg retinol equivalent (6 : 1)
-      if (k === 'vita' && unit === 'iu' && betaCar) return Math.round(x.v * 0.1 * 1000) / 1000;
-      return Math.round(x.v * labelUnitFactor(kj && !x.unit ? 'kj' : unit, k) * 1000) / 1000;
-    });
+    const read = (str) => {
+      const lineUnit = (str.match(UNIT_RE) || [])[1] || (k === 'kcal' ? 'kcal' : null);
+      let found = [];
+      const re = /~?\s*(\d+(?:\.\d+)?)(?:\s*(?:–|-|to)\s*(\d+(?:\.\d+)?))?\s*(kcal|kj|mcg|µg|μg|ug|mg|g|iu)?(?![a-z])/g;
+      let m;
+      while ((m = re.exec(str))) { const v = parseFloat(m[1]); if (!isNaN(v)) found.push({ v, unit: m[3] || null }); }
+      if (k === 'kcal' && found.some(x => x.unit === 'kcal')) found = found.filter(x => x.unit === 'kcal');
+      return found.map(x => {
+        const unit = x.unit || lineUnit;
+        if (k === 'salt') return x.v * (unit === 'mg' ? 0.4 : 400);
+        // beta-carotene in IU: 1 IU = 0.6 µg beta-carotene = 0.1 µg retinol equivalent (6 : 1)
+        if (k === 'vita' && unit === 'iu' && betaCar) return Math.round(x.v * 0.1 * 1000) / 1000;
+        return Math.round(x.v * labelUnitFactor(kj && !x.unit ? 'kj' : unit, k) * 1000) / 1000;
+      });
+    };
+    // "D 3" or "K 2" with a space is the name when an amount follows ("D 3 10 µg"), or the amount
+    // itself ("D 3 µg"). The other way of reading it is kept in case it fits the table's columns.
+    let nums, other = null;
+    const spaced = s.match(/\b(?:d\s+[23]|k\s+[12])(?![\d.])(.*)$/);
+    if (spaced) {
+      const named = read(s.slice(0, spaced.index) + ' ' + spaced[1]), whole = read(s);
+      const isAmount = !named.length || /^\s*(?:mcg|µg|μg|ug|mg|g|iu)(?![a-z])/.test(spaced[1]);
+      nums = isAmount ? whole : named; other = isAmount ? named : whole;
+    } else nums = read(s);
     if (!nums.length) return;
     const less = /<\s*\d/.test(s);
     if (k === 'vita') { const f = betaCar ? 'beta' : 'ret'; if (!vitA[f] || nums.length > vitA[f].length) { vitA[f] = nums; lineOf['vita_' + f] = raw; if (less) lessOf.vita = raw; } return; }
@@ -8697,7 +8711,7 @@ function parseLabelText(text) {
     // niacin given twice: the equivalents (NE) are what the goal counts
     if (k === 'niacin' && rows.niacin && /\bne\b|equivalent/.test(low)) { rows.niacin = nums; lineOf.niacin = raw; return; }
     // keep the fullest row; a real kcal row beats one converted from kJ
-    if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; lineOf[k] = raw; if (less) lessOf[k] = raw; else delete lessOf[k]; if (k === 'kcal') fromKj.kcal = kj; }
+    if (!rows[k] || nums.length > rows[k].length || (k === 'kcal' && fromKj.kcal && !kj)) { rows[k] = nums; otherWay[k] = other; lineOf[k] = raw; if (less) lessOf[k] = raw; else delete lessOf[k]; if (k === 'kcal') fromKj.kcal = kj; }
   });
   if (!rows.sodium && salt) rows.sodium = salt.map(v => Math.round(v));
   // vitamin A: retinol + beta-carotene, both as µg retinol equivalent
@@ -8706,6 +8720,7 @@ function parseLabelText(text) {
   // the table's columns: the count most lines agree on (one jumbled line mustn't decide it)
   const lens = {}; Object.keys(rows).forEach(k => { const L = rows[k].length; if (L > 1) lens[L] = (lens[L] || 0) + 1; });
   const cols = Object.keys(lens).length ? Number(Object.keys(lens).sort((a, b) => lens[b] - lens[a] || b - a)[0]) : (Object.keys(rows).length ? 1 : 0);
+  Object.keys(rows).forEach(k => { const o = otherWay[k]; if (o && o.length === cols && rows[k].length !== cols) rows[k] = o; });
   // a row with a different number of values than the table can't be placed in a column
   const skipped = [];
   if (cols > 1) Object.keys(rows).forEach(k => { if (rows[k].length !== cols && rows[k].length !== 1) { skipped.push(k); delete rows[k]; } else if (rows[k].length === 1 && cols > 2) { skipped.push(k); delete rows[k]; } });
