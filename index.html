@@ -157,6 +157,8 @@
   .fl-glow{animation:flGlow .9s ease-out 1,flLand .5s cubic-bezier(.3,.7,.4,1) 1;}
   @keyframes flDusk{0%{box-shadow:0 0 0 0 rgba(62,107,79,.45);}70%{box-shadow:0 0 0 12px rgba(62,107,79,0);}100%{box-shadow:0 0 0 0 rgba(62,107,79,0);}}
   .fl-dusk-glow{animation:flDusk 1.6s ease-out .6s 3;}
+  @keyframes flHalo{0%,100%{box-shadow:0 0 0 3px rgba(62,107,79,.20),0 0 14px 2px rgba(62,107,79,.30);}50%{box-shadow:0 0 0 6px rgba(62,107,79,.26),0 0 28px 8px rgba(62,107,79,.55);}}
+  .fl-halo{box-shadow:0 0 0 4px rgba(62,107,79,.24),0 0 20px 4px rgba(62,107,79,.42);animation:flHalo 2.6s ease-in-out infinite;}
   @keyframes flPop{0%{transform:scale(.6);opacity:0;}60%{transform:scale(1.15);opacity:1;}100%{transform:scale(1);}}
   .fl-pop{animation:flPop .36s cubic-bezier(.3,.7,.4,1) backwards;display:inline-flex;}
   /* tab switches cross-fade with a short rise */
@@ -170,7 +172,7 @@
   .fl-bar-fill{transition:width .6s cubic-bezier(.2,.8,.2,1),background-color .3s ease;}
   @media (prefers-reduced-motion: reduce){
     .fl [data-fl-press]{scale:none;translate:none;transition:none;}
-    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-dusk-glow,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
+    .fl [data-fl-rel],.fl-rip,.fl-stagger>*,.fl-sheet-bg,.fl-sheet,.fl-toast,.fl-glow,.fl-dusk-glow,.fl-halo,.fl-pop,.fl-tabin,.fl-menu{animation:none !important;}
     .fl-rip{display:none;}
     .fl-collapse,.fl-chev,.fl-navind,.fl-ring-arc,.fl-bar-fill{transition:none;}
   }
@@ -9286,7 +9288,25 @@ function IntakeFriendSupps({ intake, person, name }) {
     </div>
   );
 }
+// first on the Supplements page while anything in them is missing from your goals: one tap adds it all
+function SuppGoalsButton({ add, onAdd }) {
+  const n = add.length, names = add.slice(0, 3).map(k => NUT[k].label), rest = n - names.length;
+  const list = rest > 0 ? names.join(', ') + ' and ' + rest + ' more' : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  return (
+    <section aria-label="Missing from your goals" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '16px 0 4px' }}>
+      <button onClick={onAdd} className="fl-halo" style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 20, background: 'linear-gradient(115deg, ' + WM.dusk + ' 0%, ' + WM.dusk2 + ' 100%)', color: WM.cream, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+        <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.plus} size={20} c={WM.dusk} sw={2.4} /></span>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <span style={{ fontSize: 17, fontWeight: 700 }}>Add to my goals</span>
+          <span style={{ fontSize: 14, lineHeight: 1.4 }}>{n + ' missing: ' + list}</span>
+        </span>
+      </button>
+      <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45, padding: '0 4px' }}>{suppGoalWords(add)}</span>
+    </section>
+  );
+}
 function SuppScreen({ intake, onClose, overlay, onShare, onFriend }) {
+  const [added, setAdded] = React.useState(0); // nutrients just added to your goals
   const today = todayISO(), sp = suppsOf(intake.settings), items = suppNow(sp), kept = items.filter(suppKept), taking = items.filter(p => !suppKept(p));
   const [sel, setSel] = React.useState(null);     // the one whose details are open
   const [edit, setEdit] = React.useState(null);   // the one whose details are being changed, or {} for a new one
@@ -9321,6 +9341,8 @@ function SuppScreen({ intake, onClose, overlay, onShare, onFriend }) {
     <div className="fl" style={{ position: overlay ? 'fixed' : 'relative', inset: overlay ? 0 : undefined, zIndex: overlay ? 50 : undefined, height: overlay ? undefined : '100%', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       <WTop onBack={onClose} title="Supplements" />
       <div style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 28px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {gp ? <SuppGoalsButton add={gp.add} onAdd={async () => { await intake.saveSettings(gp.patch); setAdded(gp.add.length); }} />
+          : added > 0 && !intake.error && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '12px 14px', borderRadius: 16, background: WM.okT, fontSize: 14, fontWeight: 600, color: WM.ink, lineHeight: 1.45 }}><Ic d={IP.check} size={17} c={WM.ok} sw={2.4} />{added + (added === 1 ? ' nutrient is' : ' nutrients are') + ' now in your goals. See ' + (added === 1 ? 'it' : 'them') + ' in Daily Summary.'}</div>}
         <SuppPrivate lead="Your doses and days stay private.">{nShared ? 'People you picked in Social see the ' + (nShared === 1 ? 'one product' : nShared + ' products') + ' marked Shared, and nothing else here.' : 'Only you see this. To share a product with someone, use Social.'}</SuppPrivate>
         {(intake.error || bad) && <div role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 14, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{bad || intake.error}</span><button onClick={() => { setBad(''); intake.clearError(); }} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
         {old.length > 0 && (
@@ -9341,12 +9363,6 @@ function SuppScreen({ intake, onClose, overlay, onShare, onFriend }) {
           <WPill onClick={() => setEdit({})} label="Add a supplement or medicine" style={{ ...small, flex: 1, padding: '0 10px' }}><Ic d={IP.plus} size={14} c={WM.cream} sw={2.2} />Add</WPill>
           <label style={{ flex: 1, minHeight: 44, borderRadius: 25, background: WM.peach2, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}>Add from a file<input type="file" accept=".json,application/json" aria-label="Add from a file" onChange={file} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} /></label>
         </div>
-        {gp && (
-          <div style={{ padding: 14, borderRadius: 18, background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>
-            <span>{gp.add.length + ' nutrient' + (gp.add.length === 1 ? '' : 's') + ' in these ' + (gp.add.length === 1 ? 'isn’t' : 'aren’t') + ' in your goals yet. ' + suppGoalWords(gp.add)}</span>
-            <WPill kind="olive" onClick={() => intake.saveSettings(gp.patch)} style={small}>Add to my goals</WPill>
-          </div>
-        )}
         {onFriend && sharers.length > 0 && (
           <section aria-label="Shared by friends" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
             <h2 style={{ margin: 0, fontFamily: WM_SANS, fontSize: 18, fontWeight: 700 }}>Shared by friends</h2>
