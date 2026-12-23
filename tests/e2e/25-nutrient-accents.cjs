@@ -58,7 +58,7 @@ const { open } = require('./lib.cjs');
 
   // ── the boxes where you type numbers ──
   await pg.setViewportSize({ width: 360, height: 860 }); await W(300);
-  await pg.getByRole('button', { name: /Chicken rice/ }).first().click(); await W(600); // opens Lunch
+  await pg.meals(); await pg.getByRole('region', { name: 'By Meals' }).getByRole('button', { name: /Chicken rice/ }).first().click(); await W(600); // opens Lunch
   await pg.getByRole('button', { name: 'Change or remove Chicken rice' }).click(); await W(800);
   const sh = pg.getByRole('dialog', { name: 'Change this item' });
   await sh.getByRole('button', { name: 'All nutrients' }).click(); await W(400);
