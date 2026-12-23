@@ -12964,15 +12964,19 @@ function DishMatchRow({ m, onClick, first, verb }) {
 }
 
 // One field for a dish: matches show as you type, and Enter takes an exact one.
-function DishSearch({ intake, past, onPick, onPlain, onLookup, onBarcode, onPhoto }) {
+function DishSearch({ intake, past, onPick, onPlain, onLookup, onBarcode, onPhoto, pending }) {
   const [q, setQ] = React.useState('');
+  const [ask, setAsk] = React.useState(false);
   const [all, setAll] = React.useState(false);
   const inp = React.useRef(null);
   const sg = useSgFoods();
   const term = q.trim();
   const find = (t, max) => dishMatches(t, { intake, past, max });
   const hits = find(term, all ? 20 : 6), more = !all && find(term, 7).length > 6;
-  const clear = () => { setQ(''); setAll(false); };
+  const clear = () => { setQ(''); setAll(false); setAsk(false); };
+  // a name typed but not added yet: Save asks about it here, so it can't be left out unnoticed
+  if (pending) pending.current = term ? () => { setAsk(true); const el = inp.current; if (el) { el.focus({ preventScroll: true }); (el.closest('.fl-box') || el).scrollIntoView({ block: 'center' }); } } : null;
+  React.useEffect(() => () => { if (pending) pending.current = null; }, []);
   const take = (m) => { onPick(m); clear(); if (inp.current) inp.current.blur(); };
   const exactOf = (t) => find(t, 20).find(m => m.r === 0);
   const enter = async () => {
@@ -12987,15 +12991,16 @@ function DishSearch({ intake, past, onPick, onPlain, onLookup, onBarcode, onPhot
       <div style={{ display: 'flex', gap: 8 }}>
         <div className="fl-box" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '0 6px 0 14px', borderRadius: 12, background: WM.card, boxShadow: 'inset 0 0 0 ' + (term ? '2.5px ' + WM.ink : '1.5px ' + WM.ctl) }}>
           <Ic d={term ? IP.search : IP.plus} size={17} c={term ? WM.ink : WM.clay} sw={2.3} />
-          <input ref={inp} value={q} onChange={e => { setQ(e.target.value.slice(0, 80)); setAll(false); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); enter(); } else if (e.key === 'Escape' && q) { e.stopPropagation(); clear(); } }}
+          <input ref={inp} value={q} onChange={e => { setQ(e.target.value.slice(0, 80)); setAll(false); setAsk(false); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); enter(); } else if (e.key === 'Escape' && q) { e.stopPropagation(); clear(); } }}
             aria-label="Dish name" aria-describedby="dish-hits" placeholder="Add a dish or drink" autoComplete="off" autoCorrect="off" enterKeyHint="done" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 16, color: WM.ink, minHeight: 44, padding: 0, textOverflow: 'ellipsis' }} />
           {term && <button type="button" onClick={() => { clear(); inp.current && inp.current.focus(); }} aria-label="Clear" style={{ ...wBtn, width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.x} size={16} c={WM.ink} sw={2} /></button>}
         </div>
         {!term && tile('Scan a barcode', IP.barcode, onBarcode)}
         {!term && onPhoto && tile('Add a photo of a dish', IP.camera, onPhoto)}
       </div>
+      {ask && term && <AlertBox style={{ marginTop: 8 }}>{'“' + term + '” isn’t on the slip yet. Pick a match, add it without numbers, or clear it. Then save.'}</AlertBox>}
       <span id="dish-hits" className="fl-sr" role="status">{term.length > 1 ? (hits.length ? hits.length + (hits.length === 1 ? ' match' : ' matches') + ' below' : 'No matches') : ''}</span>
-      {term.length > 1 && (
+      {(term.length > 1 || (ask && term)) && (
         <div style={{ paddingTop: 8 }}>
           {hits.map((m, i) => <DishMatchRow key={m.key} m={m} first={i === 0} onClick={() => take(m)} />)}
           {more && <button type="button" onClick={() => setAll(true)} style={{ ...wBtn, minHeight: 44, padding: '0 12px', fontSize: 15, fontWeight: 600, color: WM.clay2 }}>More matches</button>}
@@ -13402,8 +13407,10 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
     const used = {};
     return visitMeal(x, meIndex(x)).map(it => { const row = rows.find(r => !used[r.id] && (foodKey(r.name) === foodKey(it.name) || (it.base.kcal != null && r.base && r.base.kcal != null && sameNumbers(r.base, it.base)))); if (row) used[row.id] = 1; return row ? { it, row } : null; }).filter(Boolean);
   };
+  const pendingDish = React.useRef(null);
   const save = async (same) => {
     if (busy) return;
+    if (pendingDish.current) { flHaptic('warn'); pendingDish.current(); return; }
     if (!(legacy && !counts) && needMeal()) return;
     setErr(null); setBusy(true);
     const wasNew = fresh, was = base.current, on = counts, known = !!vRef.current.id;
@@ -13615,7 +13622,7 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
               );
             })}
           </ul>}
-          <DishSearch intake={canLog ? intake : null} past={pastVisits} onPick={addDish} onPlain={(name) => { addDish({ name }); }} onLookup={(name) => setSheet({ kind: 'numbers', i: null, name })} onBarcode={() => setSheet({ kind: 'barcode' })} onPhoto={photosOk ? () => camRef.current && camRef.current.click() : null} />
+          <DishSearch pending={pendingDish} intake={canLog ? intake : null} past={pastVisits} onPick={addDish} onPlain={(name) => { addDish({ name }); }} onLookup={(name) => setSheet({ kind: 'numbers', i: null, name })} onBarcode={() => setSheet({ kind: 'barcode' })} onPhoto={photosOk ? () => camRef.current && camRef.current.click() : null} />
           {canLog && intakeProducts(intake).length > 0 && <button type="button" onClick={() => setSheet({ kind: 'items' })} style={{ ...wBtn, minHeight: 44, margin: '-8px 0 6px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 600, color: WM.clay2 }}><Ic d={IP.box} size={18} c={WM.clay2} />Add from my saved items</button>}
           {mine.length > 0 && (
             <div role="group" aria-label={'Your ' + mealWord} style={{ borderTop: '3px double ' + WM.ink, paddingTop: 10 }}>

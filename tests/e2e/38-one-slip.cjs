@@ -19,7 +19,11 @@ const { open } = require('./lib.cjs');
   check('S3 nothing is added until you pick', await btn(/^Change Roasted/).count() === 0);
   await hit.click(); await W(400);
   await pg.getByLabel('Dish name').fill('teh o'); await W(700); await pg.getByLabel('Dish name').press('Enter'); await W(400);
-  await t.dish('Mystery kueh');
+  // typed but not added: Save asks, instead of leaving it out
+  await pg.getByLabel('Dish name').fill('Mystery kueh'); await W(500); await btn(/^Save (visit|review)/).click(); await W(500);
+  check('S3b a dish typed but not added can’t be left out unnoticed', (await visits('j4')).length === 0 && /“Mystery kueh” isn’t on the slip yet/.test(await pg.getByRole('alert').first().innerText()) && await pg.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'Dish name');
+  await btn('Add “Mystery kueh” without numbers').click(); await W(400);
+  check('S3c …and the note goes once it’s added', await pg.getByText('isn’t on the slip yet').count() === 0 && await btn(/^Change Mystery kueh/).count() === 1);
   check('S4 the total is live, with a + while a dish has no numbers', /\d\+\s*kcal/.test(await body()) && /Mystery kueh has no numbers yet/.test(await body()));
 
   // ── kept as you go ──
