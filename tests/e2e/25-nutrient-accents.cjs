@@ -55,10 +55,11 @@ const { open } = require('./lib.cjs');
   await pg.getByRole('button', { name: 'Change or remove Chicken rice' }).click(); await W(800);
   const sh = pg.getByRole('dialog', { name: 'Change this item' });
   await sh.getByRole('button', { name: 'All nutrients' }).click(); await W(400);
-  const grid = await sh.locator('input[aria-label$=" in kcal"], input[aria-label$=" in g"], input[aria-label$=" in mg"], input[aria-label$=" in ml"], input[aria-label$=" in µg"]').evaluateAll(ins => ins.map(i => { const b = i.getBoundingClientRect(); const name = i.previousElementSibling; return { l: Math.round(b.left), w: Math.round(b.width), nameRight: Math.round(name.getBoundingClientRect().right), over: name.scrollWidth > name.clientWidth + 1 }; }));
+  const grid = await sh.locator('input[aria-label$=" in kcal"], input[aria-label$=" in g"], input[aria-label$=" in mg"], input[aria-label$=" in ml"], input[aria-label$=" in µg"]').evaluateAll(ins => ins.map(i => { const b = i.getBoundingClientRect(); const name = i.previousElementSibling, nb = name.getBoundingClientRect(), cell = i.parentElement.getBoundingClientRect(); return { gap: Math.round(b.top - nb.bottom), out: nb.right > cell.right + 1, h: Math.round(b.height), fs: parseFloat(getComputedStyle(i).fontSize), l: Math.round(b.left), w: Math.round(b.width), over: name.scrollWidth > name.clientWidth + 1 }; }));
   const lefts = new Set(grid.map(x => x.l)), widths = new Set(grid.map(x => x.w));
   check('A6 at 360 px every box lines up in two columns, all the same width', grid.length === 24 && lefts.size === 2 && widths.size === 1 && grid[0].w >= 46, { n: grid.length, lefts: [...lefts], widths: [...widths] });
-  check('A7 no name runs into its box or out of its space', grid.every(x => !x.over && x.nameRight <= x.l - 4), grid.filter(x => x.over || x.nameRight > x.l - 4));
+  check('A7 each name sits above its box, clear of it and inside its own space', grid.every(x => !x.over && !x.out && x.gap >= 2 && x.gap < 20), grid.filter(x => x.over || x.out || x.gap < 2 || x.gap >= 20));
+  check('A7b every box is tall enough to tap, with text big enough that an iPhone doesn’t zoom in', grid.every(x => x.h >= 44 && x.fs >= 16), grid.filter(x => x.h < 44 || x.fs < 16));
   await sh.getByText('Sodium', { exact: true }).click(); await W(200);
   check('A8 tapping a name still puts you in its box', await pg.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label')) === 'Sodium in mg');
 
