@@ -104,6 +104,13 @@
         if (fn === 'photo_ai_me') return { data: me(), error: null };
         if (fn === 'photo_ai_admin') return { data: admin(), error: null };
         if (fn === 'photo_ai_agree') { if (a.p_words == null || a.p_engine === s.engine) { s.words = a.p_words; s.agreedTo = a.p_engine; } return { data: me(), error: null }; }
+        // what it remembers (supabase/photo_memory.sql): window.__photoAi.kept. Without it, that file hasn't been run.
+        if (/^photo_ai_(kept|forget|remember|recall)$/.test(fn)) {
+          if (!s.kept) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + fn } };
+          if (fn === 'photo_ai_remember') { s.kept.unshift({ id: 'k' + Date.now(), at: new Date().toISOString(), image: a.p_photo, dishes: a.p_dishes, wrong: a.p_wrong, look: a.p_look }); return { data: true, error: null }; }
+          if (fn === 'photo_ai_forget') { s.kept = a.p_id ? s.kept.filter(x => x.id !== a.p_id) : []; return { data: s.kept.length, error: null }; }
+          const l = s.kept.filter(x => !a.p_before || x.at < a.p_before); return { data: { total: s.kept.length, photos: l.slice(0, 12) }, error: null };
+        }
         if (!s.owner) return { data: null, error: { message: 'Only the owner can change photo reading.' } };
         if (fn === 'photo_ai_let') { s.people = s.people.filter(x => x !== a.p_person).concat(a.p_on ? [a.p_person] : []); return { data: admin(), error: null }; }
         if (fn === 'photo_ai_change') { if (a.p_running != null) s.running = a.p_running; if (a.p_engine != null) s.engine = a.p_engine; return { data: admin(), error: null }; }
