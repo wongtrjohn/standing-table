@@ -14,7 +14,7 @@ const goals = async () => {
   const t2 = await open({ seed: `__db.intake_settings[0].settings.supps = { items: ${JSON.stringify(have)}, log: {} };
     __db.intake_entries.push({ id: 'old1', owner: 'me', day: '2026-12-19', slot: 'breakfast', name: 'Test Fish Oil', qty: 1, base: {}, n: {} }, { id: 'old2', owner: 'me', day: '2026-12-18', slot: 'dinner', name: 'Test Fish Oil', qty: 2, base: {}, n: {} });` });
   const p2 = t2.pg, W2 = (ms) => p2.waitForTimeout(ms || 500);
-  await p2.locator('[data-tour=tab-intake]').click(); await W2(900);
+  await p2.locator('[data-tour=tab-intake]').click(); await W2(900); await p2.meals();
   await p2.getByRole('button', { name: /nutrition goals/i }).first().click(); await W2(700); await p2.getByRole('button', { name: 'New set' }).click(); await W2(700);
   const addB = p2.getByRole('button', { name: /Add their \d+ nutrients, at Singapore’s amounts/ }); t2.check('G1 a new goal set offers supplements', await addB.count() === 1);
   const at = async (l) => (await l.first().boundingBox()).y, ys = [await at(p2.getByText('Presets', { exact: true })), await at(p2.getByText('Add my supplements', { exact: true })), await at(p2.getByRole('separator', { name: 'Metrics in this set' })), await at(p2.getByText('Main metric', { exact: true }))];
@@ -41,7 +41,7 @@ const friends = async () => {
   __db.intake_viewers = (__db.intake_viewers || []).concat([{ owner: 'f1', viewer: 'me', active: true, summary: false, goal: false, goals: null, supps: ['x1', 'x2'], supps_until: null, created_at: '2026-12-18T00:00:00Z' }]);
   __db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, activeSet: 's1', sets: [{ id: 's1', name: 'Mine', icon: 'leaf', main: 'kcal', show: [], items: [{ k: 'kcal', auto: true }] }] };` });
   const p3 = t3.pg, W3 = (ms) => p3.waitForTimeout(ms || 500), mine = () => t3.db(() => __db.intake_settings[0].settings.supps.items);
-  await p3.locator('[data-tour=tab-intake]').click(); await W3(900);
+  await p3.locator('[data-tour=tab-intake]').click(); await W3(900); await p3.meals();
   await p3.getByRole('button', { name: 'Add to Breakfast' }).click(); await W3(600); await p3.getByRole('tab', { name: 'Items' }).click(); await W3();
   t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine/).count() === 0);
   await p3.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Close' }).click(); await W3(600);
@@ -75,7 +75,7 @@ const noTable = async () => {
   const t4 = await open({ pre: 'window.__noSuppSocial = true;', seed: `__db.intake_settings[0].settings = { ...__db.intake_settings[0].settings, supps: { items: [{ id: 'a1', name: 'Test Zinc', brand: '', serving: '1 tablet', n: { zinc: 15 }, med: false, plans: [{ from: '2026-12-01', every: 'day', times: 1, days: [], dose: 1 }] }], log: {} } };
   __db.shared_supps.push({ owner: 'me', supp_id: 'a1', med: false, name: 'Test Zinc', n: { zinc: 15 } });` });
   const pg = t4.pg, W = (ms) => pg.waitForTimeout(ms || 500);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(900);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(900); await pg.meals();
   const slot = pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: __dirname + '/shots/354-pen.png' });
   await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W(600);
   t4.check('P1 the pen by the header opens your supplements', await pg.getByRole('button', { name: 'Add a supplement or medicine' }).count() === 1);

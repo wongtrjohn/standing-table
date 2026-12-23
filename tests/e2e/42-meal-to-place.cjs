@@ -9,7 +9,7 @@ const start = async (o) => {
   const t = await open({ seed, ...(o || {}) }), { pg } = t; t.W = (ms) => pg.waitForTimeout(ms || 700);
   t.btn = (n) => pg.getByRole('button', { name: n }).first();
   t.scr = pg.getByRole('dialog', { name: 'Where did you eat?' });
-  t.intake = async () => { await pg.locator('[data-tour=tab-intake]').click(); await t.W(1000); };
+  t.intake = async () => { await pg.locator('[data-tour=tab-intake]').click(); await t.W(1000); await pg.meals(); };
   t.card = async (slot) => { const b = pg.locator('button[aria-expanded]').filter({ hasText: new RegExp('^' + slot) }).first(); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await t.W(); } };
   t.at = (name) => t.scr.getByRole('button', { name: new RegExp('^I ate at ' + name) });
   t.state = (name) => pg.evaluate((name) => { const p = __db.places.find(x => x.name === name); return JSON.parse(JSON.stringify({ p: p || null, v: p ? __db.visits.filter(x => x.place_id === p.id) : [], e: __db.intake_entries, places: __db.places.length, visits: __db.visits.length })); }, name);

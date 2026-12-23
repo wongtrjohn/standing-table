@@ -18,7 +18,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   const stored = () => db(() => __db.intake_settings[0].settings);
   const names = await pg.evaluate(() => PRODUCT_SAMPLES.filter(p => /capsule|softgel|tablet/i.test(p.serving || '')).map(p => p.name));
   check('P1 no supplement or medicine is built into the app', !names.length, names);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   const slot = pg.getByRole('region', { name: 'Supplements', exact: true });
   const above = await slot.boundingBox(), bf = await pg.getByRole('button', { name: 'Add to Breakfast' }).boundingBox();
   check('P2 it sits just above Breakfast', above && bf && above.y < bf.y && bf.y - above.y < 140, [above, bf]);
@@ -59,7 +59,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   await box('Test Fish Oil').click(); await W(700);
   s = (await stored()).supps; check('P14 ticking it back leaves no trace; the medicine’s tick is saved', JSON.stringify(Object.values(s.log).map(r => Object.values(r))) === '[[1]]', s.log);
   // Daily summary
-  await pg.getByRole('button', { name: /^Daily summary/ }).click(); await W(800);
+  await pg.getByRole('button', { name: /^Daily Summary for/ }).click(); await W(800);
   const mine = pg.getByRole('region', { name: /only you see this/ }), mt = await mine.innerText();
   check('S1 a section of its own: everything due that day, how much, and whether it was taken', /Supplements for today\s*4 of 5 taken/.test(mt) && /Test Fish Oil\s*½ serving \(2 capsules\), once a day\s*Taken/.test(mt) && /Medicines\s*Testostatin 10 mg\s*medicine\s*1 serving \(1 tablet\), once a day\s*Taken\s*Testimide 1 mg[\s\S]*Not ticked/.test(mt), mt);
   const more = mine.getByRole('button', { name: /^Nutrition added up/ });

@@ -30,7 +30,7 @@ const want = Object.fromEntries(FOODS.map(f => [f[0], f[1]]));
 const run = async (name, flag, shot) => {
   const t = await open({ seed: seed(flag) }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   await pg.route(/supabase\.co\/storage\/v1\/object\/public\/photos\//, r => /\/plc-/.test(r.request().url()) ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/gif' }, body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
-  await pg.locator('[data-tour=tab-intake]').click(); await W(4500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(4500); await pg.meals();
   const seen = {};
   for (const s of ['Breakfast', 'Lunch', 'Dinner']) {
     const h = pg.getByRole('button', { name: new RegExp('^' + s) }).first(); if (await h.getAttribute('aria-expanded') !== 'true') { await h.click(); await W(500); }

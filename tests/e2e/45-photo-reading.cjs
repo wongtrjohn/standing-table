@@ -17,10 +17,10 @@ const part = async (seed, run) => {
   const snap = async (el) => { const [fc] = await Promise.all([pg.waitForEvent('filechooser'), el.click()]); await fc.setFiles(JPG); };
   // what the reader answers: one thing every time, or a list, in order
   const say = (r) => pg.evaluate((x) => { let n = 0; window.__photoReply = () => (Array.isArray(x) ? x[Math.min(n++, x.length - 1)] : x); }, r);
-  const page = dlg(/^Check your /), form = dlg('Add a food');
+  const page = dlg(/^(Check|Nutrition of) your /), form = dlg('Add a food');
   try {
     await run({ t, pg, check, db, W, btn, snap, say, page, form, notice: dlg('Before you use photo logging'), shot: dlg('Photo of the food'), log: dlg('Log food'), acc: dlg('Photo reading'),
-      food: btn(/^Take a photo of the food for /), addBtn: page.getByRole('button', { name: /^(Add|Nothing)/ }), dish: (i) => page.getByRole('region', { name: new RegExp('^Dish ' + i + ':') }),
+      food: btn(/^Take a photo of the food for /), addBtn: page.getByRole('button', { name: /^(Add|Nothing|Next)/ }), dish: (i) => page.getByRole('region', { name: new RegExp('^Dish ' + i + ':') }),
       cam: form.getByRole('button', { name: /^Take (a|another) photo of the label/ }), val: (l) => form.getByLabel(new RegExp('^(' + l + ') in ')).inputValue(),
       mine: () => db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19')),
       sent: () => db(() => (window.__photoSent || []).map(({ image, ...b }) => ({ ...b, len: (image || '').length, head: (image || '').slice(0, 6) }))) });
@@ -73,11 +73,17 @@ Promise.all([
   check('C2 the check page: what it looks like, and that AI can be wrong', /Laksa/.test(txt) && /Kopi/.test(txt) && /Read by AI, so it may be wrong\. Check it before you add it\./.test(txt), txt);
   await t.shot('45-check');
   const hpb = await db(() => ({ l: SG_ALL.find(d => d.name === 'Laksa').n.kcal, k: SG_ALL.find(d => d.name === 'Kopi').n.kcal, s: SG_ALL.find(d => d.name === 'Kopi siu dai').n.kcal, m: SG_ALL.find(d => d.name === 'Mee rebus').n.kcal }));
-  check('C3 with the board’s numbers, not the AI’s', (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.k) + ' kcal') && !/guess/.test(txt), [await addBtn.innerText(), hpb]);
+  check('C3 with the board’s numbers, not the AI’s', txt.includes(Math.round(hpb.l) + ' kcal') && txt.includes(Math.round(hpb.k) + ' kcal') && !/guess/.test(txt), [txt, hpb]);
+  check('C3b names first: step 1 of 2, with nutrition next', /Step 1 of 2/.test(txt) && /^Next: nutrition$/.test((await addBtn.innerText()).trim()) && await page.getByLabel(/ in kcal$/).count() === 0, txt);
   check('C4 the other dish it could be is offered', await dish(1).getByRole('radio', { name: /^Mee rebus/ }).count() === 1);
   await dish(2).getByRole('radio', { name: 'Less (siu dai)' }).click(); await W(300);
-  check('C5 “How sweet?” changes the drink', await dish(2).getByRole('radio', { name: /^Kopi siu dai/ }).getAttribute('aria-checked') === 'true' && (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.s) + ' kcal'), await addBtn.innerText());
+  check('C5 “How sweet?” changes the drink', await dish(2).getByRole('radio', { name: /^Kopi siu dai/ }).getAttribute('aria-checked') === 'true');
+  await addBtn.click(); await W(500);
+  const num = (i, l) => dish(i).getByLabel(new RegExp('^' + l + ' in '));
+  check('C5b step 2: how much, and the numbers of each to change', /Step 2 of 2/.test(await page.innerText()) && Math.round(+await num(1, 'Calories').inputValue()) === Math.round(hpb.l) && await num(2, 'Sugar').count() === 1 && (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.s) + ' kcal'), [await page.innerText(), await addBtn.innerText()]);
+  await t.shot('45-numbers');
   await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
+  check('C5c the numbers follow the amount', Math.abs(+await num(1, 'Calories').inputValue() - hpb.l / 2) < 1, await num(1, 'Calories').inputValue());
   const n0 = (await mine()).length;
   await addBtn.click(); await W(1500);
   const now = (await mine()).slice(n0);
@@ -97,25 +103,26 @@ Promise.all([
   check('D1 agreed already: straight to the camera, then the check page', await page.count() === 1 && await notice.count() === 0);
   const r1 = await dish(1).innerText();
   check('D2 a dish the board doesn’t have: the AI’s own guess, as a range, said to be one', /Not sure/.test(r1) && /own guess/.test(r1) && /600 to 800 kcal/.test(r1) && /~700 kcal/.test(r1), r1);
-  check('D3 six sticks of satay are six', /6/.test(await dish(2).getByRole('group', { name: /^How much/ }).innerText()) && /sticks/.test(await dish(2).innerText()), await dish(2).innerText());
   check('D4 another name for a dish finds the board’s', /closest to “Hainanese chicken rice”/.test(await dish(3).innerText()) && /Steamed chicken rice/.test(await dish(3).innerText()), await dish(3).innerText());
   await t.shot('45-check-2');
   await dish(3).getByRole('button', { name: /^Leave out/ }).click(); await W(300);
-  check('D5 leave one out', await dish(3).count() === 0 && /^Add 2 to /.test(await addBtn.innerText()));
+  check('D5 leave one out', await dish(3).count() === 0 && /^Next/.test(await addBtn.innerText()));
   await dish(2).getByRole('button', { name: 'Something else' }).click(); await W(500);
   const find = pg.getByRole('dialog', { name: 'What is it?' });
   await find.getByLabel('A dish or a drink').fill('beef satay'); await W(400);
   await find.getByRole('button', { name: /^Use Beef satay with sauce/ }).click(); await W(500);
-  check('D6 “Something else” swaps it, still six', /^Dish 2: Beef satay with sauce$/.test(await dish(2).getAttribute('aria-label')) && /6/.test(await dish(2).getByRole('group', { name: /^How much/ }).innerText()), await dish(2).innerText());
+  check('D6 “Something else” swaps it, still six', /^Dish 2: Beef satay with sauce$/.test(await dish(2).getAttribute('aria-label')), await dish(2).innerText());
   await page.getByRole('button', { name: 'Something it missed' }).click(); await W(500);
   await find.getByLabel('A dish or a drink').fill('barley drink'); await W(400);
   await find.getByRole('button', { name: /^Use Barley drink,/ }).click(); await W(500);
-  check('D7 “Something it missed” adds one', /You added/.test(await dish(3).innerText()) && /^Add 3 to /.test(await addBtn.innerText()));
+  check('D7 “Something it missed” adds one', /You added/.test(await dish(3).innerText()));
+  await addBtn.click(); await W(500);
+  check('D7b six sticks of satay are six, and three go in', /6/.test(await dish(2).getByRole('group', { name: /^How much/ }).innerText()) && /sticks/.test(await dish(2).innerText()) && /^Add 3 to /.test((await addBtn.innerText()).trim()), await dish(2).innerText());
   const n1 = (await mine()).length; await addBtn.click(); await W(1500);
   const now = (await mine()).slice(n1);
   check('D8 marked for what each is: a guess, and your own picks', now.length === 3 && now[0].src === 'AI estimate' && now[0].n.kcal === 700 && now[1].src === 'SG FoodID' && now[1].qty === 6 && now[2].src === 'SG FoodID', now.map(r => [r.name, r.src, r.qty]));
   await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(900);
-  check('D9 the day says which are AI estimates', /AI estimate/.test(await pg.locator('main').innerText()));
+  await pg.meals(); check('D9 the day says which are AI estimates', /AI estimate/.test(await pg.locator('main').innerText()));
 
   // ── when it doesn't work ──
   await say([{ ok: false, why: 'busy', wait: 3, left: 13 }, meal(D('Laksa'))]);
@@ -155,9 +162,37 @@ Promise.all([
   await btn('Intake').click(); await W(900);
   await say(meal(D('Laksa'))); await snap(food); await W(1800);
   await db(() => { window.__photoAi.running = false; }); await pg.evaluate(() => photoAiLoad('me', true)); await W(500);
+  await addBtn.click(); await W(400);
   check('H1 paused with the dishes already read: you can still add them', await page.count() === 1 && /^Add to /.test((await addBtn.innerText()).trim()));
   const n = (await mine()).length; await addBtn.click(); await W(1200);
   check('H2 …and they go in', (await mine()).length === n + 1);
+  }),
+
+  // ── changing the numbers before adding ──
+  part(ON(AGREED), async ({ t, check, db, W, btn, snap, say, page, food, addBtn, dish, mine, pg }) => {
+  await btn('Intake').click(); await W(900);
+  await say(meal(D('Laksa', { others: ['Mee rebus'] }), D('Truffle arancini'), D('Kopi', { drink: true }))); await snap(food); await W(2000);
+  const kcal = (i) => dish(i).getByLabel('Calories in kcal'), l = await db(() => SG_ALL.find(d => d.name === 'Laksa').n), m = await db(() => SG_ALL.find(d => d.name === 'Mee rebus').n);
+  await addBtn.click(); await W(500);
+  await dish(1).getByRole('button', { name: 'More Laksa' }).click(); await W(200);
+  const q = 1.5; await kcal(1).fill('900'); await W(200);
+  check('I1 a number you type counts at once, and is said to be yours', /Your numbers/.test(await dish(1).innerText()) && (await addBtn.innerText()).includes(String(900 + 600 + Math.round(await db(() => SG_ALL.find(d => d.name === 'Kopi').n.kcal))).replace(/(\d)(\d{3})$/, '$1,$2')), [await dish(1).innerText(), await addBtn.innerText()]);
+  await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
+  check('I2 a different amount works it out from yours', Math.abs(+await kcal(1).inputValue() - 900 / q) < 1, await kcal(1).inputValue());
+  await dish(1).getByRole('button', { name: 'Undo my changes' }).click(); await W(200);
+  check('I3 and it can go back', Math.abs(+await kcal(1).inputValue() - l.kcal) < 1 && !/Your numbers/.test(await dish(1).innerText()), await kcal(1).inputValue());
+  await kcal(1).fill('555'); await page.getByRole('button', { name: 'Back', exact: true }).click(); await W(400);
+  check('I4 Back goes to the names, not out', /Step 1 of 2/.test(await page.innerText()));
+  await addBtn.click(); await W(400);
+  check('I5 …and what you typed is still there', await kcal(1).inputValue() === '555');
+  await pg.keyboard.press('Escape'); await W(400);
+  await dish(1).getByRole('radio', { name: /^Mee rebus/ }).click(); await addBtn.click(); await W(400);
+  check('I6 another name brings its own numbers', Math.abs(+await kcal(1).inputValue() - m.kcal) < 1, await kcal(1).inputValue());
+  await kcal(1).fill('480'); await dish(1).getByLabel('Sodium in mg').fill('');
+  await dish(2).getByRole('button', { name: 'All nutrients' }).click(); await W(200); await dish(2).getByLabel('Fibre in g').fill('4,5'); await W(200); await t.shot('45-numbers-2');
+  check('I7 no sideways scrolling', await page.evaluate(d => [...d.querySelectorAll('*')].every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).overflowX === 'visible' || e.tagName === 'INPUT')));
+  const n = (await mine()).length; await addBtn.click(); await W(1400); const now = (await mine()).slice(n);
+  check('I8 logged as you left them: changed ones are yours, the rest keep their source', now.length === 3 && now[0].name === 'Mee rebus' && now[0].n.kcal === 480 && now[0].n.sodium == null && now[0].src === 'Yours' && now[1].n.fiber === 4.5 && now[1].src === 'Yours' && now[2].src === 'SG FoodID, named by AI', now.map(r => [r.name, r.src, r.n]));
   }),
 
   // ── a photo of the label ──

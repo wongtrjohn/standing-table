@@ -18,7 +18,7 @@ const { open } = require('./lib.cjs');
   })();`;
   const t = await open({ seed }); const { pg, check } = t;
   const W = (ms) => pg.waitForTimeout(ms || 600);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
 
   // ── the tiles under the table ──
   const tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
@@ -34,17 +34,17 @@ const { open } = require('./lib.cjs');
   check('A3b …each with its own icon, and a mark for met and over', carbs.icon !== fat.icon && carbs.badge === 'met' && fat.badge === 'met' && sodium.badge === 'over' && protein.badge === null, { carbs, fat, sodium, protein });
 
   // ── the goals in the set: each nutrient's own icon, status colours kept ──
-  const card = pg.getByRole('region', { name: 'All your goals' });
-  check('A3c the goals card stands out: a filled green card, saying how many are met', /3 of 6 met/.test(await card.innerText()) && /gradient/.test(await card.getByRole('button').first().evaluate(b => getComputedStyle(b).backgroundImage)) && (await card.getByRole('button').first().boundingBox()).height >= 100);
-  await pg.getByRole('button', { name: /^Your nutrition goals/ }).click(); await W(800);
+  const card = pg.getByRole('region', { name: 'Daily Summary' });
+  check('A3c the goals card stands out: a filled green card, saying how many are met', /3 of 6 goals met/.test(await card.innerText()) && /gradient/.test(await card.getByRole('button').first().evaluate(b => getComputedStyle(b).backgroundImage)) && (await card.getByRole('button').first().boundingBox()).height >= 100);
+  await pg.getByRole('button', { name: /^Daily Summary for/ }).click(); await W(800);
   const goalBars = await card.locator('[data-goal]').evaluateAll(rs => rs.map(r => r.dataset.goal + ' ' + getComputedStyle(r.querySelector('.fl-bar-fill')).backgroundColor));
   check('A3d its bars are green for met, red for over, orange on the way', new Set(goalBars).size === 3 && goalBars.includes('met rgb(110, 128, 64)') && goalBars.includes('over rgb(140, 74, 74)') && goalBars.includes('short rgb(217, 137, 90)'), goalBars);
   const icons = await pg.evaluate(() => {
     const out = {};
     for (const s of document.querySelectorAll('span')) {
-      const name = s.textContent.trim();
+      const name = s.textContent.trim(); // its icon sits just before it
       if (!['Iron', 'Vitamin C', 'Fat', 'Fluid'].includes(name)) continue;
-      const p = s.querySelector('svg path'); if (p && !out[name]) out[name] = p.getAttribute('d');
+      const p = s.querySelector('svg path') || (s.previousElementSibling && s.previousElementSibling.querySelector('path')); if (p && !out[name]) out[name] = p.getAttribute('d');
     }
     return out;
   });

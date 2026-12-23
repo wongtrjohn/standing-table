@@ -24,7 +24,7 @@ const seed = `(() => {
     { id: 's2', name: 'Low salt', icon: 'leaf', main: 'sodium', show: [], items: [it('sodium', 1500, 'max')] }] } }];
 })();`;
 const toFriend = async (pg, W) => {
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
   const social = pg.getByRole('region', { name: 'Social' });
   await social.getByRole('button', { name: /^Social:/ }).click(); await W();
   const wy = social.getByRole('button', { name: /^Shared with You/ }); if (await wy.getAttribute('aria-expanded') !== 'true') { await wy.click(); await W(); }
@@ -79,10 +79,10 @@ const spots = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   const places = pg.getByRole('group', { name: 'Places' }), rows = () => places.getByRole('button').evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));
   // mine
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  const sum = pg.getByRole('button', { name: /^Daily summary for/ }); await sum.click(); await W(800);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
+  const sum = pg.getByRole('button', { name: /^Daily Summary for/ }); await sum.click(); await W(800);
   check('B1 my summary ends with where I ate: foods, then the place, each place once', JSON.stringify(await rows()) === JSON.stringify(['Xiao long bao, Fried rice: open Din Tai Fung', 'Satay, Otah: open Lau Pa Sat']), await rows());
-  check('B2 …after the goals', await places.evaluate(el => { const g = [...document.querySelectorAll('span')].find(x => /^Mine · /.test(x.textContent)); return g.getBoundingClientRect().bottom <= el.getBoundingClientRect().top; }));
+  check('B2 …after the goals', await places.evaluate(el => { const g = [...document.querySelectorAll('span')].find(x => /^Other goals · /.test(x.textContent)); return g.getBoundingClientRect().bottom <= el.getBoundingClientRect().top; }));
   await places.scrollIntoViewIfNeeded(); await t.shot('262-my-places');
   await places.getByRole('button', { name: /open Din Tai Fung/ }).click(); await W();
   let card = pg.getByRole('dialog', { name: 'Din Tai Fung' });
@@ -118,7 +118,7 @@ const spots = async () => {
 const sharing = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   const v = () => db(() => __db.intake_viewers.find(x => x.owner === 'me'));
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
   const social = pg.getByRole('region', { name: 'Social' });
   const share = async (what) => { await social.getByRole('button', { name: /^Share: / }).click(); await W(700); await pg.getByRole('radio', { name: what }).click(); await W(200); await pg.getByRole('radio', { name: /^Alex/ }).click(); await W(300); };
   await social.getByRole('button', { name: /^Social:/ }).click(); await W();

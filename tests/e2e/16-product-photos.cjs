@@ -27,7 +27,7 @@ const seed = `(() => {
   const W = (ms) => pg.waitForTimeout(ms || 600);
   const ups = () => pg.evaluate(() => (window.__uploads || []).length);
   const removed = () => pg.evaluate(() => window.__removed || []);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(2500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(2500); await pg.meals();
 
   // ── your photos of the two built-ins become their pictures ──
   let s = await db(() => ({ prods: window.__db.products, eC: window.__db.intake_entries.find(e => e.id === 'eC'), eE: window.__db.intake_entries.find(e => e.id === 'eE') }));
@@ -77,7 +77,7 @@ const seed = `(() => {
 
   // ── log the saved meal: its photos come along, nothing uploaded ──
   const up1 = await ups();
-  await pg.locator('[data-tour=tab-intake]').click(); await W(800);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(800); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Dinner' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Meals' }).click(); await W(400);
   await pg.getByRole('region', { name: 'From your lists' }).getByRole('button', { name: /^Candlenut/ }).first().click(); await W(1000); await t.done();
@@ -107,7 +107,7 @@ const seed = `(() => {
 
   // ── before product_photos.sql: no picture on products, logging works ──
   const t2 = await open({ seed, pre: 'window.__noProductPhotos = true;' });
-  await t2.pg.locator('[data-tour=tab-intake]').click(); await t2.pg.waitForTimeout(2500);
+  await t2.pg.locator('[data-tour=tab-intake]').click(); await t2.pg.waitForTimeout(2500); await t2.pg.meals();
   const s2 = await t2.db(() => ({ prods: window.__db.products, eC: window.__db.intake_entries.find(e => e.id === 'eC') }));
   t2.check('P18 without the SQL: nothing moved, the photo stays on the item', s2.prods.length === 0 && s2.eC.photos.length === 1, s2);
   await t2.pg.getByRole('button', { name: 'Add to Snack' }).click(); await t2.pg.waitForTimeout(800);
@@ -119,7 +119,7 @@ const seed = `(() => {
 
   // ── no products table (products.sql never run): products live in your settings, with pictures ──
   const t3 = await open({ seed, pre: 'window.__noProductsTable = true;' }); const p3 = t3.pg;
-  await p3.locator('[data-tour=tab-intake]').click(); await p3.waitForTimeout(2500);
+  await p3.locator('[data-tour=tab-intake]').click(); await p3.waitForTimeout(2500); await p3.meals();
   let s3 = await t3.db(() => ({ prods: (window.__db.intake_settings[0].settings.products || []), eC: window.__db.intake_entries.find(e => e.id === 'eC'), eE: window.__db.intake_entries.find(e => e.id === 'eE') }));
   const qc = s3.prods.find(p => p.fromSample === 'sample-clear-whey'), qe = s3.prods.find(p => p.fromSample === 'sample-ensure-plus');
   t3.check('P20 no products table: the two pictures go on your products in settings', qc && qe && qc.photo.id === 'cw1' && qe.photo.id === 'en1' && s3.eC.photos.length === 0 && s3.eE.photos.length === 0, s3);

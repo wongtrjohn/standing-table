@@ -44,7 +44,7 @@ const seed = `(() => {
   check('V9 saved with the item’s numbers', v.length === 1 && ds.length === 3 && ds[0].src === 'Item' && ds[0].base.kcal === 12 && ds[1].base && ds[1].base.kcal > 0 && ds[2].name === 'Ayam buah keluak', ds);
 
   // ── Log food: Meals and Items, told apart ───────────────────────────────────────
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1500); await pg.meals();
   const bf = pg.getByRole('button', { name: /^Breakfast/ }).first();
   if (await bf.count() && await bf.getAttribute('aria-expanded') !== 'true') { await bf.click(); await W(600); }
   const it = await body();

@@ -1,7 +1,7 @@
 const { open } = require('./lib.cjs');
 // Metric order: the Daily summary and shared logs list the set's goals in the set's order or in
 // food label order (the choice is kept); the set editor moves metrics up and down, or sorts them
-// like a food label, and the goals bubble, the metrics under the ring and the summary follow it.
+// like a food label, and the metrics under the ring and the summary follow it.
 (async () => {
   const seed = `(() => {
     const db = window.__db;
@@ -17,7 +17,7 @@ const { open } = require('./lib.cjs');
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
 
   // ── the Daily summary ────────────────────────────────────────────────────
-  const sum = pg.getByRole('button', { name: /^Daily summary for/ });
+  const sum = pg.getByRole('button', { name: /^Daily Summary for/ });
   await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
   const card = sum.locator('xpath=ancestor::section[1]');
   let o = await order(card, ['Sodium', 'Protein', 'Fat']);
@@ -38,7 +38,7 @@ const { open } = require('./lib.cjs');
 
   // ── the set editor ───────────────────────────────────────────────────────
   await pg.evaluate(() => document.querySelector('.fl').scrollTo(0, 0)); await W(300);
-  await pg.getByRole('button', { name: /^Your nutrition goals:/ }).click(); await W();
+  if (await sum.getAttribute('aria-expanded') !== 'true') { await sum.click(); await W(); }
   await pg.getByRole('button', { name: /^Edit set “Mine”/ }).click(); await W();
   await pg.getByRole('button', { name: 'Edit Mine' }).click(); await W();
   check('O first can’t move up, last can’t move down', await pg.getByRole('button', { name: 'Move Sodium up' }).isDisabled() && await pg.getByRole('button', { name: 'Move Fat down' }).isDisabled());
@@ -67,11 +67,6 @@ const { open } = require('./lib.cjs');
   const ring = pg.getByRole('group', { name: 'Your set’s key metrics' });
   o = await order(ring, ['Protein', 'Sodium']);
   check('O under the ring follows the set', o.ok, o.ix);
-  const bubble = pg.getByRole('button', { name: /^Your nutrition goals:/ });
-  if (await bubble.getAttribute('aria-expanded') !== 'true') { await bubble.click(); await W(); }
-  const goals = pg.getByRole('button', { name: /^Edit set “Mine”/ }).locator('xpath=ancestor::div[3]');
-  o = await order(goals, ['Fat', 'Protein', 'Sodium']);
-  check('O goals bubble follows the set', o.ok, o.ix);
   await sum.scrollIntoViewIfNeeded();
   if (await sum.getAttribute('aria-expanded') !== 'true') { await sum.click(); await W(); }
   o = await order(card, ['Fat', 'Protein', 'Sodium']);

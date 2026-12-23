@@ -48,11 +48,11 @@ const { open } = require('./lib.cjs');
   await btn(/My Lists/).click(); await W();
 
   // H — meal shows its restaurant
-  await tab('intake'); await W(800);
+  await tab('intake'); await W(800); await pg.meals();
   await t.shot('22-intake');
   txt = await body();
   check('H1 Intake shows the meal with its restaurant', /Candlenut/.test(txt), txt.slice(0, 600));
-  await pg.locator('button[aria-expanded]', { hasText: 'Candlenut' }).first().click(); await W(400);
+  await pg.getByRole('region', { name: 'By Meals' }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first().click(); await W(400);
   check('H2 expanded meal links back: "From your Candlenut →"', /From your Candlenut/.test(await body()));
 
   // I — delete the visit: meal stays, unlinked from the visit
@@ -74,10 +74,11 @@ const { open } = require('./lib.cjs');
   s = await db(() => ({ e1: __db.intake_entries.find(e => e.id === 'e1'), gone: !__db.places.some(p => p.id === 'j2b') }));
   check('I3 place deleted after the undo window', s.gone);
   check('I4 meal kept with the restaurant name', s.e1 && s.e1.place_id == null && s.e1.place_name === 'Candlenut', s.e1);
-  await tab('intake'); await W(800);
+  await tab('intake'); await W(800); await pg.meals();
   txt = await body();
   check('I5a Intake lunch still names Candlenut', /Lunch[\s\S]{0,60}Candlenut/.test(txt), txt.slice(0, 500));
-  if (!(await pg.locator('button[aria-expanded=true]').count())) { await pg.locator('button[aria-expanded]', { hasText: 'Candlenut' }).first().click(); await W(500); }
+  const lunch = pg.getByRole('region', { name: 'By Meals' }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first();
+  if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(500); }
   txt = await body();
   await t.shot('26-intake-open');
   check('I5b expanded meal says "From Candlenut" (no dead link)', /From Candlenut/.test(txt) && !/From your Candlenut/.test(txt), (txt.match(/From[^\n]*/g) || []).slice(0, 3));
@@ -126,7 +127,7 @@ const { open } = require('./lib.cjs');
   check('M1 shared Burnt Ends and my verdict there are kept', s.sp1 && s.r && Number(s.r.overall) === 10, s.r);
   check('M2 meal now points at the shared place (database)', s.e3.shared_place_id === 'sp1' && s.e3.place_name === 'Burnt Ends', s.e3);
   await tab('intake'); await W(600);
-  await pg.locator('button[aria-expanded]', { hasText: 'Burnt Ends' }).first().click(); await W(400);
+  await pg.meals(); await pg.locator('button[aria-expanded]', { hasText: 'Burnt Ends' }).first().click(); await W(400);
   txt = await body();
   check('M3 Intake still names it right away (no reload)', /From your Burnt Ends/.test(txt), (txt.match(/From[^\n]*/g) || []));
   await btn(/From your Burnt Ends/).click(); await W(1200);
