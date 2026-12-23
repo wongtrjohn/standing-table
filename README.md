@@ -262,8 +262,8 @@ with that day, meal, foods and photos, no score yet, so a wishlist place moves t
 Reviewed. The foods are linked, not added again; a visit you have there at that meal gets them too; Undo takes it all
 back. No new SQL.
 
-**Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on the
-marble, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
+**Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on
+its wooden top, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
 top right of each main page.
 
 ## Style
