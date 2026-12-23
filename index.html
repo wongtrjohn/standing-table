@@ -7856,6 +7856,23 @@ function LogRow({ pic, icon, name, sub, amt, act, label, onClick, disabled }) {
   );
 }
 const LogHead = ({ children, id }) => <h2 id={id} style={{ margin: '22px 0 0', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 26, lineHeight: 1.15, color: WM.ink }}>{children}</h2>;
+// a part of the Log page that stays shut until you tap its heading; the line under it says what's inside
+function LogFold({ id, title, sub, open, onToggle, children }) {
+  return (
+    <section aria-labelledby={id} style={{ borderBottom: open ? 'none' : '1px solid ' + WM.line }}>
+      <h2 style={{ margin: 0 }}>
+        <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={id + '-in'} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 4px 12px 0', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span id={id} className="fl-wrap" style={{ display: 'block', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 22, lineHeight: 1.2 }}>{title}</span>
+            <span className="fl-wrap" style={{ display: 'block', marginTop: 2, fontSize: 14, fontWeight: 400, lineHeight: 1.4, color: WM.ink2 }}>{sub}</span>
+          </span>
+          <FlChev open={open} size={18} c={WM.ink2} sw={2} />
+        </button>
+      </h2>
+      <div id={id + '-in'} hidden={!open}>{open && children}</div>
+    </section>
+  );
+}
 
 // ── "Add a meal", at the top of Home (nutrition first) and Intake ──────────
 // Four meals; the one for now is picked. Under it, what you'd likely have: the same as yesterday and
@@ -8085,6 +8102,10 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
   const spots = term.length > 1 ? (places || []).filter(p => { const n = sgNorm(p.name); return tn.every(w => n.includes(' ' + w)); }).slice(0, 3) : [];
   const usuals = intakeUsuals(intake, slot, { max: 4, skipDay: day });
   const out = React.useMemo(() => eatingOut(places, visits, uid), [places, visits]);
+  // both start shut, so the page is short; without the food log, places are all there is
+  const [openUsual, setOpenUsual] = React.useState(false), [openOut, setOpenOut] = React.useState(noLog);
+  const unfinished = out.filter(r => r.kind === 'draft'), nPlaces = out.length;
+  const outSub = unfinished.length === 1 ? unfinished[0].place.name + ' isn’t finished yet' : unfinished.length ? unfinished.length + ' visits aren’t finished yet' : nPlaces ? nPlaces + (nPlaces === 1 ? ' place' : ' places') + ', or somewhere new' : 'Find the place by name';
   const kc = (base) => (base && base[G.main] != null ? fmtAmt(base[G.main], G.main) : null);
   const dot = (p) => p.photos && p.photos[0] ? <window.PlaceThumb p={p} size={46} radius={12} /> : null;
   const tile = (label, ic, onClick, name) => <button type="button" onClick={onClick} aria-label={name} style={{ ...wBtn, minHeight: 76, borderRadius: 14, padding: '8px 2px', background: WM.peach2, color: WM.ink, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 14, lineHeight: 1.15, fontWeight: 600 }}><Ic d={ic} size={21} c={WM.clay2} sw={ic === IP.barcode ? 2.2 : 1.8} />{label}</button>;
@@ -8177,20 +8198,19 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
           </div>}
           <input ref={cam} type="file" accept="image/*" multiple onChange={pickPhoto} style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
 
-          <section aria-labelledby="log-out">
-            <LogHead id="log-out">Eating out?</LogHead>
-            {out.map(r => r.kind === 'again'
-              ? <LogRow key={r.key} pic={<DishPic name={r.again.dishes[0].name} size={46} />} name={r.place.name} sub={r.sub} amt={r.again.kcal == null ? null : fmtInt(r.again.kcal)} act="add" label={r.place.name + '. ' + r.sub + (r.again.kcal == null ? '' : ', ' + fmtInt(r.again.kcal) + ' kcal') + '. Start a slip with these'} onClick={() => slip({ placeId: r.place.id, dishes: r.again.dishes })} />
-              : <LogRow key={r.key} pic={dot(r.place)} icon={r.kind === 'draft' ? IP.pencil : IP.pin} name={r.place.name} sub={r.sub} label={(r.kind === 'draft' ? 'Finish your visit to ' : 'Log a visit to ') + r.place.name + '. ' + r.sub} onClick={() => (r.kind === 'draft' ? onSlip({ placeId: r.place.id, visitId: r.d.visitId, day: null }) : slip({ placeId: r.place.id }))} />)}
-            <LogRow icon={IP.plus} name="Somewhere new" sub="Find it by name" label="Somewhere new. Find it by name" onClick={() => onNewPlace('', { slot: picked.current || slot0 ? slot : null, day })} />
-          </section>
-
-          {usuals.length > 0 && (
-            <section aria-labelledby="log-usual">
-              <LogHead id="log-usual">{'Your usual ' + SLOT_MANY[slot]}</LogHead>
-              {usuals.map(u => { const one = u.items.length === 1 ? u.items[0] : null; return <LogRow key={u.key} disabled={busy} pic={<DishPic name={u.items[0].name} photo={(u.items[0].photos || [])[0] || picOf(u.items[0])} size={46} />} name={u.name} sub={one ? [u.count > 1 ? 'Had ' + u.count + ' times lately' : 'Had it recently', srcShort(one.src)].filter(Boolean).join(' · ') : u.items.map(i => i.name).join(', ')} amt={kc(intakeMealBase(u.items))} act="add" label={'Add ' + u.name + ' to ' + lbl + (kc(intakeMealBase(u.items)) ? ', ' + kc(intakeMealBase(u.items)) + ' ' + mainUnit(G.main) : '')} onClick={() => add(u.items, { name: u.name, origin: u.key })} />; })}
-            </section>
-          )}
+          <div style={{ marginTop: 10 }}>
+            {usuals.length > 0 && (
+              <LogFold id="log-usual" title={'Your usual ' + SLOT_MANY[slot]} sub={usuals.length + ' to add in one tap'} open={openUsual} onToggle={() => setOpenUsual(x => !x)}>
+                {usuals.map(u => { const one = u.items.length === 1 ? u.items[0] : null; return <LogRow key={u.key} disabled={busy} pic={<DishPic name={u.items[0].name} photo={(u.items[0].photos || [])[0] || picOf(u.items[0])} size={46} />} name={u.name} sub={one ? [u.count > 1 ? 'Had ' + u.count + ' times lately' : 'Had it recently', srcShort(one.src)].filter(Boolean).join(' · ') : u.items.map(i => i.name).join(', ')} amt={kc(intakeMealBase(u.items))} act="add" label={'Add ' + u.name + ' to ' + lbl + (kc(intakeMealBase(u.items)) ? ', ' + kc(intakeMealBase(u.items)) + ' ' + mainUnit(G.main) : '')} onClick={() => add(u.items, { name: u.name, origin: u.key })} />; })}
+              </LogFold>
+            )}
+            <LogFold id="log-out" title="Eating out?" sub={outSub} open={openOut} onToggle={() => setOpenOut(x => !x)}>
+              {out.map(r => r.kind === 'again'
+                ? <LogRow key={r.key} pic={<DishPic name={r.again.dishes[0].name} size={46} />} name={r.place.name} sub={r.sub} amt={r.again.kcal == null ? null : fmtInt(r.again.kcal)} act="add" label={r.place.name + '. ' + r.sub + (r.again.kcal == null ? '' : ', ' + fmtInt(r.again.kcal) + ' kcal') + '. Start a slip with these'} onClick={() => slip({ placeId: r.place.id, dishes: r.again.dishes })} />
+                : <LogRow key={r.key} pic={dot(r.place)} icon={r.kind === 'draft' ? IP.pencil : IP.pin} name={r.place.name} sub={r.sub} label={(r.kind === 'draft' ? 'Finish your visit to ' : 'Log a visit to ') + r.place.name + '. ' + r.sub} onClick={() => (r.kind === 'draft' ? onSlip({ placeId: r.place.id, visitId: r.d.visitId, day: null }) : slip({ placeId: r.place.id }))} />)}
+              <LogRow icon={IP.plus} name="Somewhere new" sub="Find it by name" label="Somewhere new. Find it by name" onClick={() => onNewPlace('', { slot: picked.current || slot0 ? slot : null, day })} />
+            </LogFold>
+          </div>
 
           {!noLog && <section aria-labelledby="log-lists" ref={browse} style={{ scrollMarginTop: 8 }}>
             <LogHead id="log-lists">From your lists</LogHead>
