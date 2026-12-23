@@ -26,20 +26,21 @@ const seedB = `(() => {
   const t = await open({ seed: 'window.__db.notifications = [];' }); const { pg, check, db } = t;
   const W = (ms) => pg.waitForTimeout(ms || 600);
   await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Candlenut/.test(x.textContent || '') && /Peranakan|Dempsey/.test(x.textContent || '')); if (b) b.click(); }); await W(900);
-  await pg.getByRole('button', { name: /We went again|log the visit|Log a visit|Write the review/ }).first().click(); await W(900);
+  await t.newVisit();
   await pg.getByRole('radio', { name: 'Lunch' }).click(); await W(300);
   await pg.getByRole('button', { name: 'Add someone' }).click(); await W(800);
   await pg.getByRole('button', { name: 'Add Alex, on a list with you' }).click(); await W(300);
-  await pg.getByLabel('Dish name').fill('Laksa'); await pg.getByRole('button', { name: 'Add dish' }).click(); await W(300);
-  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(1500);
+  await t.dish('Laksa');
+  await t.save();
   let s = await db(() => ({ n: window.__db.notifications, v: window.__db.visits.filter(v => v.place_id === 'j2b').slice(-1)[0] }));
   const n0 = s.n[0];
   check('S1 saving the visit pings Alex (added from a shared list)', s.n.length === 1 && n0.recipient === 'f1' && n0.sender === 'me' && n0.kind === 'visit_tag', s.n);
   check('S2 the ping carries the place, the day, who came, the dishes and which one Alex is', n0 && n0.data.place.name === 'Candlenut' && n0.data.day === s.v.day && n0.data.people[n0.data.you].uid === 'f1' && n0.data.dishes[0].name === 'Laksa' && n0.data.dishes[0].eaters.includes(n0.data.you), n0 && n0.data);
+  check('S2b it carries only what they may see: no note, scores by part, bill or place photos', n0 && Object.keys(n0.data).sort().join() === 'by,day,dishes,overall,people,place,slot,visit_id,you' || !['note', 's', 'spent', 'again', 'photos'].some(k => k in n0.data), n0 && Object.keys(n0.data));
   check('S3 the visit remembers who was pinged', s.v && s.v.meals && (s.v.meals.tagged || []).includes('f1'), s.v && s.v.meals);
   // open it again and save: no second ping
-  await pg.getByRole('button', { name: /Lunch|Dinner|Breakfast|Snack/ }).filter({ hasText: /dish/ }).first().click(); await W(900);
-  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(1200);
+  await t.openVisit(/lunch/);
+  await t.save(1200);
   check('S4 saving again doesn’t ping again', (await db(() => window.__db.notifications.length)) === 1);
   // a shared list's Invite → Alex isn't on "Sydney round 2" yet
   await pg.locator('[data-tour=tab-tables]').click(); await W(800);
@@ -87,7 +88,7 @@ const seedB = `(() => {
   await p2.getByRole('button', { name: /See the visit: Did you eat at Shiok Kitchen/ }).click(); await W2(800);
   const inv = p2.getByRole('dialog', { name: 'Visit invite' });
   const it = await inv.innerText();
-  c2('R7 it asks “Did you eat at Shiok Kitchen with Alex and Jamie?” and shows Alex’s review', /Did you eat at Shiok Kitchen with Alex and Jamie\?/.test(it) && /Alex’s review/.test(it) && /7\.\d/.test(it) && /Great laksa/.test(it), it.slice(0, 400));
+  c2('R7 it asks “Did you eat at Shiok Kitchen with Alex and Jamie?” and shows Alex’s score, not the scores behind it or the note', /Did you eat at Shiok Kitchen with Alex and Jamie\?/.test(it) && /7\.\d[\s\S]*Alex’s score/.test(it) && !/Great laksa/.test(it) && !/Vibe|Service/.test(it), it.slice(0, 400));
   c2('R8 “What you had”: half the Laksa and the Otah, ticked; not the Kueh', await inv.getByRole('checkbox', { name: /½ × Laksa/ }).getAttribute('aria-checked') === 'true' && await inv.getByRole('checkbox', { name: /Otah/ }).count() === 1 && await inv.getByRole('checkbox', { name: /Kueh/ }).count() === 0 && /Also on the table: Kueh/.test(it));
   await inv.getByRole('button', { name: /Add to my food log · 420 kcal/ }).click(); await W2(1000);
   st = await d2((T) => window.__db.intake_entries.filter(e => e.day === T && e.slot === 'dinner' && /Laksa|Otah/.test(e.name)).map(e => [e.name, e.qty, e.place_name]), T);
@@ -102,7 +103,7 @@ const seedB = `(() => {
   c2('R11 …with a visit: you first, the food filled in (your shares kept), no score yet', st.v && st.v.s == null && st.v.people[0].me && st.v.people[1].name === 'Alex' && st.v.people[1].uid === 'f1' && st.v.dishes.length === 3 && JSON.stringify(st.v.dishes.find(d => d.name === 'Laksa').eaters) === '[0,1]' && JSON.stringify(st.v.dishes.find(d => d.name === 'Otah').eaters) === '[0]' && JSON.stringify(st.v.dishes.find(d => d.name === 'Kueh').eaters) === '[2]', st.v);
   c2('R12 …and the food you logged is tied to it; the question is answered', st.n === 'yes' && st.e.length === 2 && st.e.every(x => x[0] === st.p.id && x[1] === st.v.id), st.e);
   const body = await p2.locator('body').innerText();
-  c2('R13 it opens the place, waiting for your review', /Shiok Kitchen/.test(body) && /review pending|Write the review/i.test(body));
+  c2('R13 it opens the place, waiting for your review', /Shiok Kitchen/.test(body) && /Visited \d+ \w+ · not scored yet/i.test(body) && await p2.getByRole('button', { name: 'Score your visit', exact: true }).count() === 1);
   // the other one: say no
   await bell();
   await p2.getByRole('button', { name: /See the visit: Did you eat at Burnt Ends/ }).click(); await W2(800);
@@ -121,11 +122,11 @@ const seedB = `(() => {
   await t3.pg.waitForTimeout(800);
   t3.check('N1 without the SQL: no bell', await t3.pg.getByRole('button', { name: /^Notifications/ }).count() === 0);
   await t3.pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Candlenut/.test(x.textContent || '') && /Peranakan|Dempsey/.test(x.textContent || '')); if (b) b.click(); }); await t3.pg.waitForTimeout(900);
-  await t3.pg.getByRole('button', { name: /We went again|log the visit|Log a visit|Write the review/ }).first().click(); await t3.pg.waitForTimeout(900);
+  await t3.newVisit();
   await t3.pg.getByRole('radio', { name: 'Lunch' }).click(); await t3.pg.waitForTimeout(300);
   await t3.pg.getByRole('button', { name: 'Add someone' }).click(); await t3.pg.waitForTimeout(800);
   await t3.pg.getByRole('button', { name: 'Add Alex, on a list with you' }).click(); await t3.pg.waitForTimeout(300);
-  await t3.pg.getByRole('button', { name: /Save visit/ }).click(); await t3.pg.waitForTimeout(1200);
+  await t3.save(1200);
   const v3 = await t3.db(() => window.__db.visits.filter(v => v.place_id === 'j2b').slice(-1)[0]);
   t3.check('N2 without the SQL: the visit saves; nobody is marked as pinged', v3 && v3.people.some(p => p.uid === 'f1') && !((v3.meals || {}).tagged || []).length, v3 && v3.meals);
   t3.check('no page errors (no SQL)', t3.errs.length === 0, t3.errs);

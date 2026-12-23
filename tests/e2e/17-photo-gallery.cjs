@@ -105,7 +105,7 @@ const seed = `(() => {
   await closeViewer();
 
   // ── the visit: Other Photos at the bottom; Who came suggests people ──
-  await pg.getByRole('button', { name: /Lunch/ }).filter({ hasText: /dish/ }).first().click(); await W(1000);
+  await t.openVisit(/lunch/);
   const other = pg.getByRole('region', { name: 'Other Photos' });
   const order = await pg.evaluate(() => { const h = [...document.querySelectorAll('section')]; const i = h.findIndex(x => /How was it/.test(x.textContent)); const j = h.findIndex(x => x.getAttribute('aria-label') === 'Other Photos'); return [i, j]; });
   check('Q16 “Other Photos” is its own section at the bottom, after the review', await other.count() === 1 && order[1] > order[0], order);
@@ -123,7 +123,7 @@ const seed = `(() => {
   await pg.getByRole('button', { name: 'Add someone' }).click(); await W(300);
   await pg.getByRole('group', { name: 'Who else came?' }).getByLabel('Someone else’s name').fill('Priya');
   await pg.getByRole('button', { name: 'Add Priya' }).click(); await W(300);
-  await pg.getByRole('button', { name: /Save visit/ }).click(); await W(4500);
+  await t.save(4500);
   s = await db(() => ({ v: window.__db.visits.find(v => v.id === 'vP'), removed: window.__removed || [] }));
   check('Q20 Alex (with their account) and Priya are saved on the visit', s.v.people.some(p => p.name === 'Alex' && p.uid === 'f1') && s.v.people.some(p => p.name === 'Priya'), s.v.people);
   check('Q21 the new other photo is saved with the visit, off any dish and out of the review', s.v.photos.filter(p => !p.dish).length === 1 && s.v.photos.find(p => !p.dish).review === false && !s.v.photos.some(p => p.id === 'room'), s.v.photos);
@@ -136,7 +136,7 @@ const seed = `(() => {
   const t2 = await open({ seed });
   await t2.pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Burnt Ends/.test(x.textContent || '')); if (b) b.click(); }); await t2.pg.waitForTimeout(900);
   t2.check('setup: on Burnt Ends', await t2.pg.getByRole('region', { name: 'Photos of this place' }).count() === 1);
-  await t2.pg.getByRole('button', { name: /We went again|log the visit|Log a visit/ }).first().click(); await t2.pg.waitForTimeout(900);
+  await t2.newVisit();
   await t2.pg.getByRole('button', { name: 'Add someone' }).click(); await t2.pg.waitForTimeout(800);
   const w2 = t2.pg.getByRole('group', { name: 'Who else came?' });
   t2.check('Q23 people you went with before are suggested too', await w2.getByRole('button', { name: 'Add Jamie, came before' }).count() === 1 && await w2.getByRole('button', { name: 'Add Alex, on a list with you' }).count() === 1);

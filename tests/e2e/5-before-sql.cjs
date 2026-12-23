@@ -32,11 +32,10 @@ const { open } = require('./lib.cjs');
   // a journal visit: no shared_place_id column written
   await tab('overview');
   await btn(/Burnt Ends/).click(); await W();
-  await btn(/We went again/).click(); await W();
+  await t.newVisit();
   await pg.getByRole('radio', { name: 'Dinner' }).click(); await W(300);
-  await pg.getByRole('button', { name: 'Rate it now' }).click();
-  for (const ax of ['Food', 'Value', 'Vibe', 'Service']) await pg.getByRole('button', { name: ax + ' 9 out of 10' }).click();
-  await btn(/Save visit/).click(); await W(1200);
+  await t.rate(9);
+  await t.save();
   s = await db(() => ({ keys: __db.visits.map(v => Object.keys(v).includes('shared_place_id')), r: __db.shared_reviews.find(r => r.place_id === 'sp1' && r.user_id === 'me').overall }));
   check('N9 visits saved without the new column', s.keys.length > 0 && s.keys.every(k => !k), s.keys);
   check('N10 shared verdict not changed (no sync)', Number(s.r) === 9);

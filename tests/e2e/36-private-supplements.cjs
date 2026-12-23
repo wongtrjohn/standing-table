@@ -20,7 +20,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   check('P1 no supplement or medicine is built into the app', !names.length, names);
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   const slot = pg.getByRole('region', { name: 'Supplements', exact: true });
-  const above = await slot.boundingBox(), bf = await pg.getByRole('button', { name: /^Breakfast/ }).first().boundingBox();
+  const above = await slot.boundingBox(), bf = await pg.getByRole('button', { name: 'Add to Breakfast' }).boundingBox();
   check('P2 it sits just above Breakfast', above && bf && above.y < bf.y && bf.y - above.y < 140, [above, bf]);
   await slot.getByRole('button').first().click(); await W();
   await pg.getByLabel('Add from a file').setInputFiles({ name: 'list.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(LIST)) }); await W(700);

@@ -44,7 +44,7 @@ const friends = async () => {
   await p3.locator('[data-tour=tab-intake]').click(); await W3(900);
   await p3.getByRole('button', { name: 'Add to Breakfast' }).click(); await W3(600); await p3.getByRole('tab', { name: 'Items' }).click(); await W3();
   t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine/).count() === 0);
-  await p3.locator('.fl button').first().click(); await W3(600);
+  await p3.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Close' }).click(); await W3(600);
   const soc = p3.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W3(700);
   await soc.getByRole('button', { name: /^Shared with You/ }).click(); await W3(500);
   t3.check('F2 Social lists who shares supplements with you', /Alex\s*Supplements/.test(await soc.innerText()), await soc.innerText()); await soc.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W3(900);

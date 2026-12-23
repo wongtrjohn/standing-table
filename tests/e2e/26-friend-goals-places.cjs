@@ -112,7 +112,7 @@ const spots = async () => {
   card = pg.getByRole('dialog', { name: 'Odette' });
   check('B9 one already on my wishlist says so; an unsafe link isn’t shown', /On your wishlist/.test(await card.innerText()) && await card.locator('a[href^="javascript"]').count() === 0);
   await card.getByRole('button', { name: 'Open in my journal' }).click(); await W(1000);
-  check('B10 …and opens my own page for it', /On your wishlist/.test(await pg.locator('body').innerText()) && await pg.getByRole('button', { name: /I went — log the visit/ }).count() === 1);
+  check('B10 …and opens my own page for it', /On your wishlist/.test(await pg.locator('body').innerText()) && await pg.getByRole('button', { name: /I went\. Log the visit/ }).count() === 1);
   check('no app errors (places)', !t.errs.length, t.errs); await t.b.close();
 };
 const sharing = async () => {
