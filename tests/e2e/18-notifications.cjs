@@ -78,7 +78,14 @@ const seedB = `(() => {
   c2('R4 the inbox lists them all, newest first', /Alex shared nutrition goals/.test(txt) && /Did you eat at Shiok Kitchen with Alex and Jamie\?/.test(txt) && /Alex invited you to “Brunch club”/.test(txt) && /Alex shared their daily summary with you/.test(txt), txt.slice(0, 500));
   await W2(600);
   let st = await d2(() => window.__db.notifications.map(n => [n.id, !!n.read_at, n.answer]));
-  c2('R5 opening the inbox marks them read; the two questions still wait for an answer', st.every(x => x[1]) && await p2.getByRole('button', { name: 'Notifications, 2 new' }).count() === 0, st);
+  c2('R5 opening the inbox marks them read', st.every(x => x[1]), st);
+  await t2.shot('181-seen-not-answered');
+  const red = await inbox.locator('div').filter({ has: p2.getByRole('button', { name: /See the visit: Did you eat at Shiok Kitchen/ }) }).evaluateAll(l => l.some(x => /1\.5px/.test(getComputedStyle(x).boxShadow) && /inset/.test(getComputedStyle(x).boxShadow)));
+  await p2.getByRole('button', { name: 'Close notifications' }).click(); await W2(600);
+  c2('R5b seen but not answered: no number on the bell, no dot on Home, and the question keeps its red border', red && await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1 && await p2.getByRole('button', { name: 'Home (new activity)' }).count() === 0, red);
+  await p2.evaluate(() => { window.dispatchEvent(new Event('focus')); }); await W2(800);
+  c2('R5c …and the number doesn’t come back', await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1);
+  await bell();
   // join a list
   await inbox.getByRole('button', { name: 'Join' }).click(); await W2(1500);
   st = await d2(() => ({ m: window.__db.shared_table_members.some(m => m.table_id === 't5' && m.user_id === 'me'), a: window.__db.notifications.find(n => n.id === 'n3').answer }));
