@@ -95,6 +95,7 @@
   .app-col button:not([style*="min-height"]):not([style^="height:"]):not([style*="; height:"]),.app-col a.kl{min-height:44px;}
   .fl-hit::after{content:"";position:absolute;inset:calc((100% - 44px)/2);}
   @media (max-width:359px){.fl-room{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}}
+  [style*="flex-direction: column"][style*="overflow-y: auto"]>*{flex-shrink:0;}
   .fl-nut{display:grid;grid-template-columns:22px minmax(0,1fr) 28px;gap:5px 7px;align-items:center;min-width:0;}
   .fl-nut>:nth-child(3){grid-column:1/3;}
   .fl-3l{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere;}
@@ -1906,7 +1907,7 @@ function AppHome({ places, name, resume, onResume, onDismissResume, onOpenLane, 
           ? <HomeFeature {...feature} />
           : (
             <div className="fade-up" style={{ border: '1px solid var(--line)', borderRadius: 18, padding: '28px 22px', textAlign: 'center', background: 'var(--card)' }}>
-              <div className="serif" style={{ fontSize: 26, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>Your first page is blank.</div>
+              <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.1 }}>Your first page is blank.</div>
               <div className="sans" style={{ fontSize: 16, color: 'var(--ink-2)', marginTop: 8 }}>Log a place you love, or one you are longing to try.</div>
               <button onClick={onLog} className="sans" style={{ marginTop: 18, background: 'var(--ink)', color: 'var(--paper)', border: 'none', borderRadius: 14, minHeight: 50, padding: '0 22px', fontSize: 16, fontWeight: 600, cursor: 'pointer' }}>Add a place</button>
             </div>
@@ -2352,7 +2353,7 @@ function AppWelcome({ onSamples, onFresh }) {
       alignItems: 'center', justifyContent: 'center', padding: '0 32px', textAlign: 'center',
     }}>
       <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-      <div className="serif" style={{ fontSize: 34, fontWeight: 580, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.05, marginTop: 8 }}>
+      <div className="serif" style={{ fontSize: 34, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.05, marginTop: 8 }}>
         Your table,<br />your verdicts.
       </div>
       <p className="sans" style={{ fontSize: 15, fontStyle: 'italic', color: 'var(--ink-2)', lineHeight: 1.3, maxWidth: 300, marginTop: 14, textWrap: 'pretty' }}>
@@ -3312,7 +3313,7 @@ function CloudError({ message, onRetry, onSignOut }) {
       alignItems: 'center', justifyContent: 'center', gap: 0, padding: '0 32px', textAlign: 'center',
     }}>
       <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-      <div className="serif" style={{ fontSize: 24, fontWeight: 560, color: 'var(--ink)', marginTop: 10, lineHeight: 1.15 }}>Something's stuck.</div>
+      <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', marginTop: 10, lineHeight: 1.15 }}>Something's stuck.</div>
       <p className="sans" style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.6, maxWidth: 300, marginTop: 12, textWrap: 'pretty' }}>{message}</p>
       <div style={{ display: 'flex', gap: 8, marginTop: 22 }}>
         <button onClick={onRetry} className="kl" style={{
@@ -3388,7 +3389,7 @@ function CloudSignIn() {
       alignItems: 'center', justifyContent: 'center', padding: '0 32px', textAlign: 'center',
     }}>
       <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table</window.KLabel>
-      <div className="serif" style={{ fontSize: 34, fontWeight: 580, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.05, marginTop: 8 }}>
+      <div className="serif" style={{ fontSize: 34, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.05, marginTop: 8 }}>
         Pull up<br />a chair.
       </div>
 
@@ -3477,7 +3478,7 @@ function SettingsSection({ title, blurb, children }) {
   return (
     <section style={{ marginTop: 34 }}>
       <div style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}>
-        <h2 className="serif" style={{ margin: 0, fontSize: 24, fontWeight: 500, color: 'var(--ink)' }}>{title}</h2>
+        <h2 className="serif" style={{ margin: 0, fontSize: 26, fontWeight: 700, color: 'var(--ink)' }}>{title}</h2>
       </div>
       {blurb && <p className="sans" style={{ fontSize: 15, color: 'var(--ink-2)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>{blurb}</p>}
       {children}
@@ -4095,7 +4096,7 @@ function LiveSearch({ onPick, onManual, onClose, start, been }) {
       {state === 'idle' && results.length === 0 && query.trim().length < 3 && (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 40 }}>
           <div style={{ textAlign: 'center', maxWidth: 260 }}>
-            <div className="serif" style={{ fontSize: 26, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.1 }}>Find the place</div>
+            <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.1 }}>Find the place</div>
             <p className="sans" style={{ fontSize: 16, color: 'var(--ink-2)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>
               {been ? 'Search by name, pick it, and you’re on to what you ate. The address and hours fill in from Google.' : 'Search for a restaurant, bar or café — its details, hours and map pin fill in from Google.'}
             </p>
@@ -4839,7 +4840,7 @@ function GuideView({ handle }) {
     <div className="fl sans" style={{ height: '100%', background: 'var(--paper)', display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, overflowY: 'auto', padding: '26px 22px 36px' }}>
         <window.KLabel style={{ color: 'var(--spot)' }}>The Standing Table · A Field Guide</window.KLabel>
-        <div className="serif" style={{ fontSize: 30, fontWeight: 580, color: 'var(--ink)', letterSpacing: '-0.015em', lineHeight: 1.05, marginTop: 7 }}>
+        <div className="serif" style={{ fontSize: 30, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.05, marginTop: 7 }}>
           {profile.name}'s table
         </div>
         <p className="sans" style={{ fontSize: 14, fontStyle: 'italic', color: 'var(--ink-2)', margin: '8px 0 0' }}>
@@ -5031,7 +5032,7 @@ function TablesSheet({ tables, onCreate, onJoin, onLeave, onClose }) {
           </div>
         </window.AFSection>
 
-        {msg && <div className="serif it fade-up" style={{ marginTop: 18, fontSize: 16, color: 'var(--spot-2)' }}>{msg}</div>}
+        {msg && <div className="sans fade-up" style={{ marginTop: 18, fontSize: 16, color: 'var(--spot-2)' }}>{msg}</div>}
 
         {(tables && tables.length > 0) && (
           <window.AFSection title="You're in">
@@ -7749,7 +7750,7 @@ function IntakeSetupNeeded({ onRetry }) {
   return (
     <div style={{ height: '100%', background: WM.bg, padding: '40px 24px', boxSizing: 'border-box', fontFamily: WM_SANS, color: WM.ink }}>
       {intakeKicker('Intake')}
-      <h1 style={{ fontFamily: WM_SERIF, fontWeight: 600, fontSize: 30, margin: '8px 0 10px' }}>One step before you start</h1>
+      <h1 style={{ fontFamily: WM_SERIF, fontWeight: 700, fontSize: 30, margin: '8px 0 10px' }}>One step before you start</h1>
       <p style={{ fontSize: 14.5, lineHeight: 1.55, color: WM.ink2 }}>The intake tracker needs a few new tables in your database. Open the Supabase SQL editor, paste in <strong>supabase/intake.sql</strong> from the repository, and run it once.</p>
       <WPill onClick={onRetry} style={{ marginTop: 14 }}>I’ve run it — try again</WPill>
     </div>
@@ -8724,7 +8725,7 @@ const suppTag = (t) => <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 6
 const suppLook = (med) => med ? { t: 'Medicines', icon: IP.medical, c: WM.honey2, bg: WM.honeyT } : { t: 'Supplements', icon: IP.capsule, c: WM.olive2, bg: WM.oliveT };
 function SuppHead({ med, n, small }) {
   const k = suppLook(med);
-  return <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 7, fontFamily: small ? WM_SANS : WM_SERIF, fontSize: small ? 12.5 : 19, fontWeight: 600, color: small ? k.c : WM.ink }}><span aria-hidden="true" style={{ width: small ? 20 : 26, height: small ? 20 : 26, borderRadius: 13, background: k.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={k.icon} size={small ? 12 : 15} c={k.c} sw={1.9} /></span>{k.t}{n != null && <span style={{ fontFamily: WM_SANS, fontSize: 14, fontWeight: 500, color: WM.ink3 }}>{n}</span>}</h3>;
+  return <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 7, fontFamily: WM_SANS, fontSize: small ? 15 : 18, fontWeight: 700, color: small ? k.c : WM.ink }}><span aria-hidden="true" style={{ width: small ? 20 : 26, height: small ? 20 : 26, borderRadius: 13, background: k.bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={k.icon} size={small ? 12 : 15} c={k.c} sw={1.9} /></span>{k.t}{n != null && <span style={{ fontFamily: WM_SANS, fontSize: 14, fontWeight: 500, color: WM.ink3 }}>{n}</span>}</h3>;
 }
 function SuppName({ p, sub }) {
   return (
@@ -11297,7 +11298,7 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore, embedded
       {onBack && !embedded && <WTop onBack={onBack} title="" />}
       {!embedded && <header style={{ padding: (onBack ? '0' : '22px') + ' 20px 6px', display: 'flex', flexDirection: 'column', gap: 4 }}>
         {intakeKicker(kicker)}
-        <h1 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 600, fontSize: 28, lineHeight: 1.1 }}>{first ? first + '’s food log' : 'Food log'}</h1>
+        <h1 style={{ margin: 0, fontFamily: WM_SERIF, fontWeight: 700, fontSize: 30, lineHeight: 1.1 }}>{first ? first + '’s food log' : 'Food log'}</h1>
         <span style={{ fontSize: 14, color: WM.ink2 }}>{range}</span>
       </header>}
       <div style={{ padding: (embedded ? '0' : '10px') + ' 16px 14px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
@@ -15642,7 +15643,7 @@ function MapSheet({ title, action, onAction, onClose, children, footer, closing,
       }}>
         <div style={{ width: 36, height: 4, borderRadius: 4, background: 'var(--line)', margin: '10px auto 0', flexShrink: 0 }} />
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', padding: '12px 22px 12px', borderBottom: '1px solid var(--line-2)', flexShrink: 0 }}>
-          <div className="serif" style={{ fontSize: 24, fontWeight: 500, color: 'var(--ink)' }}>{title}</div>
+          <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)' }}>{title}</div>
           {action && <button onClick={onAction} className="sans" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ink-2)', fontSize: 14, padding: 0, textDecoration: 'underline', textUnderlineOffset: 3, textDecorationColor: 'var(--line)' }}>{action}</button>}
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 22px 18px' }}>{children}</div>
@@ -15677,7 +15678,7 @@ function MapChoice({ options, value, onChange }) {
         const on = value === o.v;
         return (
           <button key={o.v} type="button" onClick={() => onChange(o.v)} aria-pressed={on} className="sans" style={{
-            fontSize: 14, padding: '7px 15px', borderRadius: 999, cursor: 'pointer',
+            fontSize: 14, minWidth: 44, padding: '7px 15px', borderRadius: 999, cursor: 'pointer',
             border: '1px solid ' + (on ? 'var(--ink)' : 'var(--line)'),
             background: on ? 'var(--ink)' : 'transparent', color: on ? 'var(--paper)' : 'var(--ink-2)',
           }}>{o.l}</button>
@@ -16020,7 +16021,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
         {state === 'empty' && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 36px', textAlign: 'center', background: 'var(--paper)' }}>
             <div style={{ maxWidth: 290 }}>
-              <div className="serif" style={{ fontSize: 26, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.15 }}>No pins yet</div>
+              <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.15 }}>No pins yet</div>
               <p className="sans" style={{ fontSize: 16, color: 'var(--ink-2)', lineHeight: 1.5, marginTop: 10 }}>A place lands on the map when you add it by searching for it, so its address comes with it.</p>
             </div>
           </div>
@@ -16028,7 +16029,7 @@ function MapTab({ user, places, lists, tables, onOpenPlace, onOpenTable }) {
         {mapDown && (
           <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', background: 'var(--paper)' }}>
             <div style={{ padding: '26px 20px 18px' }}>
-              <div className="serif" style={{ fontSize: 24, fontWeight: 500, color: 'var(--ink)', lineHeight: 1.15 }}>{state === 'auth' ? 'The map is switched off' : 'The map didn’t load'}</div>
+              <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.15 }}>{state === 'auth' ? 'The map is switched off' : 'The map didn’t load'}</div>
               {state === 'auth' ? (
                 <p className="sans" style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.6, marginTop: 8 }}>
                   Google won’t draw the map for this app right now. Usually that means billing is off for the Google Cloud project behind the map key, or the key doesn’t allow this site. Once that’s fixed the map comes back on its own. Your places are listed below in the meantime.
