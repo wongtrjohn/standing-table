@@ -47,6 +47,10 @@ Without it, Share shares the Daily summary until you stop, as before.
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
 most first, just as tapping a metric under the ring does.
 
+Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
+Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
+you were; an invite or goal set link still opens what it's for. The choice follows your account (`prefs.homeMode`).
+
 Staying up to date: closed and opened again, the app loads everything fresh, and as it opens it reads `version.json`
 (written by the build): if an older saved copy was what loaded, it loads itself again at once. Only minimised, it never
 reloads, so your place is kept: coming back quietly fetches a friend's latest summary, tries again any food picture that
@@ -218,7 +222,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, where the app opens, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

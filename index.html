@@ -510,6 +510,8 @@ function usePref(k, d) {
   React.useEffect(() => { PREF_STATE.subs.add(bump); return () => { PREF_STATE.subs.delete(bump); }; }, []);
   return [prefGet(k, d), React.useCallback((v) => prefSet(k, v), [k])];
 }
+// where the app opens: at Intake when your layout is "Your nutrition", else at Home
+function openingTab(owner) { return (!PREF_STATE.owner || PREF_STATE.owner === owner) && prefGet('homeMode', 'food') === 'nutrition' ? 'intake' : 'overview'; }
 
 const TOKENS = {
   paper:'#FBF6EC', paper2:'#F3EADB', card:'#FFFEFB',
@@ -1811,10 +1813,10 @@ function LayoutGlyph({ color = 'var(--ink-2)' }) {
     </svg>
   );
 }
-// what Home leads with
+// what Home leads with, and where the app opens (openingTab)
 const HOME_MODES = [
-  { k: 'food', title: 'Food reviews', line: 'Recent places, lists and your finest first; nutrition at the end' },
-  { k: 'nutrition', title: 'Your nutrition', line: 'Today’s intake first, then your places' },
+  { k: 'food', title: 'Food reviews', line: 'The app opens at Home. Recent places, lists and your finest first; nutrition at the end' },
+  { k: 'nutrition', title: 'Your nutrition', line: 'The app opens at Intake. Home has today’s intake first, then your places' },
 ];
 function HomeLayoutMenu({ mode, onPick, onClose }) {
   return (
@@ -16593,7 +16595,8 @@ function SignedApp({ user }) {
   const [profile, setProfile] = React.useState(null);
   const [tables, setTables] = React.useState([]);
   const [lists, setLists] = React.useState([]);
-  const [tab, setTab] = React.useState((back && back.tab) || 'overview');
+  const [tab, setTab] = React.useState(() => (back && back.tab) || openingTab(user.id));
+  const openedAt = React.useRef(back ? null : tab);    // the tab the app opened on, until you pick one
   const [chrome, setChrome] = React.useState(true);
   const [pendingPlace, setPendingPlace] = React.useState(null);
   const [pendingTable, setPendingTable] = React.useState(null);
@@ -16691,6 +16694,15 @@ function SignedApp({ user }) {
   };
 
   const tabRef = React.useRef(tab); tabRef.current = tab;
+  // on a new phone, or after changing the layout on another one, the layout arrives with your account
+  // a moment later: Intake opens then, unless you've already tapped something
+  React.useEffect(() => {
+    if (openedAt.current !== 'overview') return;
+    const stop = () => { PREF_STATE.subs.delete(late); window.removeEventListener('pointerdown', stop, true); window.removeEventListener('keydown', stop, true); };
+    const late = () => { if (openingTab(user.id) !== 'intake') return; stop(); if (tabRef.current === 'overview') { openedAt.current = 'intake'; setTab('intake'); } };
+    PREF_STATE.subs.add(late); window.addEventListener('pointerdown', stop, true); window.addEventListener('keydown', stop, true);
+    return stop;
+  }, [user.id]);
   const selectTab = (t) => { setChrome(true); setTab(t); };
   // remember non-overview locations so "Continue where you left off" can return
   React.useEffect(() => {
@@ -16701,9 +16713,11 @@ function SignedApp({ user }) {
   }, [tab]);
   // bottom-tab navigation: snapshot where we were when jumping to Overview
   const goTab = (t) => {
-    if (t === 'overview' && tab !== 'overview' && locRef.current && locRef.current.tab !== 'overview') {
+    // (not for the tab it opened on by itself: you didn't leave off there)
+    if (t === 'overview' && tab !== 'overview' && tab !== openedAt.current && locRef.current && locRef.current.tab !== 'overview') {
       setResume(locRef.current);
     }
+    openedAt.current = null;
     if (t === 'overview' && tab === 'overview') setHomeNonce(n => n + 1);
     selectTab(t);
   };
