@@ -210,6 +210,9 @@ servings, **Paste the label** (it fills the numbers as you paste) and every nutr
 bottom starts on, so next time it's one tap; switch it off to log it just this once. The same food with the same
 numbers stays one item, and Undo takes back both the food and an item it made.
 
+How much you had: tap the number between − and + and type any amount from 0.05 to 50 servings (0.8, 1.25, 1/3), on a
+food's own page before it's added, on the check page after a photo, and beside a food just added.
+
 **Add a meal** is at the top of Intake, and of Home when its layout is "Your nutrition": breakfast, lunch, dinner
 and snack, each with what's in it so far. The one for now is picked. Under it are one-tap foods (the same as
 yesterday while the meal is empty, your usuals, then what you save), search, a barcode, and a new food.

@@ -30,6 +30,18 @@ const { open } = require('./lib.cjs');
   check('L8 Try again puts it in', (await mine()).length === n0 + 1 && await btn('Try again').count() === 0);
   await btn('More Laksa').click(); await W(700);
   check('L9 the amount changes where it was added', (await mine()).slice(-1)[0].qty === 1.5, (await mine()).slice(-1)[0]);
+  // the number itself is a box: tap it and type any amount
+  const amt = log.getByLabel('Servings of Laksa'), last = async () => (await mine()).slice(-1)[0];
+  await amt.click(); check('Q1 tapped, it’s ready to type over', await amt.inputValue() === '1.5' && await amt.evaluate(e => e.selectionStart === 0 && e.selectionEnd === 3 && e.inputMode === 'decimal'));
+  await pg.keyboard.type('0.8'); await pg.keyboard.press('Enter'); await W(500);
+  let l = await last(); check('Q2 any amount can be typed, and its numbers follow', l.qty === 0.8 && Math.abs(l.n.kcal - l.base.kcal * 0.8) < 0.01 && await amt.inputValue() === '0.8', l);
+  await amt.click(); await pg.keyboard.type('2.25'); await W(1100); check('Q3 it’s saved when you stop typing, without leaving the box', (await last()).qty === 2.25, await last());
+  await btn('More Laksa').click(); await W(500); check('Q4 + goes on from what was typed', (await last()).qty === 2.75, await last());
+  await amt.click(); await pg.keyboard.type('100'); await W(1000); check('Q5 too much is marked, and isn’t saved', await amt.getAttribute('aria-invalid') === 'true' && (await last()).qty === 2.75, await last());
+  await pg.keyboard.press('Enter'); await W(500); check('Q6 …it goes back, and says why', await amt.inputValue() === '2.75' && /from 0\.05 to 50/.test(await pg.locator('body').innerText()));
+  await amt.click(); await pg.keyboard.type('1/3'); await pg.keyboard.press('Tab'); await W(500); check('Q7 a third is a third', (await last()).qty === 0.33 && await amt.inputValue() === '⅓', await last());
+  await amt.click(); await pg.keyboard.press('Backspace'); await pg.keyboard.press('Enter'); await W(500); check('Q8 emptied, it keeps what it had', (await last()).qty === 0.33 && await amt.inputValue() === '⅓');
+  await t.shot('390-any-amount');
   await t.done();
 
   // ── eating out, from the same button ──

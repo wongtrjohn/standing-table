@@ -77,6 +77,10 @@ Promise.all([
   check('C4 the other dish it could be is offered', await dish(1).getByRole('radio', { name: /^Mee rebus/ }).count() === 1);
   await dish(2).getByRole('radio', { name: 'Less (siu dai)' }).click(); await W(300);
   check('C5 “How sweet?” changes the drink', await dish(2).getByRole('radio', { name: /^Kopi siu dai/ }).getAttribute('aria-checked') === 'true' && (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.s) + ' kcal'), await addBtn.innerText());
+  const lots = dish(1).getByLabel(/^How many .* of Laksa$/);
+  await lots.fill('0.7'); await W(200);
+  check('C5a how much can be typed, and the total follows', (await addBtn.innerText()).includes(Math.round(hpb.l * 0.7 + hpb.s) + ' kcal'), await addBtn.innerText());
+  await t.shot('45-typed'); await lots.fill('1'); await lots.press('Enter');
   await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
   const n0 = (await mine()).length;
   await addBtn.click(); await W(1500);
