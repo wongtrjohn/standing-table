@@ -109,7 +109,7 @@
           if (!s.kept) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + fn } };
           if (fn === 'photo_ai_remember') { s.kept.unshift({ id: 'k' + Date.now(), at: new Date().toISOString(), image: a.p_photo, dishes: a.p_dishes, wrong: a.p_wrong, look: a.p_look }); return { data: true, error: null }; }
           if (fn === 'photo_ai_forget') { s.kept = a.p_id ? s.kept.filter(x => x.id !== a.p_id) : []; return { data: s.kept.length, error: null }; }
-          const l = s.kept.filter(x => !a.p_before || x.at < a.p_before); return { data: { total: s.kept.length, photos: l.slice(0, 12) }, error: null };
+          const l = s.kept.filter(x => !a.p_before || x.at < a.p_before); return { data: { total: s.kept.length, most: 300, each: 10, photos: l.slice(0, 12) }, error: null };
         }
         if (!s.owner) return { data: null, error: { message: 'Only the owner can change photo reading.' } };
         if (fn === 'photo_ai_let') { s.people = s.people.filter(x => x !== a.p_person).concat(a.p_on ? [a.p_person] : []); return { data: admin(), error: null }; }

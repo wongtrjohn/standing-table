@@ -14475,7 +14475,7 @@ Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, Noti
 // who may use it and how many are left today (supabase/photo_reading.sql), then asks the AI the owner
 // chose. Until both are set up, and for anyone not switched on, nothing of this shows.
 // PHOTO_WORDS: the notice's wording. Change the notice, add 1, and everyone is asked again.
-const PHOTO_WORDS = 2;
+const PHOTO_WORDS = 3;
 const PHOTO_ENGINES = {
   google: { to: 'Google', label: 'Google', cost: 'Free', secret: 'GEMINI_API_KEY', sent: 'On its free plan, Google may use it to improve its products, and people there may see it.', also: 'With a photo of food go the names of foods you often log, and up to 4 of your earlier food photos that look like it.' },
   claude: { to: 'Anthropic', label: 'Claude', cost: 'Paid', secret: 'ANTHROPIC_API_KEY', sent: 'Anthropic makes Claude, the AI that reads it. It says it doesn’t train its AI on photos sent this way, and deletes them within 30 days unless one is flagged for a safety check.', also: 'With a photo of food go the names of foods you often log, and the names you’ve corrected.' },
@@ -14681,7 +14681,7 @@ function PhotoNoticeText({ me }) {
       {part(IP.alert, 'AI can get it wrong.', 'It can misname a dish, misjudge a portion or misread a number. It can’t see oil, sugar or allergens. Check everything before you add it.')}
       {part(IP.medical, 'This isn’t medical advice.', 'Don’t use it to decide on medicine, insulin, allergies, or a diet your doctor or dietitian has set.')}
       {part(IP.camera, 'Your photo is sent to ' + e.to + '.', e.sent + ' ' + e.also + ' Keep out faces, names, medicine packs and anything private.')}
-      {part(IP.bookmark, 'It remembers, to get better.', 'When you add food from a photo, a small copy is kept in the app’s database with the names you picked, up to 200 of them. In the app, only you can see them, and you can delete them in your account.')}
+      {part(IP.bookmark, 'It remembers, to get better.', 'When you add food from a photo, a small copy is kept in the app’s database with the names you picked, up to 300 of them. In the app, only you can see them, and you can delete them in your account.')}
       {part(IP.user, 'You must be 18 or over.', 'If you aren’t, type your food in instead.')}
     </div>
   );
@@ -15033,7 +15033,7 @@ function PhotoKept({ uid, head, box, small }) {
     try {
       const { data, error } = await sb.rpc('photo_ai_kept', { p_before: before || null });
       if (error) { if (error.code === 'PGRST202') { setK('none'); return; } throw error; }
-      setK(o => ({ total: data.total, photos: before && o && o.photos ? o.photos.concat(data.photos) : data.photos }));
+      setK(o => ({ total: data.total, most: data.most, each: data.each, photos: before && o && o.photos ? o.photos.concat(data.photos) : data.photos }));
     } catch (e) { if (before) setErr('The rest didn’t load. Check your connection and try again.'); else setK('bad'); }
     finally { setBusy(false); }
   };
@@ -15041,7 +15041,7 @@ function PhotoKept({ uid, head, box, small }) {
   const forget = async (id) => {
     if (busy) return;
     setBusy(true); setErr(null); flHaptic('light');
-    try { const { data, error } = await sb.rpc('photo_ai_forget', { p_id: id || null }); if (error) throw error; setK(o => ({ total: data, photos: id ? o.photos.filter(x => x.id !== id) : [] })); setSure(false); }
+    try { const { data, error } = await sb.rpc('photo_ai_forget', { p_id: id || null }); if (error) throw error; setK(o => ({ ...o, total: data, photos: id ? o.photos.filter(x => x.id !== id) : [] })); setSure(false); }
     catch (e) { setErr('That wasn’t deleted. Check your connection and try again.'); }
     setBusy(false);
   };
@@ -15056,7 +15056,8 @@ function PhotoKept({ uid, head, box, small }) {
     {head('What it has learnt')}
     <div style={{ ...box, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
       {k === 'bad' ? <><AlertBox>What it remembers didn’t load. Check your connection.</AlertBox><WPill kind="soft" onClick={() => load()} style={{ minHeight: 44 }}>Try again</WPill></> : <>
-        <p style={{ ...small, margin: 0 }}>{!k.total ? 'Nothing yet. It learns each time you add food from a photo.' : k.total + (k.total === 1 ? ' photo' : ' photos') + ' with the names you picked. The ones most like your next photo help the AI name it. Only you can see them here. Delete any with a wrong name.'}</p>
+        <p style={{ ...small, margin: 0 }}>{!k.total ? 'Nothing yet. It learns each time you add food from a photo.' : k.total + (k.total === 1 ? ' photo' : ' photos') + ' with the names you picked. The ones most like your next photo help the AI name it. ' + (k.each ? 'It keeps the newest ' + k.each + ' of each dish. ' : '') + 'Only you can see them here. Delete any with a wrong name.'}</p>
+        {k.most > 0 && k.total >= k.most * 0.9 && <p role="note" style={{ margin: 0, padding: '10px 13px', borderRadius: 12, background: WM.peach2, fontSize: 15, lineHeight: 1.45 }}><strong>{(k.total >= k.most ? 'Full: ' : 'Nearly full: ') + k.total + ' of ' + k.most + '.'}</strong>{(k.total >= k.most ? ' The' : ' Once it’s full, the') + ' oldest photo goes each time you add a new one. It keeps learning, so there’s nothing you need to do.'}</p>}
         {err && <AlertBox>{err}</AlertBox>}
         {k.photos.length > 0 && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {k.photos.slice(0, show).map((p, i) => (
