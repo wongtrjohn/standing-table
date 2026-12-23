@@ -82,6 +82,10 @@ Promise.all([
   const num = (i, l) => dish(i).getByLabel(new RegExp('^' + l + ' in '));
   check('C5b step 2: how much, and the numbers of each to change', /Step 2 of 2/.test(await page.innerText()) && Math.round(+await num(1, 'Calories').inputValue()) === Math.round(hpb.l) && await num(2, 'Sugar').count() === 1 && (await addBtn.innerText()).includes(Math.round(hpb.l + hpb.s) + ' kcal'), [await page.innerText(), await addBtn.innerText()]);
   await t.shot('45-numbers');
+  const lots = dish(1).getByLabel(/^How many .* of Laksa$/);
+  await lots.fill('0.7'); await W(200);
+  check('C5a how much can be typed, and its numbers and the total follow', Math.abs(+await num(1, 'Calories').inputValue() - hpb.l * 0.7) < 1 && (await addBtn.innerText()).includes(Math.round(hpb.l * 0.7 + hpb.s) + ' kcal'), await addBtn.innerText());
+  await t.shot('45-typed'); await lots.fill('1'); await lots.press('Enter');
   await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
   check('C5c the numbers follow the amount', Math.abs(+await num(1, 'Calories').inputValue() - hpb.l / 2) < 1, await num(1, 'Calories').inputValue());
   const n0 = (await mine()).length;
