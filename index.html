@@ -5345,11 +5345,15 @@ const NUTS = [
     ['inositol', 'Inositol', 'Inositol', 'mg', 50, 'capsule'], ['lipoic', 'Alpha-lipoic acid', 'ALA', 'mg', 25, 'capsule'], ['mixtoc', 'Mixed tocopherols', 'Tocopherols', 'mg', 20, 'capsule'],
     ['quercetin', 'Quercetin', 'Quercetin', 'mg', 5, 'capsule'], ['lutein', 'Lutein', 'Lutein', 'mg', 10, 'eye'], ['zeaxanthin', 'Zeaxanthin', 'Zeaxanthin', 'µg', 2000, 'eye'],
     ['apigenin', 'Apigenin', 'Apigenin', 'mg', 5, 'capsule'], ['lycopene', 'Lycopene', 'Lycopene', 'mg', 1, 'capsule'],
+    ['collagen', 'Collagen', 'Collagen', 'mg', 2500, 'capsule'], ['hyaluronic', 'Hyaluronic acid', 'HA', 'mg', 120, 'capsule'], ['ceramide', 'Plant ceramides', 'Ceramides', 'mg', 30, 'capsule'],
+    ['proteoglycan', 'Proteoglycan', 'PG', 'mg', 20, 'capsule'], ['ergothioneine', 'Ergothioneine', 'EGT', 'mg', 25, 'capsule'], ['spermidine', 'Spermidine', 'Spermidine', 'mg', 0.9, 'capsule'],
+    ['akg', 'Alpha-ketoglutarate', 'AKG', 'mg', 1000, 'capsule'], ['exosome', 'Marine exosomes', 'Exosomes', 'mg', 20, 'capsule'],
+    ['sakura', 'Sakura extract', 'Sakura', 'mg', 150, 'capsule'], ['appleext', 'Apple extract', 'Apple extr.', 'mg', 300, 'capsule'],
   ].map(([k, label, short, u, goal, icon]) => ({ k, label, short, u, type: 'min', goal, icon, more: true })),
 ];
 // no health body sets a daily amount for these on their own, so a goal starts from a number
 // that's never called recommended
-const NO_REC = { boron: 1, fishoil: 1, epa: 1, dha: 1, inositol: 1, lipoic: 1, mixtoc: 1, quercetin: 1, lutein: 1, zeaxanthin: 1, apigenin: 1, lycopene: 1 };
+const NO_REC = { boron: 1, fishoil: 1, epa: 1, dha: 1, inositol: 1, lipoic: 1, mixtoc: 1, quercetin: 1, lutein: 1, zeaxanthin: 1, apigenin: 1, lycopene: 1, collagen: 1, hyaluronic: 1, ceramide: 1, proteoglycan: 1, ergothioneine: 1, spermidine: 1, akg: 1, exosome: 1, sakura: 1, appleext: 1 };
 const NUT = {};
 NUTS.forEach(n => { NUT[n.k] = n; });
 // Each headline nutrient's own colour, kept warm and muted to sit with the rest of the app.
@@ -5383,7 +5387,7 @@ function NutWell({ k, size = 22, style }) {
 // never breaks inside a word except these long ones, at a syllable with a hyphen (not every
 // phone hyphenates by itself). box(k) is the input, or the number to read; group(k), when
 // given, names each one for a screen reader in place of the input's own label.
-const NUT_BREAK = { satfat: 'Satu\u00ADrated fat', potassium: 'Potas\u00ADsium', magnesium: 'Magne\u00ADsium', phosphorus: 'Phos\u00ADphorus', manganese: 'Manga\u00ADnese', molybdenum: 'Molyb\u00ADdenum', epa: 'EPA', dha: 'DHA', mixtoc: 'Mixed tocoph\u00ADerols', zeaxanthin: 'Zeaxan\u00ADthin' };
+const NUT_BREAK = { satfat: 'Satu\u00ADrated fat', potassium: 'Potas\u00ADsium', magnesium: 'Magne\u00ADsium', phosphorus: 'Phos\u00ADphorus', manganese: 'Manga\u00ADnese', molybdenum: 'Molyb\u00ADdenum', epa: 'EPA', dha: 'DHA', mixtoc: 'Mixed tocoph\u00ADerols', zeaxanthin: 'Zeaxan\u00ADthin', hyaluronic: 'Hyalu\u00ADronic acid', proteoglycan: 'Proteo\u00ADglycan', ergothioneine: 'Ergothio\u00ADneine', spermidine: 'Spermi\u00ADdine', akg: 'Alpha-keto\u00ADglutarate' };
 // has(k): the food has a number for it. With has, the supplement-label nutrients it doesn't have
 // stay behind a button.
 // est: nutrients to mark ≈, worked out from the dish's ingredients rather than measured
@@ -5441,6 +5445,20 @@ const SRC = {
   efsaB6: ['EFSA: upper intake level for vitamin B6 (2023)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10189633/'],
   efsaAla: ['EFSA: alpha-lipoic acid and insulin autoimmune syndrome (2021)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8173454/'],
   efsaLyco: ['EFSA: lycopene as a food colour (2008)', 'https://www.efsa.europa.eu/en/press/news/080414'],
+  collagen26: ['Collagen peptides and skin: review of 35 trials (2026)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC13370842/'],
+  collagen25: ['Collagen and skin aging: 23 trials by who paid for them (2025)', 'https://pubmed.ncbi.nlm.nih.gov/40324552/'],
+  hyaluronic: ['Oral hyaluronic acid, 12-week trial (2021)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8308347/'],
+  ceramide17: ['Wheat ceramides, 60-day trial (2017)', 'https://doi.org/10.3390/cosmetics4040037'],
+  ceramide24: ['Wheat polar lipids and dry skin, 56-day trial (2024)', 'https://pubmed.ncbi.nlm.nih.gov/38100124/'],
+  efsaWheat: ['EFSA: wheat polar lipid extract and skin (2012)', 'https://doi.org/10.2903/j.efsa.2012.2773'],
+  proteoglycan: ['Salmon cartilage proteoglycan, 56-day trial (2025)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12231158/'],
+  efsaErgo: ['EFSA: safety of synthetic ergothioneine (2017)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7010164/'],
+  ergoSkin: ['Ergothioneine-rich mushroom and skin, 12-week trial (2024)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11182000/'],
+  spermidine: ['SmartAge: spermidine and memory, 12-month trial (2022)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9136623/'],
+  euNovel: ['European Union list of novel foods', 'https://eur-lex.europa.eu/eli/reg_impl/2017/2470/oj/eng'],
+  akg: ['ABLE: calcium AKG trial in Singapore, protocol (2023)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10643463/'],
+  sakura: ['Sakura and Rosa roxburghii extracts, 8-week trial (2025)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC12603679/'],
+  apple: ['Apple polyphenols and skin, 12-week trial (2020)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7231294/'],
   areds: ['US National Eye Institute: AREDS2 questions and answers', 'https://www.nei.nih.gov/eye-health-information/clinical-trials/age-related-eye-disease-studies-aredsareds2/aredsareds2-frequently-asked-questions'],
   efsaOmega: ['EFSA: safety of long-chain omega-3 fatty acids (2012)', 'https://www.efsa.europa.eu/en/press/news/120727'],
   efsaWater: ['EFSA water reference values', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4473081/table/Tab1'],
@@ -5519,6 +5537,7 @@ function nutRec(k, prof) {
 // why: plain-language summary of the evidence, by group; src: where it comes from
 const OMEGA_WHY = ['There’s no official amount for EPA or DHA alone. EFSA (Europe) gives 250 mg a day of the two together for healthy adults, so each starts at half of that: 125 mg.', 'Supplements: up to 5 g a day of EPA and DHA together is considered safe for adults (EFSA, US FDA). Ask your doctor first if you take blood thinners.'];
 const MIX_START = 'The goal starts at what one serving of a high-strength daily multivitamin has; change it to suit you.';
+const trialStart = (x) => 'No health body sets a daily amount. The goal starts at ' + x + '. That’s a study dose, not a recommendation.';
 const AREDS_WHY = ['Plant pigments that collect in the eye. No recommended amount is set.', 'The goals start at the doses in the US National Eye Institute’s AREDS2 study: 10 mg lutein with 2 mg (2,000 µg) zeaxanthin. That was for people who already had macular degeneration, not a general recommendation.'];
 // Singapore's limits: the most a supplement for adults may have per day, in each nutrient's own unit
 // (HSA Health Supplements Guidelines, Rev. 020, Jan 2026, tables 4 and 5). These come first in the app;
@@ -5570,6 +5589,16 @@ const NUT_INFO = {
   zeaxanthin: { kg: 'no', why: AREDS_WHY, src: [SRC.areds] },
   apigenin: { kg: 'no', why: ['A plant compound, not an essential nutrient, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
   lycopene: { kg: 'no', why: ['The red in tomatoes. Not an essential nutrient, so no recommended amount is set. ' + MIX_START, 'EFSA’s acceptable daily intake is up to 0.5 mg per kg of body weight, about 30 mg at 60 kg.'], src: [SRC.efsaLyco] },
+  collagen: { kg: 'no', why: [trialStart('2,500 mg, a common dose in skin trials (they ran from 500 mg to 10 g a day)'), 'A 2026 review of 35 trials found better skin moisture and stretch, but weak evidence on wrinkles. A 2025 review found no benefit in the trials that companies hadn’t paid for.', 'It’s a protein, but isn’t added to your protein here. It comes from fish, cattle or pigs, so check the source if you have an allergy or a food rule.'], src: [SRC.collagen26, SRC.collagen25] },
+  hyaluronic: { kg: 'no', why: [trialStart('120 mg, the dose in a 12-week skin trial of 40 adults'), 'Your body makes it. Labels may call it sodium hyaluronate.'], src: [SRC.hyaluronic] },
+  ceramide: { kg: 'no', why: [trialStart('30 mg, the powder dose in a small trial of a wheat extract; oils were tested at 70 mg or more'), 'It’s the weight of the ceramide ingredient on the label; the ceramides themselves are only part of it.', 'Europe’s food safety authority (EFSA, 2012) said the studies then didn’t show that wheat lipid extract keeps skin from drying out. The trials since were small.', 'Many are made from wheat. Ask your doctor first if you have a wheat allergy or coeliac disease.'], src: [SRC.ceramide17, SRC.ceramide24, SRC.efsaWheat] },
+  proteoglycan: { kg: 'no', why: [trialStart('20 mg, the dose in a 56-day skin trial of 66 adults'), 'Usually from salmon cartilage, so avoid it if you’re allergic to fish.'], src: [SRC.proteoglycan] },
+  ergothioneine: { kg: 'no', why: [trialStart('25 mg, the dose in a 12-week skin trial of 80 women'), 'Mushrooms are the main food source.', 'Europe’s safety review (EFSA) looked at supplements of up to 30 mg a day for adults, not counting pregnant or breastfeeding women.'], src: [SRC.efsaErgo, SRC.ergoSkin] },
+  spermidine: { kg: 'no', why: [trialStart('0.9 mg, the dose in a 12-month trial of 100 older adults, where it didn’t improve memory'), 'Food has it too: wheat germ, soybeans, mushrooms and aged cheese.', 'Europe allows up to 6 mg a day from wheat germ extract in supplements for adults, not in pregnancy or breastfeeding.', 'Some labels give the weight of spermidine trihydrochloride. A little over half of that (57%) is spermidine; the label’s number is what counts here.'], src: [SRC.spermidine, SRC.euNovel] },
+  akg: { kg: 'no', why: [trialStart('1,000 mg of calcium AKG, the dose in a six-month trial on ageing in Singapore'), 'Your body makes it. Most supplements use calcium AKG, so they add a little calcium too.'], src: [SRC.akg] },
+  exosome: { kg: 'no', why: ['No health body sets a daily amount, and we found no trials of taking sea-life ones by mouth. 20 mg is only a place to start.', 'Tiny particles released by cells, here from sea life. Check the source if you’re allergic to fish or shellfish.'], src: [SRC.driTable] },
+  sakura: { kg: 'no', why: [trialStart('150 mg, the dose in an 8-week skin trial of 60 women, who took it with another fruit extract'), 'By itself, the same amount didn’t change skin moisture or stretch in an earlier study. Extracts differ in strength.'], src: [SRC.sakura] },
+  appleext: { kg: 'no', why: [trialStart('300 mg, the lower dose in a 12-week trial of apple polyphenols in 65 women'), 'It limited darkening of the skin after UV light, and didn’t change skin moisture. Other apple extracts differ in strength.'], src: [SRC.apple] },
   fishoil: { kg: 'no', why: ['No health body sets a daily amount of fish oil. 1,000 mg, one ordinary capsule, is only a place to start.', 'What matters is the EPA and DHA in it, and that varies a lot between products, so those are the better ones to set a goal for.'], src: [ods('Omega-3', 'Omega3FattyAcids')] },
   epa: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
   dha: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
@@ -5692,7 +5721,7 @@ function goalStatus(v, g) {
 //   sg: Singapore's Nutrition Information Panel (HPB): energy, protein, fat, saturated fat,
 //       carbohydrate with sugar under it, dietary fibre, sodium. Singapore sets no order for
 //       vitamins and minerals, so they follow in the US order
-const LABEL_TAIL = ['vitd', 'calcium', 'iron', 'potassium', 'vita', 'vitc', 'vite', 'vitk', 'b1', 'b2', 'niacin', 'b6', 'folate', 'b12', 'biotin', 'panto', 'phosphorus', 'iodine', 'magnesium', 'zinc', 'selenium', 'copper', 'manganese', 'chromium', 'molybdenum', 'boron', 'fishoil', 'epa', 'dha', 'inositol', 'lipoic', 'mixtoc', 'quercetin', 'lutein', 'zeaxanthin', 'apigenin', 'lycopene', 'fluid'];
+const LABEL_TAIL = ['vitd', 'calcium', 'iron', 'potassium', 'vita', 'vitc', 'vite', 'vitk', 'b1', 'b2', 'niacin', 'b6', 'folate', 'b12', 'biotin', 'panto', 'phosphorus', 'iodine', 'magnesium', 'zinc', 'selenium', 'copper', 'manganese', 'chromium', 'molybdenum', 'boron', 'fishoil', 'epa', 'dha', 'inositol', 'lipoic', 'mixtoc', 'quercetin', 'lutein', 'zeaxanthin', 'apigenin', 'lycopene', 'collagen', 'hyaluronic', 'ceramide', 'proteoglycan', 'ergothioneine', 'spermidine', 'akg', 'exosome', 'sakura', 'appleext', 'fluid'];
 const LABEL_ORDERS = {
   us: ['kcal', 'fat', 'satfat', 'sodium', 'carbs', 'fiber', 'sugar', 'protein'].concat(LABEL_TAIL),
   sg: ['kcal', 'protein', 'fat', 'satfat', 'carbs', 'sugar', 'fiber', 'sodium'].concat(LABEL_TAIL),
@@ -8607,7 +8636,11 @@ function productSub(p) {
 // Works on label text from Live Text / Google Lens, a Google answer, a
 // manufacturer's table or a chat reply. One nutrient per line (or per
 // comma / semicolon chunk); every number on the line becomes a column.
+// an extract tracked by its own weight, not for something inside it
+const EXTRACT_SYN = [['sakura', /\b(?:sakura|cherry\s+blossom)\s+(?:flower\s+)?(?:extract|stem\s+cells?)\b/], ['appleext', /\bapple\s+(?:fruit\s+)?(?:extract|stem\s+cells?)\b/]];
 const LABEL_SYN = [
+  // before the minerals: "sodium hyaluronate" isn't sodium, nor "calcium alpha-ketoglutarate" calcium
+  ['hyaluronic', /(?:(?:sodium|potassium)\s+)?hyaluron/], ['akg', /^(?!.*(?:arginine|ornithine)).*?(?:ketoglutar|\bakg\b)/],
   ['satfat', /(?:^|[^a-z])saturat/], ['sugar', /sugar/], ['fiber', /fib(?:re|er)/], ['carbs', /carbohydrate|\bcarbs?\b/],
   ['fat', /\bfats?\b|\blipids?\b/], ['protein', /\bproteins?\b/], ['kcal', /\bkcal\b|calorie|\benergy\b/],
   ['sodium', /sodium/], ['salt', /\bsalt\b/], ['potassium', /potassium/], ['calcium', /calcium/],
@@ -8621,6 +8654,8 @@ const LABEL_SYN = [
   ['niacin', /niacin|nicotin|\bb\s*-?\s*3\b/], ['biotin', /biotin|\bb\s*-?\s*7\b/], ['panto', /pantothen|\bb\s*-?\s*5\b/], ['iodine', /\biodine\b/],
   ['selenium', /selenium/], ['chromium', /chromium/], ['molybdenum', /molybd/], ['boron', /\bboron\b/], ['inositol', /inositol/], ['lipoic', /lipoic/],
   ['quercetin', /quercetin/], ['lutein', /\blutein/], ['zeaxanthin', /zeaxanthin/], ['apigenin', /apigenin/], ['lycopene', /lycopene/],
+  ['collagen', /collagen/], ['ceramide', /ceramid|ceramosid/], ['proteoglycan', /prot[eo]{1,2}glycan/], ['ergothioneine', /ergothione|\begt\b/], ['spermidine', /spermidine/], ['exosome', /exosome/],
+  ...EXTRACT_SYN,
 ];
 const UNIT_RE = /(kcal|kj|mcg|µg|μg|ug|mg|g|iu)(?![a-z])/;
 function labelUnitFactor(from, k) {
@@ -8661,7 +8696,7 @@ function parseLabelText(text) {
       .replace(/[(\[][^)\]]*?(?=\s*\.{2,})/, ' ') // a name in brackets that carries on to the next line
       .replace(/^[^(\[]*[)\]]/, ' '); // …and the end of it
     // a blend's or an extract's weight isn't its ingredient's
-    if (/\b(blend|extract)\b/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
+    if (/\b(blend|extract)\b/.test(s) && !EXTRACT_SYN.some(([, re]) => re.test(s))) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
     if (/\btrans\b/.test(s)) { if (/\d/.test(s)) untracked.push(nameOf(raw)); return; }
     if (/per\s*100|serving size|servings per/.test(s) && !/\d\s*(kcal|kj|mg|mcg|µg|g)\b/.test(s.replace(/per\s*100\s*(g|ml)/g, ''))) return;
     // one number for EPA and DHA together can't be split between them
@@ -8984,8 +9019,10 @@ function SuppSetup({ intake, items, onDone }) {
   const dlg = React.useRef(null); useDialog(dlg, () => onDone(false), 6);
   const sp = suppsOf(intake.settings), mine = {}; suppNow(sp).forEach(p => { mine[suppKey(p)] = p; });
   const edit = items.length === 1 && !!items[0].id && !!(items[0].plans || []).length;
-  // one you already have is only asked about if it has no plan yet; a missing label picture is filled in
-  const list = items.map(p => p.id ? p : mine[suppKey(p)] ? { ...mine[suppKey(p)], img: p.img } : p);
+  // one you already have is only asked about if it has no plan yet; a missing label picture is filled in,
+  // and so are its numbers if it has none (a file can bring ones the app didn't track before)
+  const bare = (o, p) => !o.med && !p.med && !Object.keys(o.n || {}).length && Object.keys(p.n || {}).length > 0 && (!o.serving || o.serving === p.serving);
+  const list = items.map(p => { const o = !p.id && mine[suppKey(p)]; return !o ? p : { ...o, img: p.img, ...(bare(o, p) ? { fill: { n: p.n, serving: p.serving, note: p.note || o.note } } : {}) }; }), fills = list.filter(p => p.fill);
   const ask = list.filter(p => edit || !(p.plans || []).length), pics = intake.photosOk ? list.filter(p => p.img && !p.photo) : [];
   const [f, setF] = React.useState(() => ask.map(formFrom));
   const [mineRx, setMineRx] = React.useState(false); // a friend's medicine: is it yours too?
@@ -8993,7 +9030,7 @@ function SuppSetup({ intake, items, onDone }) {
   const [goals, setGoals] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const plans = f.map(x => planFrom(x, todayISO())), left = plans.filter(x => !x).length + (rx && !mineRx ? 1 : 0);
-  const gp = !edit && suppGoalPatch(intake.settings, suppTaking(sp).concat(list.filter((p, i) => { const a = ask.indexOf(p); return a < 0 || (f[a] || {}).often !== 'none'; })));
+  const gp = !edit && suppGoalPatch(intake.settings, suppTaking(sp).concat(list.filter((p, i) => { const a = ask.indexOf(p); return a < 0 || (f[a] || {}).often !== 'none'; }).map(p => ({ ...p, ...p.fill }))));
   const save = async () => {
     if (busy || left) return; setBusy(true);
     const up = {}; await Promise.all(pics.map(async p => { try { up[suppKey(p)] = await suppUpload(intake.uid, p.img); } catch (e) {} }));
@@ -9003,8 +9040,8 @@ function SuppSetup({ intake, items, onDone }) {
     const ok = await intake.saveSupps(x => {
       let its = x.items.slice();
       list.forEach((p, i) => {
-        const { img, by, key, ...own } = p, rest = by ? { ...own, photo: null, fromFriend: true } : own, a = ask.indexOf(p), at = its.findIndex(y => y.id === ids[i]);
-        let v = at >= 0 ? its[at] : { ...rest, id: ids[i] };
+        const { img, by, key, fill, ...own } = p, rest = by ? { ...own, photo: null, fromFriend: true } : own, a = ask.indexOf(p), at = its.findIndex(y => y.id === ids[i]);
+        let v = at >= 0 ? { ...its[at], ...fill } : { ...rest, id: ids[i] };
         if (a >= 0) v = putPlan(v, plans[a]);
         if (up[suppKey(p)] && !v.photo) v = { ...v, photo: up[suppKey(p)] };
         if (at >= 0) its[at] = v; else its.push(v);
@@ -9012,6 +9049,7 @@ function SuppSetup({ intake, items, onDone }) {
       return { ...x, items: its.slice(0, SUPP_MAX) };
     });
     if (ok && gp && goals) await intake.saveSettings(gp.patch);
+    if (ok) for (const { img, fill, ...p } of fills) { try { await intake.refreshSuppRow({ ...p, ...fill }); } catch (e) {} } // friends it’s shared with get them too
     if (!ok) removeMealPhotoFiles(Object.values(up));
     setBusy(false); if (ok) onDone(true);
   };
@@ -9032,7 +9070,7 @@ function SuppSetup({ intake, items, onDone }) {
             {p.med && f[i].often !== 'none' && <span style={{ fontSize: 14, color: WM.ink3 }}>As your doctor prescribed. You tick a medicine yourself each time; it’s never assumed taken.</span>}
           </section>
         ))}
-        {list.length > ask.length && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{list.filter(p => !ask.includes(p)).map(p => p.name).join(', ') + (list.length - ask.length === 1 ? ' is' : ' are') + ' already in your list.'}{pics.length ? ' Label pictures will be added.' : ''}</span>}
+        {list.length > ask.length && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{list.filter(p => !ask.includes(p)).map(p => p.name).join(', ') + (list.length - ask.length === 1 ? ' is' : ' are') + ' already in your list.'}{fills.length ? ' Missing numbers will be filled in.' : ''}{pics.length ? ' Label pictures will be added.' : ''}</span>}
         {rx && (
           <div style={{ background: WM.honeyT, borderRadius: 20, padding: 14 }}>
             <IntakeToggleRow title="My own doctor prescribed this to me" sub="Don’t start a medicine because a friend takes it. It, or their dose, may not be safe for you." on={mineRx} onChange={setMineRx} />
@@ -9046,7 +9084,7 @@ function SuppSetup({ intake, items, onDone }) {
         {intake.error && <span role="alert" style={{ fontSize: 14, color: WM.rose }}>{intake.error}</span>}
       </div>
       <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))' }}>
-        <WPill onClick={save} disabled={busy || left > 0} style={{ width: '100%' }}>{busy ? 'Saving…' : left ? (ask.length > 1 ? left + ' left to fill in' : plans[0] ? 'Confirm it’s prescribed to you' : 'Choose how often and how much') : edit ? 'Save from today' : ask.length || pics.length ? 'Save' : 'Done'}</WPill>
+        <WPill onClick={save} disabled={busy || left > 0} style={{ width: '100%' }}>{busy ? 'Saving…' : left ? (ask.length > 1 ? left + ' left to fill in' : plans[0] ? 'Confirm it’s prescribed to you' : 'Choose how often and how much') : edit ? 'Save from today' : ask.length || pics.length || fills.length ? 'Save' : 'Done'}</WPill>
       </div>
     </div>
   );
