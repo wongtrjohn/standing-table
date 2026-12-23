@@ -33,11 +33,24 @@ const { open } = require('./lib.cjs');
   await t.done();
 
   // ── eating out, from the same button ──
-  await openLog(); await btn(/^Log a visit to Burnt Ends|^Log a visit to .*Burnt Ends/).click().catch(() => {}); await W(1000);
+  await openLog();
+  const heads = log.locator('h2 button[aria-expanded]');
+  const names = await heads.allInnerTexts(), shut = await heads.evaluateAll(a => a.map(x => x.getAttribute('aria-expanded')));
+  check('L9a your usuals come first, then eating out, both shut', names.length === 2 && /^Your usual /.test(names[0]) && /^Eating out\?/.test(names[1]) && shut.join() === 'false,false' && await btn(/^Somewhere new/).count() === 0, { names, shut });
+  await t.shot('391-log-shut');
+  await t.fold('Your usual ');
+  check('L9b a tap shows your usuals, and only those', await log.getByRole('region', { name: /^Your usual / }).getByRole('button', { name: /^Add / }).count() > 0 && await btn(/^Somewhere new/).count() === 0);
+  await t.fold('Eating out?'); await t.shot('392-log-open');
+  check('L9c a tap shows places to eat out', await btn(/^Somewhere new/).count() === 1);
+  await heads.first().click(); await W(300);
+  check('L9d another tap shuts it', await log.getByRole('region', { name: /^Your usual / }).getByRole('button', { name: /^Add / }).count() === 0);
+  await btn(/^Log a visit to Burnt Ends|^Log a visit to .*Burnt Ends/).click().catch(() => {}); await W(1000);
   check('L10 a place opens its slip', await pg.getByLabel('Dish name').count() === 1 && /Burnt Ends/.test(await pg.locator('h1').last().innerText()));
   await pg.getByRole('radio', { name: 'Snack' }).click(); await t.dish('Brisket'); await W(500);
   await btn('Close, keeping the draft').click(); await W(900); 
   await openLog();
+  check('L10a an unfinished slip shows before you open “Eating out?”', /Burnt Ends isn’t finished yet/.test(await log.innerText()));
+  await t.fold('Eating out?');
   check('L11 a slip you left is first under “Eating out?”, to finish', await btn(/^Finish your visit to Burnt Ends/).count() === 1);
   await btn(/^Finish your visit to Burnt Ends/).click(); await W(1000);
   check('L12 …with what you had put down', await btn(/^Change Brisket/).count() === 1);

@@ -177,8 +177,9 @@ numbers stays one item, and Undo takes back both the food and an item it made.
 and snack, each with what's in it so far. The one for now is picked. Under it are one-tap foods (the same as
 yesterday while the meal is empty, your usuals, then what you save), search, a barcode, and a new food.
 
-If a save fails, the food stays on the screen with Try again. Under "Eating out?" are slips you
-haven't finished, then the places you've been to lately; tapping one opens its slip.
+If a save fails, the food stays on the screen with Try again. Below the search are two headings that open
+with a tap. **Your usual dinners** (or whichever meal is picked) has foods to add in one tap. **Eating out?** has
+slips you haven't finished, then the places you've been to lately; tapping one opens its slip.
 
 A visit is **one slip**: the meal, who came, the dishes, the score, a line to remember it by, and the bill,
 photos and shares folded at the end. Dishes match the Health Promotion Board's list as you type, and you
