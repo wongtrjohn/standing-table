@@ -8,7 +8,7 @@
 -- names you settled on. With your next photo, the function looks up the most alike of them and
 -- shows those to the AI with their right names, and tells it which names you've had to correct.
 --
--- What is kept, for each person: up to 200 small photos (the oldest go first), the names, what the
+-- What is kept, for each person: small photos (the 10 newest of each dish, and 300 in all; the oldest go first), the names, what the
 -- AI had said, and "look", the numbers that say what the photo looks like. Each person's is theirs
 -- only: nobody else can read it through the app, the owner of photo reading included. They can see
 -- and delete it in the app (your account → Photo reading). It's all deleted if the owner switches
@@ -70,8 +70,15 @@ begin
   else p_look := null; end if;
 
   insert into public.photo_ai_memory (person, photo, dishes, wrong, look) values (me, pic, ds, ws, p_look);
+  -- 10 of each dish: a photo goes once it's not among the 10 newest of any dish in it, so one with a
+  -- dish you rarely have stays. Then 300 in all.
+  delete from public.photo_ai_memory where person = me and id not in (
+    select id from (
+      select id, row_number() over (partition by dish order by at desc, id) as nth
+      from (select distinct m.id, m.at, lower(d->>'name') as dish from public.photo_ai_memory m, jsonb_array_elements(m.dishes) d where m.person = me) x) y
+    where nth <= 10);
   delete from public.photo_ai_memory where person = me and id not in
-    (select id from public.photo_ai_memory where person = me order by at desc, id limit 200);
+    (select id from public.photo_ai_memory where person = me order by at desc, id limit 300);
   return true;
 exception when invalid_parameter_value then return false; -- not base64
 end $$;
@@ -106,11 +113,13 @@ begin
 end $$;
 
 -- ── see them, and delete them ────────────────────────────────────────────
--- 12 at a time, newest first; p_before: the "at" of the last one you have
+-- 12 at a time, newest first; p_before: the "at" of the last one you have. most: how many it holds,
+-- and each: how many of one dish. They're the same numbers as in photo_ai_remember above, for the app to show.
 create or replace function public.photo_ai_kept(p_before timestamptz default null) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'total', (select count(*) from public.photo_ai_memory where person = auth.uid()),
+    'most', 300, 'each', 10,
     'photos', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'at', at, 'image', replace(encode(photo, 'base64'), E'\n', ''), 'dishes', dishes, 'wrong', wrong) order by at desc)
       from (select * from public.photo_ai_memory where person = auth.uid() and (p_before is null or at < p_before) order by at desc limit 12) t), '[]'::jsonb));
 $$;
@@ -138,4 +147,4 @@ revoke all on function public.photo_ai_learns(uuid), public.photo_ai_forget_them
   public.photo_ai_kept(timestamptz), public.photo_ai_forget(uuid) from public, anon, authenticated;
 grant execute on function public.photo_ai_remember(text, jsonb, jsonb, real[]), public.photo_ai_recall(real[]), public.photo_ai_kept(timestamptz), public.photo_ai_forget(uuid) to authenticated;
 
-select 'Photo memory is ready. Next: paste the newest read-photo function.' as done;
+select 'Photo memory is ready: up to 300 photos each, the 10 newest of each dish.' as done;
