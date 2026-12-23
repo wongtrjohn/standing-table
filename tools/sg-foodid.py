@@ -4,6 +4,8 @@
   python3 tools/sg-foodid.py fetch  <dir>   # list + details from the SG FoodID API, into <dir>
   python3 tools/sg-foodid.py build  <dir>   # writes sg-foods.json from <dir>/details.json
 
+Then fill-micros.py (minerals HPB has no value for) and everyday-foods.py (fruit, meat, eggs…) add to that file.
+
 Only foods and drinks sold ready to eat are kept: cooked dishes, set meals,
 breads, local snacks and kueh, pastries, desserts and drinks. Raw ingredients,
 sauces, cooking oils, biscuits, cakes, alcohol and plain water are left out.
@@ -24,6 +26,9 @@ SKIP_SUB = {'Flour', 'Rice', 'Noodles and pasta', 'Other grains', 'Beef', 'Mutto
   'Sugars and syrups', 'Baking ingredients', 'Others', 'Wine', '0% Alcohol drinks', 'Beer and cider', 'Other alcoholic drinks',
   'Spirits and liquors', 'Water', 'Flavoured water', 'Cakes'}
 
+# fresh fruit USDA has no values for (the rest are in everyday-foods.txt)
+FRUIT = {'Chiku', 'Dragonfruit', 'Mangosteen', 'Rambutan', 'Langsat', 'Salak', 'Kedondong', 'Belimbi', 'Water apple', 'Loquat', 'Mulberry', 'Tamarillo'}
+
 # the app's sections, by SG FoodID subgroup
 CAT = {
   'Rice-based dishes': 'rice', 'Noodle/Pasta-based dishes': 'noodles',
@@ -32,7 +37,10 @@ CAT = {
   'Local ethnic snacks': 'snacks', 'Pancakes, waffles and dough-based snacks': 'snacks', 'Pies and pastries': 'snacks', 'Seasonal items': 'snacks',
   'Soup desserts': 'desserts', 'Jellies and puddings': 'desserts', 'Other desserts': 'desserts', 'Ice confections': 'desserts', 'Fruit-based dishes': 'desserts',
 }
+def skipped(d): return bool(d.get('_off')) or (d['_sub'] in SKIP_SUB and not (d['_sub'] == 'Fresh fruit' and d['name'].strip() in FRUIT))
+
 def cat_of(d):
+    if d['_sub'] == 'Fresh fruit': return 'fruit'
     if d.get('category') == 'Drink' or d.get('_grp') in DRINK_GROUPS: return 'drinks'
     return CAT.get(d['_sub'], 'sides')
 DRINK_GROUPS = {'Alcoholic drinks', 'Dairy, soy and cultured milks', 'Juices and cordials', 'Malted, chocolate and cereal drinks',
@@ -42,8 +50,21 @@ DRINK_GROUPS = {'Alcoholic drinks', 'Dairy, soy and cultured milks', 'Juices and
 KEYS = [('kcal', 'energy', 1), ('protein', 'protein', 1), ('fat', 'fat', 1), ('satfat', 'saturatedFat', 1), ('carbs', 'carbohydrate', 1),
   ('sugar', 'sugar', 1), ('fiber', 'dietaryFibre', 1), ('sodium', 'sodium', 1), ('potassium', 'potassium', 1), ('calcium', 'calcium', 1),
   ('iron', 'iron', 1), ('vitc', 'vitC', 1), ('vita', 'vitA', 1), ('vitd', 'vitD', 1 / 40), ('vitk', 'vitK', 1), ('b6', 'vitB6', 1),
-  ('b12', 'vitB12', 1), ('phosphorus', 'phosphorus', 1), ('zinc', 'zinc', 1)]
+  ('b12', 'vitB12', 1), ('phosphorus', 'phosphorus', 1), ('zinc', 'zinc', 1), ('vite', 'vitE', 1),
+  ('b1', 'thiamine', 1), ('b2', 'riboflavin', 1), ('selenium', 'selenium', 1)]
 SRC = {'Lab Analysis': 'L', 'Derived': 'D', 'Borrowed': 'B', 'NIP': 'N'}
+
+# slips in SG FoodID's own records, put right (per 100 g)
+FIX = {
+  'F09010003': {'calcium': 34, 'iron': 1},       # baked beans: the two are swapped (1 and 34)
+  'D09020040': {'energy': 13, 'protein': 0},     # packaged green tea: its 12.8 kcal is down as protein, and 100 as energy
+  'F06100048': {'energy': 242},                  # sweet and sour luncheon meat: 581, but its protein, fat and carbohydrate come to 242
+  'F11090014': {'energy': 188},                  # fried taro puff: 405, but they come to 188
+}
+def fixed(r):
+    for k, v in FIX.get(r['crId'], {}).items():
+        r['baseFoodNutrients'][k] = v; r['calculatedFoodNutrients'][k] = round(v * r['defaultWeight'] / 100, 2)
+    return r
 
 def get(path, params=None):
     u = API + path + ('?' + urllib.parse.urlencode(params) if params else '')
@@ -65,7 +86,7 @@ def fetch(d):
                 if len(r) < 25: break
                 p += 1
     json.dump(list(allf.values()), open(d + '/all_list.json', 'w'))
-    want = [x for x in allf.values() if x['_sub'] not in SKIP_SUB and not x.get('isDeactivated')]
+    want = [x for x in allf.values() if not skipped({**x, '_off': x.get('isDeactivated')})]
     out = d + '/details.json'; done = json.load(open(out)) if os.path.exists(out) else {}
     for i, x in enumerate(want):
         if x['crId'] in done: continue
@@ -87,10 +108,12 @@ def build(d, out):
     D = json.load(open(d + '/details.json'))
     items = []
     for c, x in sorted(D.items(), key=lambda kv: kv[1]['name'].lower()):
-        if x['_sub'] in SKIP_SUB: continue
+        if skipped(x): continue
+        fixed(x)
         nut = x.get('calculatedFoodNutrients') or {}
         g = x.get('defaultWeight')
         if not g or nut.get('energy') in (None, -1): continue
+        if x['_sub'] == 'Fresh fruit': g *= (x.get('ediblePortion') or 100) / 100   # the values leave out peel and seeds, so the weight does too
         vals = []
         for k, src, f in KEYS:
             v = nut.get(src)

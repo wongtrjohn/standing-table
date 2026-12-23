@@ -1,0 +1,185 @@
+# Everyday foods: what tools/everyday-foods.py puts in sg-foods.json, with USDA numbers.
+# section|name|other words to find it by|portion|grams (the part you eat)|USDA NDB number
+fruit|Banana|pisang cavendish|1 medium, peeled|118|09040
+fruit|Banana, small|pisang mas del monte mini|1 small, peeled|81|09040
+fruit|Apple, with skin|fuji gala red green|1 medium|182|09003
+fruit|Orange|navel sunkist|1 medium, peeled|131|09200
+fruit|Mandarin orange|tangerine clementine|1 medium, peeled|88|09218
+fruit|Pear|packham green|1 medium|178|09252
+fruit|Asian pear|chinese pear nashi korean|1 small|122|09340
+fruit|Papaya||1 slice|140|09226
+fruit|Watermelon||1 wedge|280|09326
+fruit|Rock melon|cantaloupe melon|1 cup, cubes|160|09181
+fruit|Honeydew|melon|1 cup, cubes|170|09184
+fruit|Pineapple|nanas|1 cup, chunks|165|09266
+fruit|Mango|mangga|1 cup, pieces|165|09176
+fruit|Grapes|red green seedless|1 cup|151|09132
+fruit|Strawberries|strawberry|1 cup|144|09316
+fruit|Blueberries|blueberry|1 cup|148|09050
+fruit|Raspberries|raspberry|1 cup|123|09302
+fruit|Blackberries|blackberry|1 cup|144|09042
+fruit|Cherries|cherry|1 cup, pitted|138|09070
+fruit|Kiwi, green|kiwifruit|1 fruit, peeled|69|09148
+fruit|Kiwi, golden|kiwifruit gold sungold|1 fruit, peeled|81|09520
+fruit|Guava|jambu|1 cup, pieces|165|09139
+fruit|Durian|mao shan wang d24|100 g flesh|100|09422
+fruit|Jackfruit|nangka|1 cup, pieces|165|09144
+fruit|Longan||20 fruits, peeled|64|09172
+fruit|Lychee|litchi|10 fruits, peeled|96|09164
+fruit|Pomelo|pummelo|1 cup, sections|190|09295
+fruit|Grapefruit||½ fruit|123|09112
+fruit|Starfruit|carambola|1 medium|91|09060
+fruit|Custard apple|sugar apple srikaya|1 fruit, flesh|155|09321
+fruit|Soursop|durian belanda|1 cup, pulp|225|09315
+fruit|Persimmon|kaki|1 fruit|168|09263
+fruit|Passion fruit||2 fruits, pulp|36|09231
+fruit|Plum||1 fruit|66|09279
+fruit|Peach||1 medium|150|09236
+fruit|Nectarine||1 medium|142|09191
+fruit|Apricot||2 fruits|70|09021
+fruit|Pomegranate|seeds arils|½ cup, seeds|87|09286
+fruit|Fig, fresh||2 medium|100|09089
+fruit|Avocado||½ fruit|100|09037
+fruit|Lemon juice||1 tablespoon|15|09152
+fruit|Dates, medjool|kurma date|2 dates|48|09421
+fruit|Raisins|raisin dried grapes|1 small box|43|09298
+fruit|Prunes|dried plum|5 prunes|48|09291
+fruit|Dried cranberries|cranberry sweetened|¼ cup|40|09079
+fruit|Broccoli, boiled|cooked steamed|1 cup|156|11091
+fruit|Cauliflower, boiled|cooked steamed|1 cup|124|11136
+fruit|Carrot, boiled|cooked carrots|½ cup, sliced|78|11125
+fruit|Carrot, raw|carrots|1 medium|61|11124
+fruit|Cabbage, boiled|cooked|1 cup|150|11110
+fruit|Napa cabbage, cooked|wong bok wongbok chinese|1 cup|109|11120
+fruit|Bok choy, boiled|pak choi xiao bai cai cooked nai bai|1 cup|170|11117
+fruit|Kai lan, cooked|chinese broccoli kailan|1 cup|88|11969
+fruit|Kangkong, boiled|water spinach kang kong cooked|1 cup|98|11504
+fruit|Spinach, boiled|cooked|1 cup|180|11458
+fruit|Spinach, raw|baby spinach|1 cup|30|11457
+fruit|Chinese spinach, boiled|amaranth bayam|1 cup|132|11004
+fruit|Kai choy, boiled|mustard greens gai choy|1 cup|140|11271
+fruit|Sweet potato leaves, steamed|fan shu ye|1 cup|64|11506
+fruit|Watercress, raw||1 cup|34|11591
+fruit|Kale, boiled|cooked|1 cup|130|11234
+fruit|Lettuce, romaine|cos salad|1 cup, shredded|47|11251
+fruit|Lettuce, iceberg|salad|1 cup, shredded|72|11252
+fruit|Cucumber|with peel|½ cup, sliced|52|11205
+fruit|Tomato|red|1 medium|123|11529
+fruit|Cherry tomatoes|cherry tomato|1 cup|149|11529
+fruit|Beansprouts, boiled|bean sprouts tau geh mung|1 cup|124|11044
+fruit|French beans, boiled|green beans string|1 cup|125|11053
+fruit|Long beans, boiled|yardlong|1 cup|104|11200
+fruit|Green peas, boiled|pea|½ cup|80|11305
+fruit|Snow peas, boiled|sugar snap pea|1 cup|160|11301
+fruit|Lady's finger, boiled|okra ladies finger bendi|½ cup, sliced|80|11279
+fruit|Eggplant, boiled|brinjal aubergine|1 cup, cubes|99|11210
+fruit|Bitter gourd, boiled|bittermelon peria|1 cup|124|11025
+fruit|Winter melon, boiled|wintermelon dong gua|1 cup, cubes|175|11594
+fruit|Pumpkin, boiled|cooked|1 cup, mashed|245|11423
+fruit|Asparagus, boiled|cooked|½ cup|90|11012
+fruit|Celery, raw||1 cup, chopped|101|11143
+fruit|Bell pepper, red, raw|capsicum|1 medium|119|11821
+fruit|Bell pepper, green, raw|capsicum|1 medium|119|11333
+fruit|Onion, cooked|onions|½ cup|105|11283
+fruit|Radish, white, boiled|daikon chinese radish lobak|1 cup, sliced|147|11431
+fruit|Beetroot, boiled|beet|½ cup, sliced|85|11081
+fruit|Zucchini, boiled|courgette|1 cup, sliced|180|11478
+fruit|Sweet corn, boiled|corn on the cob maize|1 medium ear|103|11168
+fruit|Potato, boiled|without skin|1 medium|167|11367
+fruit|Potato, baked with skin|jacket|1 medium|173|11674
+fruit|Sweet potato, boiled|orange without skin|1 medium|151|11510
+fruit|Sweet potato, baked in skin|orange roasted|1 medium|114|11508
+fruit|Yam, boiled|taro cooked|1 cup, sliced|132|11519
+fruit|Lotus root, boiled||½ cup|60|11255
+fruit|Button mushrooms, boiled|white mushroom|½ cup|78|11261
+fruit|Shiitake mushrooms, cooked|mushroom|½ cup|73|11269
+fruit|Enoki mushrooms, raw|mushroom|1 cup|65|11950
+fruit|Seaweed, nori|laver dried sheets|1 cup raw|26|11446
+basics|White rice, cooked|jasmine plain steamed nasi putih|1 bowl|200|20445
+basics|Brown rice, cooked|long grain|1 bowl|200|20037
+basics|Oats, cooked in water|oatmeal porridge|1 cup|234|08121
+basics|Rolled oats, dry|oatmeal quaker|½ cup|40|20038
+basics|Quinoa, cooked||1 cup|185|20137
+basics|Pasta, cooked|spaghetti macaroni|1 cup|140|20421
+basics|Egg noodles, cooked|mee|1 cup|160|20410
+basics|Rice noodles, cooked|kway teow bee hoon|1 cup|176|20134
+basics|Soba noodles, cooked|buckwheat japanese|1 cup|114|20115
+basics|Chicken breast, no skin, roasted|cooked grilled|1 palm-sized piece|100|05064
+basics|Chicken breast, with skin, roasted|cooked|1 palm-sized piece|100|05060
+basics|Chicken thigh, no skin, roasted|cooked|1 thigh|100|05098
+basics|Chicken drumstick, no skin, roasted|cooked leg|1 drumstick|44|05073
+basics|Chicken wing, with skin, roasted|cooked|1 wing|34|05103
+basics|Turkey breast, roasted|cooked|1 palm-sized piece|100|05186
+basics|Duck, no skin, roasted|cooked|1 palm-sized piece|100|05142
+basics|Pork loin, lean, roasted|cooked|1 palm-sized piece|100|10027
+basics|Minced pork, cooked|ground|1 palm-sized piece|85|10220
+basics|Bacon, cooked|fried streaky|2 slices|16|10862
+basics|Beef, sirloin steak, lean, grilled|cooked|1 palm-sized piece|100|13454
+basics|Minced beef, cooked|ground beef 85% lean patty|1 patty|85|23568
+basics|Lamb leg, lean, roasted|mutton cooked|1 palm-sized piece|100|17014
+basics|Egg, hard-boiled|boiled chicken|1 large|50|01129
+basics|Egg, fried|sunny side up|1 large|46|01128
+basics|Egg, poached|soft boiled half|1 large|50|01131
+basics|Egg, scrambled|with milk|1 large|61|01132
+basics|Egg white|whites raw|1 large|33|01124
+basics|Quail eggs, raw|egg|5 eggs|45|01140
+basics|Salmon, Atlantic, farmed, cooked|baked grilled|1 fillet|100|15237
+basics|Salmon, Atlantic, farmed, raw|sashimi|5 slices|75|15236
+basics|Mackerel, Spanish, cooked|batang tenggiri|1 fillet|100|15052
+basics|Tuna, canned in water, drained|light|1 small can|100|15121
+basics|Sardines, canned in oil, drained|sardine|1 small can|92|15088
+basics|Cod, Atlantic, cooked|baked|1 fillet|100|15016
+basics|Tilapia, cooked|baked|1 fillet|87|15262
+basics|Sea bass, cooked|barramundi siakap baked|1 fillet|101|15092
+basics|Snapper, cooked|ang ko li baked|1 fillet|100|15102
+basics|Prawns, cooked|shrimp boiled|6 large|85|15151
+basics|Squid, fried|sotong cuttlefish|1 serving|85|15176
+basics|Mussels, cooked|steamed|1 serving|85|15165
+basics|Oysters, cooked|steamed oyster pacific|3 medium|75|15231
+basics|Crab, blue, cooked|steamed|1 serving|85|15140
+basics|Firm tofu|taukwa tau kwa beancurd|½ block|126|16126
+basics|Soft tofu|silken beancurd|1 piece|120|16127
+basics|Tempeh|tempe soy|1 serving|100|16114
+basics|Edamame, boiled|soybeans green|½ cup, shelled|78|11212
+basics|Chickpeas, boiled|garbanzo kacang putih|½ cup|82|16057
+basics|Lentils, boiled|dhal dal|½ cup|99|16070
+basics|Kidney beans, boiled||½ cup|89|16033
+basics|Black beans, boiled||½ cup|86|16015
+basics|Baked beans, canned||½ cup|127|16006
+basics|Milk, full cream|whole fresh|1 cup|244|01211
+basics|Milk, low fat|1%|1 cup|244|01175
+basics|Milk, skimmed|fat free nonfat|1 cup|245|01151
+basics|Yoghurt, plain, full fat|yogurt|1 tub|170|01116
+basics|Yoghurt, plain, low fat|yogurt|1 tub|170|01117
+basics|Greek yoghurt, plain, non-fat|yogurt fat free|1 tub|170|01256
+basics|Cheddar cheese||1 slice|28|01009
+basics|Mozzarella cheese|part skim|1 slice|28|01028
+basics|Cottage cheese|low fat 2%|½ cup|113|01015
+basics|Parmesan cheese, grated||1 tablespoon|5|01032
+basics|Butter, salted||1 tablespoon|14|01001
+basics|Olive oil|extra virgin|1 tablespoon|13.5|04053
+basics|Peanut butter, smooth||2 tablespoons|32|16098
+basics|Almonds|almond nuts|1 handful (23)|28|12061
+basics|Cashews, roasted|cashew nuts|1 handful|28|12085
+basics|Walnuts|walnut nuts|1 handful|28|12155
+basics|Pistachios, roasted|pistachio nuts|1 handful|28|12652
+basics|Macadamias|macadamia nuts|1 handful|28|12131
+basics|Hazelnuts|hazelnut nuts|1 handful|28|12120
+basics|Brazil nuts|nuts|2 nuts|10|12078
+basics|Peanuts, roasted, unsalted|peanut nuts groundnut|1 handful|28|16390
+basics|Pumpkin seeds|pepitas kernels|1 handful|28|12014
+basics|Sunflower seeds, roasted|kernels|1 handful|28|12037
+basics|Chia seeds||1 tablespoon|12|12006
+basics|Flaxseed, ground|linseed|1 tablespoon|7|12220
+basics|Honey||1 tablespoon|21|19296
+basics|White sugar|granulated|1 teaspoon|4|19335
+basics|Dark chocolate, 70–85%|cocoa|3 squares|28|19904
+basics|Milk chocolate||1 bar|44|19120
+basics|Chicken thigh, with skin, roasted|cooked|1 thigh|100|05094
+basics|Chicken liver, cooked|simmered|1 serving|85|05028
+basics|Mackerel, saba, cooked|atlantic mackerel grilled|1 fillet|88|15047
+basics|Tuna, raw|yellowfin sashimi|5 slices|75|15127
+basics|Red beans, boiled|adzuki azuki|½ cup|115|16002
+basics|Mung beans, boiled|green gram|½ cup|101|16081
+fruit|Tomatoes, cooked|tomato|½ cup|120|11530
+fruit|Oyster mushrooms, raw|mushroom|1 cup|86|11987
