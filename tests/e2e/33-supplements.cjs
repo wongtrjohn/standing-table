@@ -109,7 +109,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   const sk = await pg.evaluate((l) => { const p = parseLabelText(l), ks = ['collagen', 'hyaluronic', 'ceramide', 'proteoglycan', 'ergothioneine', 'spermidine', 'akg', 'exosome', 'sakura', 'appleext'];
     return { p: labelColumn(p, 0), un: p.notes.untracked, odd: ks.filter(k => !NO_REC[k] || hsaLine(k) !== null || !/^no official amount; starts at /.test(recSummary(k, { prof: { std: 'sg' } })) || !/amount/.test(NUT_INFO[k].why[0])), auto: suppGoalKeys([{ n: labelColumn(p, 0) }]) }; }, SKIN);
   check('K1 a skin supplement’s label: hyaluronate isn’t read as sodium, nor ketoglutarate as calcium; other extracts and blends stay out', eq(sk.p, SKINN) && sk.un.length === 3, [sk.p, sk.un]);
-  check('K2 none is called recommended or given a Singapore limit, and none joins the goals by itself', !sk.odd.length && !sk.auto.some(k => /collagen|hyaluronic|akg/.test(k)) && sk.auto.includes('vitc'), [sk.odd, sk.auto]);
+  check('K2 none is called recommended or given a Singapore limit, and as goals they come after the vitamins', !sk.odd.length && sk.auto.length === 12 && sk.auto.slice(0, 2).sort().join() === 'calcium,vitc', [sk.odd, sk.auto]);
   // the multivitamin
   const m = await pg.evaluate((l) => { const p = parseLabelText(l); return { p: labelColumn(p, 0), notes: p.notes,
     all: NUTS.filter(n => n.more).filter(n => !NUT_INFO[n.k] || !NUT_INFO[n.k].src.every(x => x && /^https:/.test(x[1])) || !IP[n.icon] || !LABEL_ORDERS.us.includes(n.k) || !(nutRec(n.k, null).goal > 0)).map(n => n.k),
