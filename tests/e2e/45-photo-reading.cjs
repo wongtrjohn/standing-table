@@ -3,7 +3,7 @@ const path = require('path');
 // Photo reading: the notice first, the owner picking friends, a photo of the food, and a photo of a label.
 // The AI is a stand-in here: each check says what it "saw".
 const ON = (more) => `window.__photoAi = Object.assign({ allowed: true, owner: true, running: true, engine: 'google', people: [], words: null, agreedTo: null, left: 15, per_person: 15, used: 3, resets: new Date(2026, 11, 20, 16).toISOString() }, ${JSON.stringify(more || {})});`;
-const AGREED = { words: 2, agreedTo: 'google' };
+const AGREED = { words: 3, agreedTo: 'google' };
 const JPG = path.join(__dirname, 'label.jpg');
 const D = (name, more) => ({ name, others: [], drink: false, portion: 1, pieces: 0, sure: true, kcal: [500, 700], protein: 25, carbs: 70, fat: 22, ...more });
 const meal = (...dishes) => ({ ok: true, left: 14, meal: { dishes } });
@@ -62,7 +62,7 @@ Promise.all([
   const w2 = await notice.innerText();
   check('B5 the AI was changed meanwhile: the new notice, to agree to again', /sent to Anthropic/.test(w2) && /changed just now/.test(w2) && !/sent to Google/.test(w2), w2);
   await notice.getByRole('button', { name: /I agree$/ }).click(); await W(600);
-  check('B6 agreed: ready for a photo', await notice.count() === 0 && await shot.getByRole('button', { name: 'Take or choose a photo' }).count() === 1 && await db(() => window.__photoAi.words) === 2);
+  check('B6 agreed: ready for a photo', await notice.count() === 0 && await shot.getByRole('button', { name: 'Take or choose a photo' }).count() === 1 && await db(() => window.__photoAi.words) === 3);
 
   // ── a photo of the food ──
   await say(meal(D('Laksa', { others: ['Mee rebus'] }), D('Kopi', { drink: true, kcal: [90, 130] })));
@@ -195,6 +195,7 @@ Promise.all([
   await btn(/^Food and labels by photo/).click(); await W(1000);
   const rows = acc.getByRole('listitem'), one = await rows.first().innerText();
   check('K7 your account shows what it has learnt, newest first', await rows.count() === 3 && /14 photos/.test(await acc.innerText()) && /Hokkien mee, Barley drink/.test(one) && /AI said: Char kway teow, Kopi\. AI missed: Barley drink/.test(one) && /AI had it right/.test(await rows.nth(1).innerText()), one);
+  check('K7b it says how many of a dish it keeps, and nothing about being full', /newest 10 of each dish/.test(await acc.innerText()) && !/full:/i.test(await acc.innerText()));
   await acc.getByRole('heading', { name: 'What it has learnt' }).scrollIntoViewIfNeeded(); await t.shot('45-learnt');
   check('K8 no sideways scrolling', await acc.evaluate(d => [...d.querySelectorAll('*')].every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).overflowX === 'visible')));
   await acc.getByRole('button', { name: 'Show more' }).click(); await W(500); const twelve = await rows.count();
@@ -211,6 +212,17 @@ Promise.all([
     await say({ ok: true, engine: 'google', ...r }); await acc.getByRole('button', { name: 'Check it’s working' }).click(); await W(400);
     check('K13 the check says whether it learns: ' + JSON.stringify(r), re.test(await acc.innerText()), await acc.innerText());
   }
+  }),
+
+  // ── nearly full, and full ──
+  part(ON({ ...AGREED, kept: [] }), async ({ t, pg, check, W, btn, acc }) => {
+  const fill = (n) => pg.evaluate((n) => { window.__photoAi.kept = Array.from({ length: n }, (_, i) => ({ id: 'p' + i, at: new Date(Date.now() - i * 6e4).toISOString(), image: '', dishes: [{ name: 'Dish ' + i, said: 'Dish ' + i }], wrong: [] })); }, n);
+  const see = async (n) => { await fill(n); await btn(/^Food and labels by photo/).click(); await W(800); const x = await acc.innerText(); if (n === 285) await t.shot('45-nearly-full'); await acc.getByRole('button', { name: 'Back to your account' }).click(); await W(400); return x; };
+  await btn(/account/i).click(); await W(900);
+  const a = await see(269), b = await see(285), c = await see(300);
+  check('M1 room left: nothing said', /269 photos/.test(a) && !/full:/i.test(a), a);
+  check('M2 nearly full: how many, and what happens then', /Nearly full: 285 of 300\. Once it’s full, the oldest photo goes each time you add a new one\./.test(b), b);
+  check('M3 full: said, and nothing to do', /Full: 300 of 300\. The oldest photo goes/.test(c) && /nothing you need to do/.test(c) && !/Nearly/.test(c), c);
   }),
 
   // ── a dish whose name starts like another isn't offered ──

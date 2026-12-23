@@ -199,7 +199,7 @@ from a photo, `photo_ai_memory` keeps a small copy, the names you settled on, wh
 “look”: 768 numbers from Google's `gemini-embedding-2`, close for photos that look alike. With your next photo the function
 finds up to 4 of your most alike ones and shows them to the AI with their right names, along with the names you've had
 to correct. A corrected name is also offered as a choice the next time the AI gives the wrong one. Each person's memory is
-separate, holds 200 photos (the oldest go first), and can be seen and deleted in your account. The owner
+separate, holds the 10 newest photos of each dish and 300 in all (the oldest go first), and can be seen and deleted in your account. The owner
 switching a friend off deletes theirs. Claude has no “look”, so it gets the corrected names but not the photos.
 
 **What goes with a photo of food:** every dish name on the app's list, the meal, and the 50 foods you logged most in the last
