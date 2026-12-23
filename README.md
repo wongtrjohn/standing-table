@@ -145,7 +145,8 @@ Adding a place, to your journal or a shared list, puts it on the wishlist; both 
 The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went. Log
 the visit" or, on a shared list, "We went", which opens the same visit form (see Logging food and visits).
 
-`notifications.sql` turns on notifications: a bell on Home with a count, a banner when a new one comes
+`notifications.sql` turns on notifications: a bell on Home with a count of those you haven't seen (one you've seen
+but not answered keeps a red border in the inbox), a banner when a new one comes
 in while the app is open, and an inbox. You can only notify someone you share a list with, and at most
 100 a day. They come from:
 - **A visit.** Add someone to "Who came" from the suggestions (people on a list with you) and save: they
@@ -183,6 +184,12 @@ You can save without a score. Intake asks about the latest unscored visit for tw
 score, and counts in the place's average, once all four are in. None of this needs new SQL.
 
 Someone you add to a visit sees the dishes and your overall score, not your note, the four parts or the bill.
+
+**A meal you've already logged** can be given its place: "Add the place you ate at" is on each meal in Intake and in
+Log right after adding. Tick what you had there and tap the place (yours, or a new one): it's saved at once as a visit
+with that day, meal, foods and photos, no score yet, so a wishlist place moves to Visited and a scored one stays under
+Reviewed. The foods are linked, not added again; a visit you have there at that meal gets them too; Undo takes it all
+back. No new SQL.
 
 **Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on the
 marble, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
@@ -222,7 +229,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, where the app opens, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
