@@ -1,0 +1,162 @@
+# What a dish is made of, read from its name and SG FoodID description by tools/fill-micros.py.
+# ingredient<TAB>USDA NDB number<TAB>kind (sets its usual share of the plate)<TAB>pattern
+rice	20445	staple	\brice\b(?! (noodle|vermicelli|flour|roll|cake|wine|cracker|dumpling))|briyani|sushi|nasi|congee|porridge|lontong|ketupat|\bdon\b|donburi|bibimbap|onigiri|risotto|paella
+glutinous rice	20055	staple	glutinous|pulut|lor mai|mochi|muah chee|tang ?yuan|ang ku|bak chang|sticky rice
+brown rice	20037	staple	brown rice
+egg noodle	20410	staple	(egg|yellow|wheat|wanton|instant|ramen|hokkien|mee|ban mian|la mian) ?(noodle|mee)?s?\b(?<!\begg)(?<!wheat)|ramen|mee (goreng|rebus|soto|siam|pok|kia)|noodles?\b(?!.*(rice noodle|beehoon|bee hoon|vermicelli|kway teow))
+rice noodle	20134	staple	bee ?hoon|vermicelli|kway teow|rice noodle|hor fun|laksa|mee siam|chee cheong fun|rice (roll|cake)|chwee kueh|\bpho\b|pad thai|tteok
+soba	20115	staple	\bsoba\b
+pasta	20421	staple	pasta|spaghetti|macaroni|lasagn|penne|linguine|fettuc|aglio|carbonara|bolognese|udon
+glass noodle	16082	small	glass noodle|tang ?hoon|cellophane|japchae
+wheat flour	20481	flour	flour|bread|bun\b|buns\b|\bpau\b|\bbao\b|toast|sandwich|burger|pizza|prata|murtabak|naan|chapati|roti|pancake|waffle|croissant|pastry|puff|pie\b|\btarts?\b|cake|biscuit|cracker|batter|breaded|tempura|katsu|cutlet|dumpling|gyoza|wanton|wonton|popiah|spring roll|wrap|donut|doughnut|muffin|bagel|dough|you ?tiao|fritter|crepe|kueh|bhatura|poori|puri|danish|scone|focaccia|pita|tortilla|quesadilla|burrito|taco|mantou|crust|deep-fried|noodle fish
+wholemeal flour	20080	flour	whole ?meal|whole ?wheat|wholegrain|whole ?grain|chapati|\batta\b|multigrain
+oat	08120	flour	\boats?\b|oatmeal|cereal|granola|muesli
+rice flour dry	20061	flour	thosai|dosa|idli|appam|putu|idiyappam|string hopper|rice flour|uttapam|chwee|kueh|carrot cake|turnip cake|radish cake|yam cake|png kueh|soon kueh
+tapioca starch	20068	flour	tapioca|pearl|boba|bubble|sago|kuih|kueh|starch|chendol|cendol|oyster omelette|orh
+corn	11168	veg	\bcorn\b(?!ed)|corncob|maize
+potato	11367	veg	potato(?!.*sweet potato)|fries|french fries|hash ?brown|chips|curry puff|wedges|\brosti|aloo|samosa|\bmash
+sweet potato	11510	veg	sweet potato
+yam	11519	veg	\byam\b|\btaro\b|orh nee
+cassava	11134	veg	cassava|tapioca (cake|kueh|bingka)|bingka ubi|ubi kayu
+pumpkin	11423	veg	pumpkin|kabocha
+lentil	16070	pulse	lentil|dh?al\b|sambar|sambhar|pongal|vadai|vada|thosai|dosa|idli|pappadum|papadum
+chickpea	16057	pulse	chick ?pea|chana|channa|hummus|kacang putih|falafel|besan|pakora|bhaji
+mung bean	16081	pulse	mung|green bean soup|green bean paste|tau suan|split bean|tau sar
+red bean	16002	pulse	red bean|adzuki|azuki|ice kacang|dou sha
+kidney bean	16033	pulse	kidney bean|baked bean|black bean|rajma|chilli con carne|chili con carne
+peas	11305	veg	\bpeas?\b(?!nut)|mutter|matar
+tofu	16126	protein	\btofu\b|bean ?curd(?! skin)|tau ?kwa|taukwa|yong tau|tau foo
+silken tofu	16127	protein	tau huey|soybean pudding|douhua|beancurd pudding|silken|egg tofu
+fried tofu	16129	small	fried (tofu|bean ?curd)|tau ?pok|laksa|bean ?curd puff|bean ?curd skin
+soy milk	16120	drink	soy ?(bean)? ?milk|soya|soybean (drink|milk)|tau huay
+tempeh	16114	small	tempeh|tempe\b|lontong|sayur
+peanut	16390	small	peanut|groundnut|satay|gado|rojak|kacang|nasi lemak|muah chee
+almond	12061	small	almond
+cashew	12085	small	cashew
+walnut	12155	small	walnut
+sesame	12024	small	sesame
+nuts mixed	12120	small	\bnuts\b|hazelnut|pistachio|nutella|praline
+lotus seed	12013	small	lotus seed|lotus paste|mooncake
+gingko	12129	small	gin[gk]k?go
+chestnut	12093	small	(?<!water )chestnut
+chicken	05094	protein	chicken(?! (stock|broth|soup base))|\bayam|tandoori|yakitori|mcspicy|karaage
+chicken breast	05064	protein	chicken breast|skinless chicken|shredded chicken|poached chicken
+chicken liver	05028	small	chicken liver|gizzard|innards
+pork lean	10027	protein	\bpork\b(?! (belly|liver|lard|rib|floss|bone))|char siew|char siu|\bham\b|tonkatsu|bak ?kwa|bak chor|lean meat
+minced pork	10220	protein	minced (pork|meat)|pork (ball|patty|filling|dumpling)|meat ?ball|bak chor|siew mai|xiao long|ngoh hiang|wanton|wonton|dumpling|bak chang|ban mian
+pork belly	10005	protein	pork belly|roast(ed)? pork|braised pork|siew yoke|kong bak|fatty pork|bacon|lard|lap cheong|chinese sausage
+pork rib	10027	protein	pork rib|spare ?rib|bak kut|pai gu|rib soup|(?<!de)\bbones?\b
+pork liver	10111	small	liver|pig.?s organ|kway chap|offal|intestine|organ
+beef	13285	protein	\bbeef\b|rendang|bulgogi|steak|\bgyu|brisket|sirloin|wagyu|\bcow\b
+minced beef	23568	protein	(minced|ground) beef|beef (patty|burger|ball)|hamburger|cheeseburger|bolognese|big mac
+tripe	23640	small	tripe|tendon
+mutton	17014	protein	mutton|lamb|kambing|\bgoat\b|kebab|keema
+duck	05142	protein	\bduck\b(?! egg)
+sausage	07022	protein	sausage(?!-shaped)|hot ?dog|frankfurter|pepperoni|salami|chorizo
+luncheon meat	07045	protein	luncheon|spam
+ham	07029	protein	\bham\b
+white fish	15092	protein	\bfish\b(?! (sauce|ball|cake|paste|stock|noodle|tofu|maw))|snapper|sea ?bass|barramundi|grouper|dory|pomfret|cod\b|tilapia|stingray|snakehead|toman|halibut|sole\b|assam pedas
+mackerel	15052	protein	mackerel|batang|otah|otak|tenggiri|saba\b|ikan|kembong|asam laksa
+salmon	15237	protein	salmon
+tuna	15121	protein	\btuna\b|tekka
+sardine	15089	protein	sardine
+eel	15026	protein	\beel\b|unagi
+anchovy	15002	small	anchov|ikan bilis|nasi lemak
+fish ball	15109	protein	fish ?(ball|cake|paste|tofu|dumpling)|yong tau|surimi|crab ?(stick|meat stick)|imitation crab|kani|laksa|hee pok|chikuwa|crabstick|mee pok|rojak ikan
+prawn	15151	protein	prawn|shrimp|\bebi\b|udang|har g|hokkien mee|seafood|\bhae\b
+squid	15175	protein	squid|sotong|cuttlefish|calamari|octopus|tako|ikura|seafood|kangkong
+clam	15159	small	cockle|clam|la ?la\b|char kway teow|scallop|mussel|kerang
+oyster	15231	protein	oyster(?! (sauce|mushroom))|orh luak
+crab	15140	protein	(?<!imitation )\bcrab\b(?! ?stick)
+egg	01129	egg	\beggs?\b(?! (noodle|tofu|less))|omelette|telur|tamago|oyakodon|frittata|custard|mayonnaise|cake\b(?<!fish cake)(?<!fishcake)(?<!carrot cake)|kaya|egg-|ban mian|french toast|souffle|quiche|foo yong|chawanmushi|pancake|waffle
+fresh milk	01211	drink	\b(fresh |whole |cow.?s )?milk\b(?!.*(condensed|evaporated|coconut milk|soy ?milk|soya|soybean milk|oat milk|almond milk|rice milk))|\blatte|cappuccino|flat white|milk ?shake|smoothie|macchiato|white coffee|mocha|cream(y)? (soup|sauce)|pudding|cereal|yakult
+evaporated milk	01214	drink	evaporated|\bteh c\b|kopi c\b|teh tarik|milk tea|\bC\b siu dai|sliced fish|tarik
+condensed milk	01095	small	condensed|teh tarik|vietnamese coffee|\b(kopi|teh)\b(?! (o|c)\b)|milk tea
+milk powder	01212	small	milk powder|creamer|3.in.1|three.in.one|instant|malt|milo|horlicks|ovaltine|whey
+cheese	01028	small	chees|pizza|lasagn|mozzarella|parmesan|gratin|paneer|quesadilla|cordon
+butter	01145	fat	butter(?!fl|milk| ?chicken burger)|ghee|croissant|pastry|danish|cookie|cake\b(?<!fish cake)(?<!fishcake)(?<!carrot cake)(?<!rice cake)|toast|\btarts?\b|shortcrust
+cream	01053	small	\bcream\b(?! (soda|cracker))|creamy|carbonara|alfredo|frappe|frappuccino|whipped|cheese cake|butter chicken
+ice cream	19095	drink	ice.?cream|gelato|sundae|mcflurry|soft.?serve|float
+yogurt	01116	drink	yog(h)?urt|lassi|raita|tandoori|cultured|froyo|tzatziki
+coconut milk	12118	coco	coconut(?! water)|santan|lemak|laksa|curry|rendang|kaya|bo ?bo|chendol|cendol|pulut|kueh|lodeh|lontong|orh nee|korma|assam|\bgula\b|sago|burbur|hitam|kuih|otah
+desiccated coconut	12104	small	(grated|shredded|desiccated) coconut|ondeh|putu|kueh dadar|coconut filling|coconut (flakes|flesh)|coconut chutney
+coconut water	12119	drink	coconut (water|juice|drink)
+leafy veg	11117	veg	vegetable|greens|bok ?choy|chye sim|cai xin|xiao bai|nai bai|\bsawi\b|soup noodle|wanton (mee|noodle)|ban mian|mustard
+kailan	11969	veg	kai ?lan|gai lan
+kangkong	11504	veg	kang ?kong|water spinach|mee siam|satay bee
+spinach	11458	veg	spinach|bayam|palak|moringa|ulam|wolfberry lea
+sweet potato leaf	11506	veg	sweet potato lea
+cabbage	11110	veg	cabbage|coleslaw|okonomi|chap chye|gyoza|lodeh|kimchi|sauerkraut|dumpling
+beansprout	11044	veg	bean ?sprout|tau ?geh|taugeh|laksa|char kway teow|mee rebus|hokkien mee|prawn noodle|pho
+cucumber	11205	veg	cucumber|nasi lemak|chicken rice|timun|rojak|satay|raita
+lettuce	11251	veg	lettuce|salad|burger|sandwich|popiah|wrap\b|banh mi|subway
+carrot	11125	small	carrot(?! cake)|mixed vegetable|vegetables|popiah|spring roll|lodeh|bibimbap|chap chye|achar|japanese curry|samosa
+tomato	11529	veg	tomato(?! (sauce|paste|ketchup))|salsa|salad|\bpizza|sandwich|burger|briyani|rasam|sambar
+tomato sauce	11549	small	tomato (sauce|paste|puree|soup)|ketchup|spaghetti|pizza|bolognese|arrabbiata|marinara|nasi tomato|sweet and sour|tikka|butter chicken|masala|lasagn|mee goreng
+onion	11282	small	onion|shallot|curry|masala|murtabak|briyani|stir-?fried|bhaji|rendang|burger|bibimbap|sambal|gravy|bawang
+garlic	11215	tiny	garlic|stir-?fried|curry|fried rice|aglio|marinad|sauce|sambal|spice
+ginger	11216	tiny	ginger|curry|chicken rice|halia|spice|steamed
+chilli	11819	tiny	chil+i|sambal|spicy|curry|rendang|sze ?chuan|sichuan|mala\b|tom ?yum|tomyam|kimchi|achar|penyet|assam
+curry spice	02015	spice	curry|masala|spice|rendang|briyani|satay|turmeric|sambar|korma|tikka|tandoori|\bsoto\b|rempah|laksa|dalcha|murtabak|kari
+eggplant	11210	veg	eggplant|brinjal|aubergine|terong
+okra	11279	veg	lady.?s finger|okra|bendi
+long bean	11200	veg	long bean|french bean|green beans?(?! soup| paste)|lodeh|stringbean
+bitter gourd	11025	veg	bitter ?gourd|goya
+winter melon	11594	veg	winter ?melon|gourd(?<!bitter gourd)(?<!bittergourd)|loofah
+radish	11431	veg	radish|daikon|turnip|carrot cake|lobak|jicama|bangkuang|popiah|soon kueh|kueh pie tee|rojak
+mushroom	11261	veg	mushroom|fungus|bak chor mee|ban mian|enoki|truffle
+dried shiitake	11268	spice	shiitake|dried mushroom|chinese mushroom|black mushroom|bak chor mee
+broccoli	11091	veg	broccoli
+cauliflower	11136	veg	cauliflower|gobi
+capsicum	11821	veg	capsicum|bell pepper|paprika|fajita|kung pao
+asparagus	11012	veg	asparagus
+celery	11143	small	celery
+spring onion	11291	tiny	spring onion|scallion|noodle|porridge|soup
+seaweed	11446	small	seaweed|\bnori\b|sushi|maki|wakame|kelp|kombu|onigiri|handroll
+lotus root	11255	veg	lotus root
+bamboo	11028	veg	bamboo|soon kueh
+water chestnut	11588	veg	water ?chestnut
+avocado	09037	veg	avocado|guacamole|california
+olives	09193	small	\bolives?\b
+chinese herb	09147	small	red dates?|jujube|herbal|wolfberr|longan|cheng tng|\btonic
+banana	09040	fruit	banana(?! lea)|pisang
+mango	09176	fruit	mango(?!steen)
+pineapple	09266	fruit	pineapple|rojak|hawaiian|sweet and sour|\bnanas
+apple	09003	fruit	\bapple(?! (juice|pie flavo))
+orange juice	09206	fruit	orange
+\bapple juice	09016	fruit	apple juice
+watermelon	09326	fruit	watermelon
+honeydew	09184	fruit	honeydew|melon(?<!winter melon)(?<!wintermelon)(?<!watermelon)
+strawberry	09316	fruit	strawberr|\bberr(y|ies)|mixed berr
+blueberry	09050	fruit	blueberr|\bacai|\ba[cç]a[ií]\b
+kiwi	09148	fruit	kiwi
+papaya	09226	fruit	papaya
+guava	09139	fruit	guava
+grape	09132	fruit	\bgrapes?\b(?!fruit)
+raisin	09298	small	raisin|fruit loaf|currant|dried fruit
+lemon	09152	small	lemon(?!grass)|\blime\b|calamansi|citrus|limau
+durian	09422	fruit	durian
+jackfruit	09144	fruit	jackfruit|nangka
+lychee	09164	fruit	lychee
+peach	09236	fruit	peach
+passion fruit	09231	fruit	passion ?fruit
+mixed fruit	09266	fruit	mixed fruit|fruit salad|fresh fruit|cut fruit|fruit cocktail
+soursop	09315	fruit	soursop
+pear	09340	fruit	\bpear\b
+tomato juice	11540	fruit	tomato juice
+carrot juice	11655	fruit	carrot juice|carrot.*(juice|blend)|juice.*carrot
+beetroot	11081	fruit	beet ?root
+sugarcane	19334	sugar	sugar ?cane|gula melaka|palm sugar|brown sugar|jaggery|muscovado|chendol|ondeh|kueh|molasses
+coffee	14209	brew	coffee|kopi|\blatte|cappuccino|espresso|americano|mocha|macchiato|flat white|yuan yang|frappe
+tea	14355	brew	\btea\b(?!.*(barley|chrysanthemum|herbal|flower))|\bteh\b|yuan yang|matcha|chai\b|oolong|kombucha
+cocoa	19165	spice	cocoa|chocolate|milo|mocha|brownie|ovaltine|oreo
+malt	14311	spice	malt|horlicks|milo|ovaltine
+chocolate	19120	small	chocolate|nutella
+honey	19296	small	honey(?!dew)
+barley	20006	small	barley
+sugar	19335	sugar	.
+mayonnaise	04025	fat	mayo|coleslaw|tuna sandwich|salad dressing|caesar|thousand island|tartar|egg sandwich|potato salad|okonomi|burger|kewpie|ranch
+# in every savoury dish
+oil	04055	fat	*
+soy sauce	16123	tiny	*
+salt	02047	salt	*

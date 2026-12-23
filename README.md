@@ -217,19 +217,45 @@ top right of each main page.
 - Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
   (`srcShort`). The stored source names haven't changed.
 
-## Hawker dishes
+## Food numbers
 
-The Hawker tab and food search use `sg-foods.json`: about 1,700 dishes, snacks, desserts and drinks from the
-Health Promotion Board's SG FoodID (Singapore Food Insights Database), each for HPB's default serving.
-The app loads it the first time it's needed. To refresh it from HPB:
+The Hawker tab and food search use `sg-foods.json`, loaded the first time it's needed:
+
+- **About 1,700 dishes, snacks, desserts and drinks** (and a dozen local fruits) from the Health Promotion Board's
+  SG FoodID (Singapore Food Insights Database), each for HPB's default serving.
+- **183 everyday foods** (fruit, vegetables, meat, eggs, milk, rice, nuts) from USDA's Standard Reference, for a usual
+  portion without peel or bones. They're listed in `tools/everyday-foods.txt`.
+
+HPB often has no value for minerals and B vitamins. `tools/fill-micros.py` works those out from the dish's ingredients
+(`tools/dish-ingredients.txt`), and the app marks each one "≈". A value HPB measured is kept, except a few that can't be
+right (`BAD` there and `FIX` in `sg-foodid.py`, with the reasons) and
+recipe totals where HPB counted a missing ingredient as none (`partial`). Vitamins A, C, D, E, K and B12 aren't worked out: checked against
+known values, they came out wrong too often. They show "—" where HPB has none.
+
+How far off the estimates are, from hiding a known value and working it out:
+
+| | Middle miss | Within a factor of 2 |
+| --- | --- | --- |
+| Potassium, calcium, iron (against HPB's lab values) | 22%, 31%, 29% | 95%, 80%, 87% |
+| Magnesium, phosphorus, zinc, copper, manganese, selenium, niacin (against 190 cooked dishes in USDA's tables) | 18–23% | 83–99% |
+| B1, B2, B5, B6, folate (same) | 28–32% | 78–85% |
+
+To rebuild it (`ABBREV.txt` is USDA SR28's abbreviated file; `everyday-foods.py` says where to get it):
 
 ```bash
 python3 tools/sg-foodid.py fetch /tmp/sgfoodid
 python3 tools/sg-foodid.py build /tmp/sgfoodid sg-foods.json
+python3 tools/fill-micros.py build /tmp/sgfoodid ABBREV.txt sg-foods.json   # needs numpy, scipy, scikit-learn
+python3 tools/everyday-foods.py ABBREV.txt sg-foods.json
 ```
 
-The fetch takes about 40 minutes (it pauses between requests). The few dishes SG FoodID doesn't list,
-and the order dishes appear in, are in `index.html` (`SG_DISHES_OTHER`, `SG_POPULAR`).
+The fetch takes about 40 minutes. It asks for one record at a time with pauses; HPB's server refuses faster ones.
+`fill-micros.py check` measures all of this again. The few dishes SG FoodID doesn't list, and the order
+dishes appear in, are in `index.html` (`SG_DISHES_OTHER`, `SG_POPULAR`).
+
+Foods already logged or saved keep the numbers they were saved with. Intake offers to fill their blanks
+(`FillGaps`) when the name and main numbers match a food in the list, and an item's page offers USDA's numbers
+for a plain food (`FoodFacts`). Neither changes anything until it's tapped.
 
 ## Testing
 
@@ -241,7 +267,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

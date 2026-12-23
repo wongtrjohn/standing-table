@@ -104,7 +104,8 @@ const seed = `(() => {
   await pg.getByRole('tab', { name: 'Items' }).click(); await W(400);
   await pg.getByRole('button', { name: 'Edit Laksa' }).click(); await W(700);
   const g1 = await grid(pg);
-  check('F1 an item’s page: every nutrient has its icon and colour, boxes in two even columns', g1.n === 24 && g1.icons === 24 && g1.tones === 11 && g1.lefts === 2 && g1.widths === 1 && g1.fits && !g1.cut.length, g1);
+  // 24 always shown, and the five more (B1, B2, B3, B5, selenium) the list has for laksa
+  check('F1 an item’s page: every nutrient has its icon and colour, boxes in two even columns', g1.n === 29 && g1.icons === 29 && g1.tones === 11 && g1.lefts === 2 && g1.widths === 1 && g1.fits && !g1.cut.length, g1);
   await pg.getByLabel('Calories in kcal').scrollIntoViewIfNeeded(); await t.shot('283-item-page');
   await pg.getByLabel('Zinc in mg').fill('2.5'); await pg.getByRole('button', { name: /^Save$/ }).click(); await W(900);
   check('F2 …and typing in them still saves', await db(() => __db.products.find(x => x.name === 'Laksa').n.zinc === 2.5));
