@@ -17,6 +17,7 @@ select set_config('photo_ai.owner_email', 'PUT-YOUR-EMAIL-HERE', false);
 --
 -- What is kept: who's switched on, who agreed and when, and how many photos each person read
 -- today and yesterday. Never a photo, and never what was in it.
+-- (photo_memory.sql, if you run it too, keeps small food photos so it can learn. It says what.)
 
 -- ── settings: one row ────────────────────────────────────────────────────
 create table if not exists public.photo_ai (

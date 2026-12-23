@@ -3,7 +3,7 @@ const path = require('path');
 // Photo reading: the notice first, the owner picking friends, a photo of the food, and a photo of a label.
 // The AI is a stand-in here: each check says what it "saw".
 const ON = (more) => `window.__photoAi = Object.assign({ allowed: true, owner: true, running: true, engine: 'google', people: [], words: null, agreedTo: null, left: 15, per_person: 15, used: 3, resets: new Date(2026, 11, 20, 16).toISOString() }, ${JSON.stringify(more || {})});`;
-const AGREED = { words: 1, agreedTo: 'google' };
+const AGREED = { words: 2, agreedTo: 'google' };
 const JPG = path.join(__dirname, 'label.jpg');
 const D = (name, more) => ({ name, others: [], drink: false, portion: 1, pieces: 0, sure: true, kcal: [500, 700], protein: 25, carbs: 70, fat: 22, ...more });
 const meal = (...dishes) => ({ ok: true, left: 14, meal: { dishes } });
@@ -49,7 +49,7 @@ Promise.all([
   check('B1 the owner sees it on Intake', await food.count() === 1, await pg.locator('main').innerText().then(x => x.slice(0, 300)));
   await food.click(); await W(700);
   const words = await notice.innerText();
-  check('B2 the notice is first, in full', /AI can get it wrong/.test(words) && /oil, sugar or allergens/.test(words) && /isn’t medical advice/.test(words) && /sent to Google/.test(words) && /people there may see it/.test(words) && /18 or over/.test(words), words);
+  check('B2 the notice is first, in full', /AI can get it wrong/.test(words) && /oil, sugar or allergens/.test(words) && /isn’t medical advice/.test(words) && /sent to Google/.test(words) && /people there may see it/.test(words) && /18 or over/.test(words) && /names of foods you often log, and up to 4 of your earlier food photos/.test(words) && /small copy is kept/.test(words) && /delete them in your account/.test(words), words);
   await t.shot('45-notice');
   await notice.getByRole('button', { name: 'Not now' }).click(); await W(500);
   check('B3 “Not now” sends nothing and keeps nothing', (await sent()).length === 0 && await db(() => window.__photoAi.words) === null && await notice.count() === 0);
@@ -62,13 +62,16 @@ Promise.all([
   const w2 = await notice.innerText();
   check('B5 the AI was changed meanwhile: the new notice, to agree to again', /sent to Anthropic/.test(w2) && /changed just now/.test(w2) && !/sent to Google/.test(w2), w2);
   await notice.getByRole('button', { name: /I agree$/ }).click(); await W(600);
-  check('B6 agreed: ready for a photo', await notice.count() === 0 && await shot.getByRole('button', { name: 'Take or choose a photo' }).count() === 1 && await db(() => window.__photoAi.words) === 1);
+  check('B6 agreed: ready for a photo', await notice.count() === 0 && await shot.getByRole('button', { name: 'Take or choose a photo' }).count() === 1 && await db(() => window.__photoAi.words) === 2);
 
   // ── a photo of the food ──
   await say(meal(D('Laksa', { others: ['Mee rebus'] }), D('Kopi', { drink: true, kcal: [90, 130] })));
   await snap(shot.getByRole('button', { name: 'Take or choose a photo' })); await W(1800);
   const one = (await sent())[0];
-  check('C1 one small photo is sent, with the dish names and nothing about you', one.name === 'read-photo' && one.kind === 'meal' && /^(UklGR|\/9j\/)/.test(one.head) && one.len < 330000 && /(^|\n)Laksa(\n|$)/.test(one.dishes) && one.dishes.length < 12000 && Object.keys(one).sort().join() === 'dishes,head,kind,len,name,type', { ...one, dishes: one.dishes && one.dishes.length });
+  check('C1 one small photo is sent, with the dish names and nothing about you', one.name === 'read-photo' && one.kind === 'meal' && /^\/9j\//.test(one.head) && one.len < 600000 && /(^|\n)Laksa(\n|$)/.test(one.dishes) && Object.keys(one).sort().join() === 'at,dishes,head,kind,len,name,type,usual', { ...one, dishes: one.dishes && one.dishes.length });
+  const names = one.dishes.split('\n');
+  check('C1b the whole list goes, everyday dishes first, each once', names.length === new Set(names).size && names.length > 1800 && names.length === await db(() => new Set(SG_ALL.map(d => d.name)).size) && names.indexOf('Caesar salad') > 200 && names.indexOf('Kopi') < 250 && one.dishes.length < 60000, [names.length, one.dishes.length]);
+  check('C1c nothing is kept, and it doesn’t say it learns, until that’s set up', !/It learns/.test(await page.innerText()));
   const txt = await page.innerText();
   check('C2 the check page: what it looks like, and that AI can be wrong', /Laksa/.test(txt) && /Kopi/.test(txt) && /Read by AI, so it may be wrong\. Check it before you add it\./.test(txt), txt);
   await t.shot('45-check');
@@ -161,6 +164,62 @@ Promise.all([
   check('E10 …from Log food too', await again.count() === 0);
   }),
 
+  // ── it learns from what you pick ──
+  part(ON({ ...AGREED, kept: [] }), async ({ t, pg, check, db, W, btn, snap, say, page, acc, food, addBtn, dish, sent }) => {
+  await btn('Intake').click(); await W(900);
+  const usual = await db(() => photoUsual({ settings: { supps: { items: [{ id: 'a', name: 'Zinc 25 mg' }] } }, entries: [['Kaya toast', 1], ['Laksa', 2], ['kaya toast ', 3], ['Zinc 25 mg', 1], ['Zinc', 1], ['Old porridge', 200]].map(([name, d]) => ({ name, day: isoOf(new Date(Date.now() - d * 864e5)) })) }));
+  check('K1 your usual foods: the most often first, none old, never a supplement', usual === 'Kaya toast\nLaksa', usual);
+  const kept = () => db(() => window.__photoAi.kept.map(({ image, ...k }) => ({ ...k, head: image.slice(0, 4), len: image.length })));
+  const L = (r, look) => ({ ...r, learns: true, look });
+  await say(L(meal(D('Char kway teow', { others: ['Hokkien mee'] }), D('Kopi', { drink: true })), [1, 0, 0.5]));
+  await snap(food); await W(2000);
+  check('K2 it says it learns from what you pick', /It learns from what you pick\./.test(await page.innerText()));
+  await dish(1).getByRole('radio', { name: /^Hokkien mee/ }).click(); await dish(2).getByRole('button', { name: /^Leave out/ }).click(); await W(300);
+  await page.getByRole('button', { name: 'Something it missed' }).click(); await W(500);
+  const find = pg.getByRole('dialog', { name: 'What is it?' }); await find.getByLabel('A dish or a drink').fill('barley drink'); await W(400); await find.getByRole('button', { name: /^Use Barley drink,/ }).click(); await W(400);
+  await addBtn.click(); await W(400); check('K3 nothing is kept before you add it', (await kept()).length === 0);
+  await addBtn.click(); await W(1800);
+  const k = (await kept())[0];
+  check('K4 added: a small copy, what you picked, what the AI had said, and what it got wrong', !!k && k.head === '/9j/' && k.len < 62000 && JSON.stringify(k.dishes) === JSON.stringify([{ name: 'Hokkien mee', said: 'Char kway teow' }, { name: 'Barley drink' }]) && JSON.stringify(k.wrong) === '["Kopi"]' && JSON.stringify(k.look) === '[1,0,0.5]', k);
+  // closed without adding, and one from a reader that doesn't learn: neither is kept
+  const log = pg.getByRole('dialog', { name: 'Log food' }), again = log.getByRole('button', { name: /^Take a photo of the food for/ });
+  await snap(again); await W(1500); await page.getByRole('button', { name: 'Close' }).click(); await W(500);
+  await say(meal(D('Laksa'))); await snap(again); await W(1500); await addBtn.click(); await W(400); await addBtn.click(); await W(1300);
+  check('K5 not added, or not set up to learn: not kept', (await kept()).length === 1, await kept());
+  await say(L(meal(D('Laksa')), null)); await db(() => { window.__photoFail = 'photo_ai_remember'; }); await snap(again); await W(1500); await addBtn.click(); await W(400); await addBtn.click(); await W(1300);
+  check('K6 it couldn’t be kept: the food goes in all the same', await page.count() === 0 && await db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.name === 'Laksa').length) >= 2);
+  await db(() => { window.__photoFail = null; const s = window.__photoAi; for (let i = 0; i < 13; i++) s.kept.push({ id: 'old' + i, at: new Date(Date.now() - (i + 1) * 864e5).toISOString(), image: s.kept[0].image, dishes: [{ name: 'Satay ' + i, said: 'Satay ' + i }], wrong: [] }); });
+
+  // ── seeing and deleting it ──
+  await log.getByRole('button', { name: 'Done' }).click(); await W(600); await btn(/account/i).click(); await W(900);
+  await btn(/^Food and labels by photo/).click(); await W(1000);
+  const rows = acc.getByRole('listitem'), one = await rows.first().innerText();
+  check('K7 your account shows what it has learnt, newest first', await rows.count() === 3 && /14 photos/.test(await acc.innerText()) && /Hokkien mee, Barley drink/.test(one) && /AI said: Char kway teow, Kopi\. AI missed: Barley drink/.test(one) && /AI had it right/.test(await rows.nth(1).innerText()), one);
+  await acc.getByRole('heading', { name: 'What it has learnt' }).scrollIntoViewIfNeeded(); await t.shot('45-learnt');
+  check('K8 no sideways scrolling', await acc.evaluate(d => [...d.querySelectorAll('*')].every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).overflowX === 'visible')));
+  await acc.getByRole('button', { name: 'Show more' }).click(); await W(500); const twelve = await rows.count();
+  await acc.getByRole('button', { name: 'Show more' }).click(); await W(500);
+  check('K9 the rest, 12 at a time', twelve === 12 && await rows.count() === 14 && await acc.getByRole('button', { name: 'Show more' }).count() === 0);
+  await acc.getByRole('button', { name: 'Delete the photo of Satay 0' }).click(); await W(500);
+  check('K10 delete one', await rows.count() === 13 && await acc.getByText('Satay 0').count() === 0 && (await kept()).length === 13);
+  await db(() => { window.__photoFail = 'photo_ai_forget'; }); await acc.getByRole('button', { name: 'Delete everything it has learnt' }).click(); await W(300);
+  await acc.getByRole('group', { name: 'Delete everything it has learnt' }).getByRole('button', { name: 'Delete' }).click(); await W(500);
+  check('K11 one that didn’t work says so', /wasn’t deleted/.test(await acc.innerText()) && await rows.count() === 13);
+  await db(() => { window.__photoFail = null; }); await acc.getByRole('group', { name: 'Delete everything it has learnt' }).getByRole('button', { name: 'Delete' }).click(); await W(500);
+  check('K12 delete all, after asking', await rows.count() === 0 && (await kept()).length === 0 && /Nothing yet\./.test(await acc.innerText()), await acc.innerText());
+  for (const [r, re] of [[{ memory: true }, /key\. It learns from what you pick/], [{ memory: true, looks: false }, /can’t look for photos like yours/], [{ memory: false }, /run photo_memory\.sql/], [{}, /newest read-photo function/]]) {
+    await say({ ok: true, engine: 'google', ...r }); await acc.getByRole('button', { name: 'Check it’s working' }).click(); await W(400);
+    check('K13 the check says whether it learns: ' + JSON.stringify(r), re.test(await acc.innerText()), await acc.innerText());
+  }
+  }),
+
+  // ── a dish whose name starts like another isn't offered ──
+  part(ON(AGREED), async ({ check, db }) => {
+  await db(() => sgFoodsLoad());
+  const f = await db(() => plateOptions({ name: 'Fish soup', others: [], kcal: [300, 400], protein: 1, carbs: 1, fat: 1, pieces: 0, portion: 1 }, { entries: [], products: [], friendProducts: [], settings: {}, uid: 'me' }).map(o => o.name));
+  check('L1 fish soup is fish soup, not fishball noodles', /fish soup/i.test(f[0]) && !f.some(n => /fishball/i.test(n)), f);
+  }),
+
   // ── paused by the owner while a friend is checking ──
   part(ON({ owner: false, ...AGREED }), async ({ check, db, W, btn, snap, say, page, food, addBtn, mine, pg }) => {
   await btn('Intake').click(); await W(900);
@@ -200,7 +259,7 @@ Promise.all([
   }),
 
   // ── a photo of the label ──
-  part(ON({ words: 1, agreedTo: 'google' }), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
+  part(ON(AGREED), async ({ t, pg, check, db, W, btn, snap, say, page, form, notice, shot, log, acc, food, addBtn, dish, cam, val, mine, sent }) => {
   await btn('Intake').click(); await W(900);
   await btn(/^Type or paste a new food for/).click(); await W(900);
   check('F1 a new food offers a photo of the label', await cam.count() === 1);
