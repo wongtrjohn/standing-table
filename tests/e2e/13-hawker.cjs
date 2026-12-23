@@ -5,7 +5,7 @@ const { open } = require('./lib.cjs');
 (async () => {
   const t = await open(); const { pg, check } = t;
   const W = (ms) => pg.waitForTimeout(ms || 500);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Hawker' }).click(); await W(800);
   const rice = pg.getByRole('radio', { name: 'Rice' });

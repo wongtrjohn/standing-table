@@ -26,7 +26,7 @@ const seed = `(() => {
   const u = foods.items.filter(x => x[5] === 'U'), need = ['potassium', 'calcium', 'iron', 'magnesium', 'phosphorus', 'zinc', 'copper'];
   check('N2 every everyday food has its minerals', u.length > 150 && u.every(x => need.every(k => x[8][foods.keys.indexOf(k)] != null)), u.filter(x => !need.every(k => x[8][foods.keys.indexOf(k)] != null)).map(x => x[1]));
 
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1500);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1500); await pg.meals();
   const card = pg.getByRole('region', { name: 'Missing vitamins and minerals' });
   check('N3 Intake offers to fill the blanks, and leaves out the food that isn’t really a banana', /2 foods you logged have blanks.*some are estimates/.test(await card.innerText()), await card.innerText());
   await t.shot('440-fill-gaps');

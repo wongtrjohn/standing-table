@@ -37,7 +37,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   console.log('   test photo: ' + Math.round(file.buffer.length / 1024) + ' KB, 4032×3024');
 
   // ── Logging a product with a photo of it ──
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(800);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W(500);
   const cw = pg.locator('button', { hasText: CW }).first();
@@ -121,7 +121,7 @@ const CW = 'MyProtein Clear Whey (Peach Tea)';
   // ── Before the SQL: no photo buttons, everything else works ──
   const t2 = await open({ seed, pre: 'window.__noPhotos = true;' });
   const p2 = t2.pg;
-  await p2.locator('[data-tour=tab-intake]').click(); await p2.waitForTimeout(1000);
+  await p2.locator('[data-tour=tab-intake]').click(); await p2.waitForTimeout(1000); await p2.meals();
   await p2.getByRole('button', { name: 'Add to Breakfast' }).click(); await p2.waitForTimeout(800);
   await p2.getByRole('tab', { name: 'Items' }).click(); await p2.waitForTimeout(400);
   t2.check('M21 without the SQL: no photo button when logging', await p2.getByRole('button', { name: /Add a photo of|Take a photo/ }).count() === 0);

@@ -33,7 +33,7 @@ const { open } = require('./lib.cjs');
   const W = (ms) => pg.waitForTimeout(ms || 600);
   await pg.evaluate(() => { window.__shared = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { window.__shared = s; return Promise.resolve(); } } }); });
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
-  const sum = pg.getByRole('button', { name: /^Daily summary for/ });
+  const sum = pg.getByRole('button', { name: /^Daily Summary for/ });
   await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
   await pg.getByRole('button', { name: 'Share more days, or all of them' }).click(); await W();
   check('S sharing screen opens', await pg.getByRole('heading', { name: 'Links' }).count() === 1 && await pg.getByRole('heading', { name: 'People' }).count() === 1);

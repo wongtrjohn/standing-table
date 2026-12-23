@@ -30,7 +30,7 @@ const seed = `(() => {
 (async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   await pg.route(/supabase\.co\/storage\/v1\/object\/public\/photos\//, r => r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/gif' }, body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
-  await pg.locator('[data-tour=tab-intake]').click();
+  await pg.locator('[data-tour=tab-intake]').click(); await pg.meals();
   await pg.waitForFunction(() => { const s = window.__db.intake_settings && window.__db.intake_settings.find(x => x.owner === 'me'); return s && s.settings.itemVersions; }, null, { timeout: 10000 }); await W();
   let p = await db(() => __db.products); const by = (n) => p.filter(x => x.name === n);
   const sfp = by('Sliced fish porridge');
@@ -59,7 +59,7 @@ const seed = `(() => {
   check('B2 the plain one has none', await pg.getByRole('button', { name: 'Change or remove Sliced fish porridge' }).count() > 0 && await pg.getByRole('button', { name: /^Dinner/ }).first().locator('img').count() === 0);
 
   // the Daily summary keeps the two apart
-  const sum = pg.getByRole('button', { name: /^Daily summary for/ }); await sum.click(); await W(800);
+  const sum = pg.getByRole('button', { name: /^Daily Summary for/ }); await sum.click(); await W(800);
   const eaten = await sum.locator('xpath=ancestor::section[1]').locator('img').evaluateAll(is => is.map(i => i.src.match(/(\w+)-t/)[1]));
   check('B3 the Daily summary lists the two apart, each with its picture', eaten.includes('pA') && eaten.includes('pB'), eaten);
   // sorting again would add nothing
@@ -116,13 +116,13 @@ const seed = `(() => {
   await pg.setViewportSize({ width: 400, height: 860 });
   // opened again: not sorted a second time
   const n0 = await db(() => __db.products.length);
-  await pg.getByRole('button', { name: 'Close' }).first().click(); await W(500); await pg.locator('[data-tour=tab-map]').click(); await W(500); await pg.locator('[data-tour=tab-intake]').click(); await W(1500);
+  await pg.getByRole('button', { name: 'Close' }).first().click(); await W(500); await pg.locator('[data-tour=tab-map]').click(); await W(500); await pg.locator('[data-tour=tab-intake]').click(); await W(1500); await pg.meals();
   check('E1 it only sorts once', await db(() => __db.products.length) === n0 && await card.count() === 0);
   check('no app errors', !t.errs.length, t.errs); await t.b.close();
 
   // cut short: not marked as done, so the next time starts again
   const t2 = await open({ seed: seed.replace(/\}\)\(\);$/, "window.__failOnce = 'products'; })();") });
-  await t2.pg.locator('[data-tour=tab-intake]').click(); await t2.pg.waitForTimeout(3500);
+  await t2.pg.locator('[data-tour=tab-intake]').click(); await t2.pg.waitForTimeout(3500); await t2.pg.meals();
   t2.check('E2 if saving fails, it isn’t marked as done, nothing is half-changed, and it says so', await t2.db(() => { const s = (__db.intake_settings || []).find(x => x.owner === 'me'); return !(s && s.settings.itemVersions) && __db.products.length === 0 && __db.intake_entries.every(r => r.src !== 'Item'); }) && /Could not save your version/.test(await t2.pg.locator('body').innerText()));
   await t2.b.close();
 })().catch(e => { console.log(String(e.stack || e).slice(0, 900)); process.exit(1); });

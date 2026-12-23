@@ -129,7 +129,7 @@ Pantothenic acid mg 0.77 1.54`;
   const off = small.map(([x, k, want], i) => JSON.stringify(got[i]) === JSON.stringify(want) ? null : x + ' → ' + k + ' ' + JSON.stringify(got[i])).filter(Boolean);
   check('S1 small vitamin D and K amounts, “.5”, “D-3” and “Fat, total” read right (' + small.length + ' lines)', !off.length, off);
   // the paste box shows it
-  await t.pg.locator('[data-tour=tab-intake]').click(); await t.pg.waitForTimeout(1200);
+  await t.pg.locator('[data-tour=tab-intake]').click(); await t.pg.waitForTimeout(1200); await t.pg.meals();
   await t.pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await t.pg.waitForTimeout(700);
   await t.pg.getByRole('tab', { name: 'Items' }).click(); await t.pg.waitForTimeout(300);
   await t.pg.getByRole('button', { name: /^New$/ }).click(); await t.pg.waitForTimeout(600);

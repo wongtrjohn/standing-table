@@ -67,7 +67,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   const r = await pg.evaluate((l) => ({ p: labelColumn(parseLabelText(l), 0), both: parseLabelText('EPA + DHA 600 mg\nCalories 10'), orders: ['us', 'sg'].map(o => LABEL_ORDERS[o].filter(k => /fishoil|epa|dha/.test(k)).length) }), LABEL);
   check('O2 pasting the label reads the same', eq(r.p, WANT), r.p);
   check('O3 one number for EPA + DHA together isn’t put under either', !r.both.rows.epa && !r.both.rows.dha && r.both.notes.untracked.length === 1, r.both);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W();
   const it = pg.locator('button', { hasText: 'Test Fish Oil' }).first();
@@ -95,7 +95,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   check('D3 every new nutrient has a goal, an explanation with sources, an icon and a place in the label order', !m.all.length, m.all);
   check('D4 Singapore’s and the US values by sex and age; vitamin E in IU only when natural or synthetic is said', m.sg.join() === '0.8,1.2,13.2' && m.us.join() === '1.1,1.1,14,20' && m.ve[0] === 67 && m.ve[1] === 45 && m.ve[2] === null, [m.sg, m.us, m.ve]);
   await pg.keyboard.press('Escape'); await W(500);
-  await pg.goto(pg.url()); await W(2500); await put(); await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.goto(pg.url()); await W(2500); await put(); await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700);
   await pg.getByRole('tab', { name: 'Items' }).click(); await W();
   const dm = pg.locator('button', { hasText: 'Test Multivitamin' }).first(); await dm.scrollIntoViewIfNeeded(); await dm.click(); await W(900); await t.shot('333-mix-picked'); await t.done();
@@ -103,7 +103,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   const mr = pg.getByRole('button', { name: /Change or remove Test Multivitamin/ }); const body = await pg.locator('body').innerText();
   check('D7 logged with no calories: nothing on the screen reads NaN or undefined', await mr.count() === 1 && !/NaN|undefined/.test(body)); await mr.scrollIntoViewIfNeeded(); await t.shot('334-logged');
   await mr.click(); await W(600); await t.shot('335-mix-sheet'); await pg.keyboard.press('Escape'); await W(500);
-  await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
+  await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700); await pg.getByRole('tab', { name: 'Items' }).click(); await W();
   await pg.getByRole('button', { name: /^New$/ }).click(); await W(700);
   const more = pg.getByRole('button', { name: /More vitamins, minerals and supplements \(22\)/ });
@@ -112,7 +112,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   await pg.getByLabel('Selenium in µg').fill('100'); await W(200); await pg.getByLabel('Selenium in µg').scrollIntoViewIfNeeded(); await t.shot('332-form');
   await pg.getByRole('button', { name: /^Save/ }).last().click(); await W(900);
   check('D6 an item with no calories can be saved', await db(() => (__db.products || []).some(p => p.name === 'Selenium tablets' && Number(p.n.selenium) === 100)), await db(() => (__db.products || []).map(p => [p.name, p.n])));
-  await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(800);
+  await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(800); await pg.meals();
   await pg.evaluate(() => { const el = document.createElement('div'); el.id = 'why'; el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;padding:16px;overflow:auto'; document.body.appendChild(el); ReactDOM.createRoot(el).render(React.createElement(NutWhy, { k: 'zinc', prof: {} })); }); await W(300);
   check('H2 it leads the explanation, with its source', /Per kg[\s\S]*Singapore’s limit \(HSA\)[\s\S]*RDA[\s\S]*Sources\s*Singapore HSA/.test(await pg.locator('#why').innerText()), await pg.locator('#why').innerText()); await t.shot('337-why');
   check('no app errors', !t.errs.length, t.errs); await t.b.close();
