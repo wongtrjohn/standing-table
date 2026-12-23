@@ -29,8 +29,9 @@ const { open } = require('./lib.cjs');
   await pg.getByLabel('Filter drinks').fill('kopi c siu dai peng'); await W();
   check('H "peng" finds iced, best match first', /^Iced Kopi C siu dai/.test(await found().first().innerText()));
   await pg.getByRole('button', { name: /^Iced Kopi C siu dai/ }).click(); await W();
+  await t.addPage();
   await W(500);
-  check('H one tap adds it, and the sheet stays open for more', await pg.getByRole('region', { name: 'Just added' }).getByRole('button', { name: 'Change or remove Iced Kopi C siu dai' }).count() === 1);
+  check('H its page adds it, and Log stays open for more', await pg.getByRole('region', { name: 'Just added' }).getByRole('button', { name: 'Change or remove Iced Kopi C siu dai' }).count() === 1);
   const e = await t.db(() => (window.__db.intake_entries || []).find(r => r.name === 'Iced Kopi C siu dai'));
   check('H logged with HPB numbers and its ml as fluid', e && e.base.kcal === 140 && e.base.fluid === 400 && e.base.sugar === 13.28 && e.n.fluid === 400, e);
 

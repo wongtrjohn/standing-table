@@ -21,7 +21,7 @@ const chosen = async () => {
   await reopen(pg);
   check('O5 …and every time after that', await at(pg) === 'tab-intake');
   await tab('overview');
-  check('O6 Home still leads with nutrition, and doesn’t offer to continue where you never went', await pg.locator('h2').first().innerText() === 'Your nutrition' && await resume(pg) === 0, await pg.locator('h2').first().innerText());
+  check('O6 Home still leads with nutrition, and doesn’t offer to continue where you never went', (await pg.locator('h2').allInnerTexts()).slice(0, 2).join() === 'Add a meal,Your nutrition' && await resume(pg) === 0, await pg.locator('h2').first().innerText());
   await tab('intake'); await tab('overview');
   check('O7 …but does once you’ve gone there yourself', await resume(pg) === 1);
   await tab('map');

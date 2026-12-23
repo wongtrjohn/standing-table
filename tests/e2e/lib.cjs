@@ -26,6 +26,8 @@ const steps = exports.steps = (pg) => {
     // Log food: a tap adds the food at once; Done closes it
     done: async (ms) => { await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(ms || 600); },
     find: () => pg.getByLabel('A dish, a drink or a place'),
+    // a food that isn't yours yet opens its page first: add it, saving it as an item (as it starts) or not
+    addPage: async (keep) => { const d = pg.getByRole('dialog', { name: 'Add a food' }); if (keep === false) await d.getByRole('switch', { name: 'Save as an item' }).click(); await d.getByRole('button', { name: /^Add to / }).click(); await W(900); },
   };
   return s;
 };

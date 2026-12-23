@@ -119,7 +119,7 @@ order is kept per day and meal in your Intake settings (`itemOrder`, the latest 
 
 On screen, saved products are called **Items** and kept apart from **Meals**: an item is one food (a
 drink, a bar, a scoop, a dish) logged by the serving, olive with a box icon; a meal is a few foods saved
-together, peach with a bookmark. Log food's tabs are Meals and Items, each with a line saying which is
+together, peach with a bookmark. Log food's tabs include Meals and Items, each with a line saying which is
 which, and "Save as a meal" / "Save as an item" use the same colours. Foods logged as "Product" before
 read "Item"; nothing in the database changed. On a visit, "Add from my saved items" (under What you ate)
 puts any of your items down as dishes, with their numbers and picture.
@@ -165,8 +165,19 @@ Invite copies the link as before.
 ## Logging food and visits
 
 **Log**, in the middle of the bottom bar, asks one question: what did you eat? One search looks through
-the hawker list, your items and meals, and your places. A tap on a food puts it in your day at once, with
-Undo. If a save fails, the food stays on the screen with Try again. Under "Eating out?" are slips you
+the hawker list, your items and meals, and your places. A tap on a food of yours (an item, a meal, a usual,
+something you've logged) puts it in your day at once, with Undo; the pencil beside it opens it to change first.
+
+A food that isn't yours yet (a search or barcode result, or **New food**) opens its own page: name, picture,
+servings, **Paste the label** (it fills the numbers as you paste) and every nutrient. **Save as an item** at the
+bottom starts on, so next time it's one tap; switch it off to log it just this once. The same food with the same
+numbers stays one item, and Undo takes back both the food and an item it made.
+
+**Add a meal** is at the top of Intake, and of Home when its layout is "Your nutrition": breakfast, lunch, dinner
+and snack, each with what's in it so far. The one for now is picked. Under it are one-tap foods (the same as
+yesterday while the meal is empty, your usuals, then what you save), search, a barcode, and a new food.
+
+If a save fails, the food stays on the screen with Try again. Under "Eating out?" are slips you
 haven't finished, then the places you've been to lately; tapping one opens its slip.
 
 A visit is **one slip**: the meal, who came, the dishes, the score, a line to remember it by, and the bill,
@@ -229,7 +240,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
