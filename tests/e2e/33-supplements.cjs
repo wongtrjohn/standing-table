@@ -58,6 +58,26 @@ Apigenin ........ 5 mg
 Boron (as boron amino acid chelate) ... 3 mg
 Lycopene [as LycoBeads®] ......... 1 mg`;
 const MIXN = { vita: 1500, vitc: 470, vitd: 50, vite: 67, b1: 75, b2: 50, niacin: 50, b6: 75, folate: 680, b12: 300, biotin: 300, panto: 50, iodine: 150, magnesium: 100, zinc: 25, selenium: 200, manganese: 2, chromium: 200, molybdenum: 100, inositol: 50, lipoic: 25, mixtoc: 20, apigenin: 5, boron: 3, lycopene: 1 };
+// skin-supplement ingredients: names that hold another nutrient's name, and extracts counted by their own weight
+const SKIN = `Supplement Facts
+Amount Per Serving of 3 capsules
+Vitamin C 60 mg
+Calcium 100 mg
+Sodium 5 mg
+Hydrolysed fish collagen peptides 1,500 mg
+Sodium hyaluronate 80 mg
+Phytoceramides 40 mg
+Salmon cartilage proteoglycan 11 mg
+L-Ergothioneine 6.5 mg
+Spermidine trihydrochloride 2.5 mg
+Calcium alpha-ketoglutarate 300 mg
+Marine exosomes 9 mg
+Cherry blossom extract 70 mg
+Apple extract 45 mg
+Grape seed extract 33 mg
+Arginine alpha-ketoglutarate 700 mg
+Beauty blend with collagen 900 mg`;
+const SKINN = { vitc: 60, calcium: 100, sodium: 5, collagen: 1500, hyaluronic: 80, ceramide: 40, proteoglycan: 11, ergothioneine: 6.5, spermidine: 2.5, akg: 300, exosome: 9, sakura: 70, appleext: 45 };
 const WANT = { kcal: 40, protein: 1, fat: 4, fishoil: 4000, epa: 1600, dha: 800 };
 const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish Oil', brand: 'Test Co', serving: '4 capsules', n: WANT }, { id: 'sample-t-mix', sample: true, core: true, name: 'Test Multivitamin', brand: 'Test Co', serving: '2 capsules', n: { ...MIXN, quercetin: 5, lutein: 5, zeaxanthin: 155 } }];
 (async () => {
@@ -86,6 +106,10 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   check('V1 a vitamin D label in mcg reads right', eq(v.p, { vitd: 25 }), v);
   const h = await pg.evaluate(() => ({ d: hsaLine('vitd'), z: hsaLine('zinc'), mn: hsaLine('manganese'), epa: hsaLine('epa'), n: Object.keys(HSA_MAX).length, bare: Object.keys(NUT_INFO).filter(k => NUT_INFO[k].why.some(w => /(^|[.:] )Upper limit [\d]/.test(w))) }));
   check('H1 Singapore’s HSA limits, first and named; none made up where there isn’t one; the others say whose they are', /Singapore’s limit \(HSA\).* 25 µg a day \(1,000 IU\)/.test(h.d) && / 15 mg a day/.test(h.z) && / 3\.5 mg a day/.test(h.mn) && h.epa === null && h.n === 25 && !h.bare.length, h);
+  const sk = await pg.evaluate((l) => { const p = parseLabelText(l), ks = ['collagen', 'hyaluronic', 'ceramide', 'proteoglycan', 'ergothioneine', 'spermidine', 'akg', 'exosome', 'sakura', 'appleext'];
+    return { p: labelColumn(p, 0), un: p.notes.untracked, odd: ks.filter(k => !NO_REC[k] || hsaLine(k) !== null || !/^no official amount; starts at /.test(recSummary(k, { prof: { std: 'sg' } })) || !/amount/.test(NUT_INFO[k].why[0])), auto: suppGoalKeys([{ n: labelColumn(p, 0) }]) }; }, SKIN);
+  check('K1 a skin supplement’s label: hyaluronate isn’t read as sodium, nor ketoglutarate as calcium; other extracts and blends stay out', eq(sk.p, SKINN) && sk.un.length === 3, [sk.p, sk.un]);
+  check('K2 none is called recommended or given a Singapore limit, and none joins the goals by itself', !sk.odd.length && !sk.auto.some(k => /collagen|hyaluronic|akg/.test(k)) && sk.auto.includes('vitc'), [sk.odd, sk.auto]);
   // the multivitamin
   const m = await pg.evaluate((l) => { const p = parseLabelText(l); return { p: labelColumn(p, 0), notes: p.notes,
     all: NUTS.filter(n => n.more).filter(n => !NUT_INFO[n.k] || !NUT_INFO[n.k].src.every(x => x && /^https:/.test(x[1])) || !IP[n.icon] || !LABEL_ORDERS.us.includes(n.k) || !(nutRec(n.k, null).goal > 0)).map(n => n.k),
@@ -106,7 +130,7 @@ const TWO = [{ id: 'sample-t-fish', sample: true, core: true, name: 'Test Fish O
   await pg.goto(pg.url()); await W(2500); await pg.locator('[data-tour=tab-intake]').click(); await W(1000); await pg.meals();
   await pg.getByRole('button', { name: 'Add to Breakfast' }).click(); await W(700); await pg.getByRole('tab', { name: 'Items' }).click(); await W();
   await pg.getByRole('button', { name: /^New$/ }).click(); await W(700);
-  const more = pg.getByRole('button', { name: /More vitamins, minerals and supplements \(22\)/ });
+  const more = pg.getByRole('button', { name: /More vitamins, minerals and supplements \(32\)/ });
   check('D5 a new item’s form stays short: the new ones are folded away', await more.count() === 1 && await pg.getByLabel('Zinc in mg').count() === 1 && await pg.getByLabel('Selenium in µg').count() === 0);
   await pg.getByLabel('Item name').fill('Selenium tablets'); await more.click(); await W(300);
   await pg.getByLabel('Selenium in µg').fill('100'); await W(200); await pg.getByLabel('Selenium in µg').scrollIntoViewIfNeeded(); await t.shot('332-form');
