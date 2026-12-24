@@ -142,6 +142,8 @@ then offers "Photos that look the same": keep one copy of each set and the other
 their visits (files go once nothing else shows them), or say they're different to stop asking.
 
 A place's page shows every photo it has, its own and every visit's, before any review is opened.
+Your own photo of a food goes on the visit it's linked to, whenever it's added, and comes off with it unless it's in your review or
+is the display photo; one you take off the visit stays off. "What you've had here" shows each dish as Intake does: with its photo, else its item's.
 Tap one to see it big (swipe or use the arrows for the rest), then "Make display photo": the
 display photo is the place's first photo, so it's what lists, the map and the top of the page show.
 A visit photo chosen this way stays with its visit and keeps its files even if it later leaves

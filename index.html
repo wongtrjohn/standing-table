@@ -2300,7 +2300,7 @@ function DetailMenu({ items, onClose }) {
 
 Object.assign(window, { DetailTopBar, DetailHero, DetailTitle, DetailScore, DetailPending, DetailDish, DetailNote, DetailFacts, DetailPhotos, DetailPrimary, DetailMenu });
 
-function AppDetail({ place: p, draft, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit, onResume, onPhotos, onVisitPhotos }) {
+function AppDetail({ place: p, draft, onBack, onEdit, onReview, onDelete, avgScores, onAddTo, onRemoveFromList, onToggleFav, visits, onOpenVisit, onNewVisit, onResume, onPhotos, onVisitPhotos, dishPic }) {
   const [menu, setMenu] = React.useState(false);
   const photo = (p.photos && p.photos[0]) || null;
   const gallery = onPhotos && window.placeGalleryPhotos ? window.placeGalleryPhotos(p, visits || []) : null;
@@ -2324,7 +2324,7 @@ function AppDetail({ place: p, draft, onBack, onEdit, onReview, onDelete, avgSco
     : p.status === 'visited' ? { label: 'Score your visit', icon: IP.star, onClick: pendingVisit ? () => window.flScore(pendingVisit.id) : onOpenVisit && !(visits || []).length ? () => onOpenVisit({ day: window.cloudIsISODate && window.cloudIsISODate(p.date) ? p.date : null, spent: p.spent }) : onReview, second: onNewVisit ? { ...newVisit } : null }
     : onNewVisit ? { ...newVisit, second: same }
     : onAddTo ? { label: 'Add to a list', onClick: onAddTo } : null;
-  const had = window.hadHere(visits || []);
+  const had = window.hadHere(visits || [], dishPic);
   const photos = gallery && <window.PlaceGallery key="photos" place={p} visits={visits || []} onPhotos={onPhotos} onVisitPhotos={onVisitPhotos} />;
   const menuItems = [
     (onAddTo && (p.status !== 'reviewed' || onNewVisit)) ? { label: 'Add to a list, or remove', onClick: onAddTo } : null,
@@ -2352,7 +2352,7 @@ function AppDetail({ place: p, draft, onBack, onEdit, onReview, onDelete, avgSco
         <DetailDish dish={p.dish} />
         <DetailNote note={p.note} />
         {gallery && gallery.all.length > 0 && photos}
-        {onOpenVisit && <window.HadHere visits={visits || []} />}
+        {onOpenVisit && <window.HadHere visits={visits || []} picOf={dishPic} />}
         {onOpenVisit && p.status !== 'want' && <window.PlaceVisits place={p} list={visits || []} onOpen={onOpenVisit} onNew={onNewVisit} />}
         {gallery ? !gallery.all.length && photos : <DetailPhotos photos={p.photos} />}
         <DetailFacts p={p} extra={extra} />
@@ -8521,6 +8521,40 @@ function usePicsOnFoods(intake, vs) {
     return () => clearTimeout(t);
   }, [ready, intake && intake.entries, visits, intake && intake.products]);
 }
+// …and the other way: your own photo of a food goes on the visit it's linked to, whenever it was added.
+// Each goes once (meals.foodPh keeps which), so one you take off the visit stays off. One you remove from
+// the food while the app is open comes off too, unless you put it in your review or on the place.
+function usePhotosOnVisits(intake, vs, col) {
+  const seen = React.useRef({}), failed = React.useRef({}), chain = React.useRef(Promise.resolve());
+  const visits = vs && vs.visits, entries = intake && intake.entries, ready = !!(entries && intake.photosOk && vs && vs.loaded && !vs.missing);
+  React.useEffect(() => {
+    if (!ready) return;
+    const run = async () => {
+      const by = {}; entries.forEach(r => { if (r.visit_id) (by[r.visit_id] = by[r.visit_id] || []).push(r); });
+      for (const vid of Object.keys(by)) {
+        const v = vs.latest().find(x => x.id === vid);
+        if (!v || by[vid].some(r => intake.entryPhotos(r).some(p => p._busy))) continue;
+        const had = cleanMealPhotos(v.photos), known = (v.meals && v.meals.foodPh) || [], add = [], gone = [], own = {};
+        by[vid].forEach(r => {
+          const ph = cleanMealPhotos(intake.entryPhotos(r)).filter(p => !p.auto), dish = (v.dishes || []).find(d => foodKey(d.name) === foodKey(r.name));
+          ph.forEach(p => { if (!own[p.id] && !known.includes(p.id) && !had.some(x => x.id === p.id)) add.push({ id: p.id, t: p.t, f: p.f, dish: dish ? dish.name : r.name, review: false }); own[p.id] = 1; });
+          gone.push(...(seen.current[r.id] || []).filter(id => !ph.some(p => p.id === id)));
+          seen.current[r.id] = ph.map(p => p.id);
+        });
+        const at = ((col.latest ? col.latest() : col.places) || []).find(x => x.id === v.place_id), shown = (at && at.photos) || [];
+        const drop = had.filter(p => gone.includes(p.id) && !own[p.id] && p.review === false && !shown.includes(p.f) && !shown.includes(p.t));
+        const key = vid + add.concat(drop).map(p => p.id).join();
+        if ((!add.length && !drop.length) || failed.current[key]) continue;
+        try {
+          await vs.saveVisit({ ...v, photos: had.filter(p => !drop.includes(p)).concat(add), meals: { ...(v.meals || {}), foodPh: Array.from(new Set(known.concat(add.map(p => p.id)))) }, _quiet: true });
+          releasePhotos(drop);
+        } catch (e) { failed.current[key] = 1; } // tried again next time the app opens
+      }
+    };
+    const t = setTimeout(() => { chain.current = chain.current.then(run).catch(() => {}); }, 300);
+    return () => clearTimeout(t);
+  }, [ready, entries, visits]);
+}
 // Foods to keep as versions, against the items you have. cand: { name, place, base, photo, day, serving, ids }.
 // Returns the items to add, the ones that get their first picture, and which foods are now which item.
 function intakePlanVersions(mine, cands) {
@@ -12653,8 +12687,9 @@ function TableHero({ dishes }) {
   );
 }
 
-// what you've had at a place, the latest first, one row a dish: your part of it, and its picture
-function hadHere(visits) {
+// what you've had at a place, the latest first, one row a dish: your part of it, and its picture (the
+// visit's photo of it, else picOf(visit, dish): the one it has in your food log)
+function hadHere(visits, picOf) {
   const seen = {}, out = [];
   (visits || []).slice().sort((a, b) => String(b.day).localeCompare(String(a.day))).forEach(v => {
     const pi = meIndex(v), ppl = v.people && v.people.length ? v.people : [{ me: true, name: 'Me' }];
@@ -12664,14 +12699,22 @@ function hadHere(visits) {
       seen[k] = 1;
       const n = d.eaters && d.eaters.length ? d.eaters.length : 1, share = dishQty(d) / n;
       const ph = cleanMealPhotos(v.photos).find(p => foodKey(p.dish) === k);
-      out.push({ name: d.name, photo: ph || null, day: String(v.day).slice(0, 10), how: n > 1 ? 'your ' + (n === 2 && dishQty(d) === 1 ? 'half' : 'share') : dishHasNums(d) ? dishAmount(d).toLowerCase() : '', kcal: d.base && d.base.kcal != null ? Number(d.base.kcal) * share : null });
+      out.push({ name: d.name, photo: ph || (picOf && picOf(v, d)) || null, day: String(v.day).slice(0, 10), how: n > 1 ? 'your ' + (n === 2 && dishQty(d) === 1 ? 'half' : 'share') : dishHasNums(d) ? dishAmount(d).toLowerCase() : '', kcal: d.base && d.base.kcal != null ? Number(d.base.kcal) * share : null });
     });
   });
   return out;
 }
-function HadHere({ visits }) {
+function visitDishPic(intake) {
+  if (!intake) return null;
+  const item = intakePicFinder(intake);
+  return (v, d) => {
+    const row = v.id && (intake.entries || []).find(r => r.visit_id === v.id && foodKey(r.name) === foodKey(d.name));
+    return (row && (intake.entryPhotos(row).concat(row.photos || [])).find(p => p.t && p.f)) || item({ ...(row || d), place_name: window.placeNameOf(v.place_id) });
+  };
+}
+function HadHere({ visits, picOf }) {
   const [all, setAll] = React.useState(false);
-  const rows = hadHere(visits);
+  const rows = hadHere(visits, picOf);
   if (!rows.length) return null;
   return (
     <section aria-labelledby="had-here" style={{ margin: '26px 16px 0', fontFamily: WM_SANS, color: WM.ink }}>
@@ -16156,7 +16199,7 @@ async function mealToVisit(place, { day, slot, rows, into }, me, col, vs, intake
   // your own photos of the food show on the visit too (the same files); out of the review until you tick them
   if (window.__photosReady) rows.forEach(r => cleanMealPhotos(intake.entryPhotos(r)).filter(p => !p.auto).forEach(p => { if (!photos.some(x => x.id === p.id)) photos.push({ id: p.id, t: p.t, f: p.f, dish: r.name, review: false }); }));
   const placeWas = { status: place.status, s: place.s, overall: place.overall, again: place.again, spent: place.spent, people: place.people, date: place.date };
-  const visit = await saveJournalVisit(place, { ...v0, slot: v0.slot || slot, dishes: dishesWithRows(v0.dishes, rows, meIndex(v0), inLog), photos, meals: { ...(v0.meals || {}), logged: Array.from(new Set(((v0.meals || {}).logged || []).concat(ids))) }, _quiet: true }, false, col, vs, org);
+  const visit = await saveJournalVisit(place, { ...v0, slot: v0.slot || slot, dishes: dishesWithRows(v0.dishes, rows, meIndex(v0), inLog), photos, meals: { ...(v0.meals || {}), logged: Array.from(new Set(((v0.meals || {}).logged || []).concat(ids))), foodPh: Array.from(new Set(((v0.meals || {}).foodPh || []).concat(rows.flatMap(r => intake.entryPhotos(r).filter(p => !p.auto && !p._busy).map(p => p.id))))) }, _quiet: true }, false, col, vs, org);
   const undo = async () => {
     const back = await Promise.all(rows.map(r => intake.updateEntry(r.id, { place_id: r.place_id || null, visit_id: null, ...(window.__linksReady ? { place_name: r.place_name || null } : {}) })));
     await undoJournalVisit(place, visit, was, placeWas, col, vs, org);
@@ -16182,7 +16225,7 @@ async function foodOffVisit(row, col, vs, intake, org) {
       return others.length && others.length < eaters.length ? { ...d, eaters: others, qty: share(dishQty(d) * others.length / eaters.length) } : others.length ? d : null;
     }).filter(Boolean);
     const ids = logged.filter(id => id !== row.id);
-    await save({ ...v, dishes, photos: (v.photos || []).filter(p => !(own.includes(p.id) && same(p.dish))), meals: { ...(v.meals || {}), logged: ids.length ? ids : null } });
+    await save({ ...v, dishes, photos: (v.photos || []).filter(p => !(own.includes(p.id) && same(p.dish))), meals: { ...(v.meals || {}), logged: ids.length ? ids : null, foodPh: Array.from(new Set(((v.meals || {}).foodPh || []).concat(own))) } });
   }
   const linked = { place_id: row.place_id || null, visit_id: row.visit_id, ...(window.__linksReady ? { place_name: row.place_name || null } : {}), ...(row.shared_place_id ? { shared_place_id: row.shared_place_id } : {}) };
   if (await intake.updateEntry(row.id, Object.keys(linked).reduce((o, k) => ({ ...o, [k]: null }), {})) === false) {
@@ -16451,6 +16494,7 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
         onPhotos={(photos) => col.updatePlace(place.id, { photos })}
         onVisitPhotos={vs && !vs.missing ? (gone) => removeVisitPhotos(place, gone, col, vs, org) : null}
         visits={vs ? visitsFor(vs, place.id) : null}
+        dishPic={visitDishPic(intake)}
         onOpenVisit={vs && !vs.missing ? (v) => go('visit', { placeId: place.id, visit: v, visitKey: v.id || 'legacy' }) : null}
         onNewVisit={vs && !vs.missing ? (prefill) => go('visit', { placeId: place.id, visit: null, prefill: prefill && prefill.dishes ? { dishes: prefill.dishes, slot: null, day: null } : null, visitKey: 'new' + Date.now() }) : null}
         onResume={(d) => openSlip({ placeId: place.id, visitId: d.visitId })}
@@ -18182,6 +18226,7 @@ function SignedApp({ user }) {
 
   const links = useLinks(user, col, vs, intake, tables);
   usePicsOnFoods(intake, vs);
+  usePhotosOnVisits(intake, vs, col);
   const org = {
     lists, tables, link: links,
     newList: async (name) => { const l = await window.socialApi.createList(name); await refreshLists(); return l; },
