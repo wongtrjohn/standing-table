@@ -1,5 +1,5 @@
 const { open } = require('./lib.cjs');
-// Intake: the Daily summary and Past 7 days cards open and close; the summary lists the
+// Intake: the Daily summary opens and closes, above Summary at a glance; it lists the
 // day's food biggest first (same food put together), says how the goals went, and shares as text.
 (async () => {
   const seed = `(() => {
@@ -22,19 +22,19 @@ const { open } = require('./lib.cjs');
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
 
   const sum = pg.getByRole('button', { name: /^Daily Summary for/ });
-  const week = pg.getByRole('button', { name: /^Past 7 days/ });
+  const week = pg.getByRole('button', { name: /^Summary at a glance/ });
   check('D summary card shows', await sum.count() === 1);
-  check('D past 7 days card shows', await week.count() === 1);
-  // summary sits above past 7 days
+  check('D Summary at a glance shows', await week.count() === 1);
+  // Daily Summary sits above Summary at a glance
   const ys = await Promise.all([sum, week].map(l => l.boundingBox().then(b => b && b.y)));
-  check('D summary above past 7 days', ys[0] != null && ys[1] != null && ys[0] < ys[1], ys);
-  check('D both start closed', await sum.getAttribute('aria-expanded') === 'false' && await week.getAttribute('aria-expanded') === 'false');
+  check('D summary above Summary at a glance', ys[0] != null && ys[1] != null && ys[0] < ys[1], ys);
+  check('D summary starts closed', await sum.getAttribute('aria-expanded') === 'false');
   check('D share hidden while closed', await pg.getByRole('button', { name: 'Share this day' }).count() === 0);
 
   // the green box right under the ring, then By Meals
   const by = pg.getByRole('button', { name: /^By Meals/ }), box = pg.getByRole('region', { name: 'Daily Summary' }), tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
-  const at = await Promise.all([tiles, sum, by, week].map(l => l.boundingBox().then(b => b.y)));
-  check('N1 the ring’s metrics, Daily Summary, By Meals, then the rest', at.every((y, i) => !i || y > at[i - 1]), at);
+  const at = await Promise.all([tiles, sum, week, by].map(l => l.boundingBox().then(b => b.y)));
+  check('N1 the ring’s metrics, Daily Summary, Summary at a glance, then By Meals', at.every((y, i) => !i || y > at[i - 1]), at);
   check('N2 it’s the green box, and the old one is gone', /gradient/.test(await sum.evaluate(b => getComputedStyle(b).backgroundImage)) && /Daily Summary\s*\d+ of \d+ goals met/.test(await box.innerText()) && await pg.getByText('All your goals').count() === 0 && await pg.getByRole('button', { name: /^Daily summary/i }).count() === 1, await box.innerText());
   const add = pg.getByRole('button', { name: 'Add to Breakfast' }), supp = pg.getByRole('region', { name: 'Supplements', exact: true });
   check('N3 By Meals starts closed, saying what’s in it', await by.getAttribute('aria-expanded') === 'false' && await add.count() === 0 && await supp.count() === 0 && /logged/.test(await by.innerText()), await by.innerText());
@@ -48,9 +48,6 @@ const { open } = require('./lib.cjs');
   check('N6 every metric in it can be tapped to see what adds to it', ok, n);
   await goals.nth(n - 1).click(); check('N7 each has its bar, and Edit set is there', await box.locator('[data-goal]').count() === n && await box.getByRole('button', { name: /^Edit set/ }).count() === 1);
   await sum.click(); await W();
-
-  await week.click(); await W();
-  check('D past 7 days opens', await week.getAttribute('aria-expanded') === 'true' && await pg.getByText(/avg protein/).count() > 0);
 
   await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
   check('D summary opens', await sum.getAttribute('aria-expanded') === 'true');

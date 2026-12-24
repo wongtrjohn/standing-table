@@ -5291,7 +5291,7 @@ const IP = {
   again: 'M15.8 8.2A6.2 6.2 0 1 0 16 12M16 4.2v4h-4',
   home: 'M3 9.5L10 3.5l7 6M5 8.5V16.5h10V8.5M8.3 16.5v-4.6h3.4v4.6',
   list: 'M3.5 4h13v12h-13zM3.5 8h13M8.5 8v8',
-  minus: 'M4 10h12',
+  minus: 'M4 10h12', bars: 'M3.5 16.5h13M6 13.5V10M10 13.5V5.5M14 13.5V8', rise: 'M3 14l5-5 3 3 6-6M17 10V6h-4', level: 'M3 10h14M13 6l4 4-4 4',
   user: 'M10 3.6a3.1 3.1 0 1 0 0 6.2a3.1 3.1 0 1 0 0-6.2M4 17c.4-3.2 2.9-5 6-5s5.6 1.8 6 5',
   barcode: 'M3.5 5v10M6 5v10M7.8 5v10M10.5 5v10M12.5 5v10M15 5v10M16.8 5v10',
   camera: 'M3 7h3l1.5-2h5L14 7h3v9H3zM10 9a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2',
@@ -5854,7 +5854,8 @@ const INTAKE_MAX_PRODUCTS = 300;
 function useIntake(user) {
   const [entries, setEntries] = React.useState(null);
   const [history, setHistory] = React.useState(null);
-  const historyAsked = React.useRef(false);
+  const [older, setOlder] = React.useState(null); // { from, rows }: the same older days, food by food
+  const olderFrom = React.useRef(null), olderRun = React.useRef(Promise.resolve(true));
   const daysLoaded = React.useRef({});
   const [saved, setSaved] = React.useState([]);
   const [weights, setWeights] = React.useState([]);
@@ -5940,24 +5941,37 @@ function useIntake(user) {
       if (err) throw err;
       setMissing(false); setError(null);
       setEntries(e.data || []);
+      const opened = Object.keys(daysIn.current); daysIn.current = {}; daysLoaded.current = {};
+      opened.forEach(d => { daysLoaded.current[d] = loadDayNow(d); }); // older days you'd opened, fresh too
       setSaved(s.data || []);
       setWeights((w.data || []).map(r => ({ day: String(r.day).slice(0, 10), kg: Number(r.kg) })));
       if (st.data && st.data.settings) { suppBase.current = st.data.settings.supps || null; settingsRef.current = { ...INTAKE_DEFAULTS, ...st.data.settings }; setSettingsState(settingsRef.current); }
       prefAdopt(user.id, st.data && st.data.settings ? st.data.settings.prefs : null, (prefs) => saveRef.current && saveRef.current({ prefs }));
       loadProducts((st.data && st.data.settings) || {});
       loadSuppShares();
-    } catch (e) { fail('Could not load your intake', e); setEntries([]); }
+    } catch (e) { fail('Could not load your intake', e); setEntries(prev => prev || []); } // what's here already stays
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
   const recentFrom = isoOf(new Date(Date.now() - INTAKE_RECENT_DAYS * 86400000));
-  const loadHistory = async () => {
-    if (historyAsked.current) return;
-    historyAsked.current = true;
-    const from = isoOf(new Date(Date.now() - INTAKE_HISTORY_DAYS * 86400000));
-    const { data, error } = await sb.from('intake_entries').select('day,n').eq('owner', user.id).gte('day', from).lt('day', recentFrom);
-    if (error) { historyAsked.current = false; return; }
-    setHistory(intakeDayTotals(data || []));
-  };
+  // Days before the recent ones, back to `days` ago; what's already here isn't asked for again.
+  // One at a time, and a page at a time: the database gives at most 1,000 rows per answer.
+  // True once they're here, false if they couldn't be loaded.
+  const loadHistory = (days) => (olderRun.current = olderRun.current.then(async () => {
+    const from = isoOf(new Date(Date.now() - (days || INTAKE_HISTORY_DAYS) * 86400000)), to = olderFrom.current || recentFrom, rows = [];
+    if (olderFrom.current && from >= to) return true;
+    try {
+      for (let at = 0; ; at += 1000) {
+        const { data, error } = await sb.from('intake_entries').select('id,day,slot,name,qty,n').eq('owner', user.id).gte('day', from).lt('day', to).order('day', { ascending: true }).order('id', { ascending: true }).range(at, at + 999);
+        if (error) return false;
+        rows.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+    } catch (e) { return false; }
+    olderFrom.current = from;
+    setHistory(h => ({ ...intakeDayTotals(rows), ...(h || {}) }));
+    setOlder(o => ({ from, rows: rows.concat(o ? o.rows : []) }));
+    return true;
+  }));
   const loadShares = async (force) => {
     if (sharesAsked.current && !force) return;
     sharesAsked.current = true;
@@ -6117,10 +6131,11 @@ function useIntake(user) {
   };
   const removeEntries = async (ids) => {
     if (!ids || !ids.length) return;
-    dropLater((entriesNow.current || []).filter(r => ids.includes(r.id)));
+    const gone = (entriesNow.current || []).filter(r => ids.includes(r.id));
+    dropLater(gone);
     setEntries(prev => (prev || []).filter(r => !ids.includes(r.id)));
     const { error } = await sb.from('intake_entries').delete().in('id', ids);
-    if (error) { fail('Could not remove that', error); load(); return false; }
+    if (error) { keepPhotos(gone); setEntries(prev => (prev || []).concat(gone.filter(r => !(prev || []).some(x => x.id === r.id)))); fail('Could not remove that', error); load(); return false; }
     return true;
   };
   const setQty = async (id, qty) => {
@@ -6488,7 +6503,7 @@ function useIntake(user) {
   }));
   const keepPhotos = (items) => (items || []).forEach(it => cleanMealPhotos(it.photos).forEach(p => { clearTimeout(phTimers.current[p.id]); delete phTimers.current[p.id]; }));
   React.useEffect(() => () => { Object.keys(phTimers.current).forEach(k => clearTimeout(phTimers.current[k])); }, []);
-  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, loadHistory, loadDay, hasDay, visitEntries, rowsNow: () => entriesNow.current, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, suppShared, friendSupps, suppShareOk, suppSocialOk, suppOld, shareSuppsWith, unshareSupp, refreshSuppRow, stopOldSupps, loadSuppShares, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
+  return { uid: user.id, attachPics, keepVersions: (list) => keepVersions(list.map(r => versionCand(r, r.place || placeOfRow(r))).filter(Boolean)), placesOk, photosOk, productPhotosOk: photosOk && (prodRows === null || prodPhotoCol), entryPhotos, setEntryPhotos, products, friendProducts, productsShared: tableMode, saveProduct, deleteProduct, entries: entriesOut, history, older, recentFrom, loadHistory, loadDay, hasDay, visitEntries, rowsNow: () => entriesNow.current, saved, weights, settings, missing, error, clearError: () => setError(null), reload: load, addItems, removeEntries, setQty, updateEntry, saveMeal, deleteSaved, renameSaved, logWeight, deleteWeight, saveSettings, saveSupps, suppShared, friendSupps, suppShareOk, suppSocialOk, suppOld, shareSuppsWith, unshareSupp, refreshSuppRow, stopOldSupps, loadSuppShares, friendSets, setsShareOk, loadFriendSets, publishSet, unpublishSet, shares, sharesMissing, loadShares, addShare, updateShare, deleteShare, viewers, viewersMissing, socialOk, loadViewers, addViewer, updateViewer, deleteViewer, listMates, loadListMates, sharedWithMe, loadSharedWithMe, fetchSharedMeals };
 }
 
 // per-day totals + status against the calorie target
@@ -7465,7 +7480,7 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
   const [hideUsual, hiddenNote] = useHideUsual();
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
   const [reorderSlot, setReorderSlot] = React.useState(null); // the meal whose foods are being put in order
-  const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
+  const [screen, setScreen] = React.useState(null); // {kind:'log', slot} | {kind:'glance'} | {kind:'weight'} | {kind:'trackers'} | {kind:'saved'}
   // logging opens over this page, on the day you're looking at; the meal opens and glows when you're back
   const logFood = (o) => flLog({ day: viewDay, ...o, onAdded: (sl) => { setOpenSlot(sl); flash(sl); } });
   const [saving, setSaving] = React.useState(null); // slot whose meal is being saved
@@ -7530,6 +7545,7 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
   // sharing a supplement goes through Social's Share, and comes back where it started
   const shareSupps = (from) => (ids) => setScreen({ kind: 'share', init: { what: 'supps', ids: ids || null }, from });
   if (screen && screen.kind === 'supps') return <SuppScreen intake={intake} onClose={() => setScreen(null)} onShare={shareSupps('supps')} onFriend={(p) => setScreen({ kind: 'friend', person: p, view: 'supps', from: 'supps' })} />;
+  if (screen && screen.kind === 'glance') return <IntakeGlance intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} onShare={(id) => setScreen({ kind: 'share', init: { what: 'goal', setIds: [id] } })} />;
   const sharing = intakeShareScreens(screen, setScreen, intake, placesApi, 'Back to Intake');
@@ -7633,6 +7649,18 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
       </section>
 
       <IntakeDaySummary intake={intake} placesApi={placesApi} day={viewDay} rows={dayRows} isToday={isToday} met={setMet} lowest={lowest && lowest.k} onEdit={() => setScreen({ kind: 'trackers' })} onLinks={() => setScreen({ kind: 'shares' })} onShareSupps={shareSupps(null)} />
+
+      <IntakeGlanceCard intake={intake} onOpen={() => setScreen({ kind: 'glance' })} />
+      <div style={{ padding: '12px 16px 0' }}>
+        <button onClick={() => setScreen({ kind: 'weight' })} aria-label="Weight insights. Update daily to keep nutrition goals accurate. Open weight" style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.honeyT, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+          <span style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, boxShadow: 'inset 0 0 0 2px ' + WM.honeyTrack, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.scale} size={20} c={WM.honey2} /></span>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontSize: 15, fontWeight: 600 }}>Weight insights</span>
+            <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>Update daily to keep nutrition goals accurate.</span>
+          </span>
+          <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={16} c={WM.honey2} sw={1.8} /></span>
+        </button>
+      </div>
 
       {/* supplements and each meal. Closed until it's tapped; food added meanwhile makes its head glow */}
       <section aria-label="By Meals" style={{ paddingTop: 14 }}>
@@ -7769,19 +7797,8 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
       {isToday && <ScoreNudge visits={visits} places={places} today={today} />}
       <VersionsNew intake={intake} />
       <FillGaps intake={intake} />
-      <div style={{ padding: '16px 16px 0' }}>
-        <button onClick={() => setScreen({ kind: 'weight' })} aria-label="Weight insights. Update daily to keep nutrition goals accurate. Open weight" style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.honeyT, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
-          <span style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, boxShadow: 'inset 0 0 0 2px ' + WM.honeyTrack, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.scale} size={20} c={WM.honey2} /></span>
-          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontSize: 15, fontWeight: 600 }}>Weight insights</span>
-            <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>Update daily to keep nutrition goals accurate.</span>
-          </span>
-          <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.pencil} size={16} c={WM.honey2} sw={1.8} /></span>
-        </button>
-      </div>
       <div style={{ paddingTop: 18 }}>
         <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
-        {isToday && <IntakeWeekCard intake={intake} today={today} />}
       </div>
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 14, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
@@ -11135,20 +11152,443 @@ function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
   );
 }
 
-// ── Home card ─────────────────────────────────────────────────────────────
-// the past seven days, ending yesterday
-function intakeWeek(intake, todayIso) {
-  const G = intakeGoals(intake), mk = G.main, mg = G.goal(mk), keys = G.keys;
-  const totals = withSupps(intakeDayTotals(intake.entries), intake.settings);
-  let logged = 0, main = 0, protein = 0, onTarget = 0, setDays = 0;
-  for (let i = 1; i <= 7; i++) {
-    const t = totals[addDays(todayIso, -i)];
-    if (!t || (t.kcal == null && t[mk] == null)) continue;
-    logged++; main += t[mk] || 0; protein += t.protein || 0;
-    if (dayStatusFor(t[mk] || 0, mg.goal, mg.type) === 'on') onTarget++;
-    if (keys.length && keys.every(k => metGoal(t[k], G.goal(k)))) setDays++;
+// ── Summary at a glance ───────────────────────────────────────────────────
+// Your main metric and the ones you display, over a week, a month or a year: how each stands against
+// its goal, which are over or under time after time, and what you already eat that would help.
+// Only days with food logged count, and only up to yesterday: today joins in once it's over.
+const GL_RANGES = [['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
+const GL_NEED = { week: 4, month: 10, year: 6 }; // days logged (for a year: months) before anything is called often
+const GL_TWO_YEARS = 800; // days to load for a year and the one before it
+const GL_TONE = { met: GOAL_C.met, over: GOAL_C.over, under: '#C2600F', mixed: WM.ctl, thin: WM.ctl, none: '#C9B8A2' };
+const GL_INK = { met: GOAL_C.metInk, over: GOAL_C.overInk, under: '#8A420A', mixed: WM.ink2, thin: WM.ink3, none: WM.ink3 };
+// a shape for each, so colour is never the only sign: ● met, ▲ over, ▼ under, – neither
+const GL_MARK = { met: 'M6 1.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0-9.6z', over: 'M6 1.2L11.4 10.6H.6z', under: 'M6 10.8L.6 1.4h10.8z', mixed: 'M1 4.6h10v2.8H1z', thin: 'M1 4.6h10v2.8H1z', none: 'M3.5 5.2h5v1.6h-5z' };
+// A line for each metric that can be told from the others at a glance, colour-blind or not. A nutrient
+// keeps its own colour (NUT_TONE) unless it's too close to another one on the graph; GL_CLASH lists the
+// pairs that are (measured in OKLab, as seen with and without red-green colour blindness).
+const GL_LINES = ['#B23C17', '#028C7B', '#8980C4', '#C98A12', '#30558C', '#754384', '#B4668C', '#3E8DC6', '#B28A1F', '#33ACC4', '#E89241'];
+const GL_CLASH = ['0-6', '1-6', '1-7', '1-9', '2-6', '2-7', '2-9', '3-8', '3-10', '4-5', '7-9', '8-10'];
+function glColors(keys) {
+  const own = (k) => (NUT_TONE[k] ? GL_LINES.indexOf(NUT_TONE[k].mark) : -1), clash = (a, b) => a === b || GL_CLASH.includes(Math.min(a, b) + '-' + Math.max(a, b));
+  const order = keys.filter(k => own(k) >= 0).concat(keys.filter(k => own(k) < 0));
+  const fit = (got) => {
+    if (got.length === order.length) return got;
+    const o = own(order[got.length]);
+    for (const c of (o >= 0 ? [o] : []).concat([3, 4, 5, 1, 2, 0, 6, 7, 8, 9, 10])) if (!got.some(x => clash(x, c))) { const r = fit(got.concat(c)); if (r) return r; }
+    return null;
+  };
+  const f = fit([]) || [], out = {}; order.forEach((k, i) => { out[k] = GL_LINES[f[i]] || WM.ink2; });
+  return out;
+}
+// how a metric is said: "Sodium", "calories", "vitamin D", "EPA (omega-3)"; and in the little room beside a line
+const glName = (k) => (k === 'kcal' ? 'Calories' : NUT[k].label);
+const glLow = (k) => { const l = glName(k); return /^[A-Z][a-z]/.test(l) ? l.charAt(0).toLowerCase() + l.slice(1) : l; };
+const glShort = (k) => (glName(k).length <= 11 ? glName(k) : NUT[k].short);
+const glMany = (ks) => ks.length > 1 || ['kcal', 'carbs', 'ceramide', 'mixtoc', 'exosome'].includes(ks[0]);
+const glOne = (k) => (k === 'kcal' ? 'calorie' : k === 'carbs' ? 'carb' : glLow(k)); // before “goal” or “number”
+const glNames = (ks) => joinNames(ks.map((k, i) => (i ? glLow(k) : glName(k))));
+// an average, to the nearest whole one. g: with decimals where it would read as the goal but misses it (19.6 of 20 g)
+const glAmt = (v, k, g) => {
+  if (v == null) return '—';
+  const put = (x) => (x >= 10 ? fmtInt(x) : fmtAmt(x, k)); let t = put(v);
+  if (g && !metGoal(v, g)) for (let i = 1; i <= 3 && t === put(g.goal); i++) t = v.toLocaleString('en-US', { maximumFractionDigits: i });
+  return t + '\u00a0' + NUT[k].u;
+};
+const glGoal = (g, k) => GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k) + '\u00a0' + NUT[k].u;
+const glDay = (iso, yr) => { const d = dateOf(iso); return d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) + (yr ? ' ' + d.getFullYear() : ''); };
+// Every day up to yesterday with food logged: { day: { rows, t } }, your supplements counted, as in your
+// own totals everywhere. from: leave out what's before it
+function glLog(intake, from) {
+  const today = isoOf(new Date()), mk = intakeGoals(intake).main, by = {}, have = {};
+  const put = (r) => { const d = String(r.day).slice(0, 10); if (d < today && (!from || d >= from)) (by[d] = by[d] || []).push(r); };
+  (intake.entries || []).forEach(r => { have[r.id] = 1; put(r); });
+  // a day opened in full is all in entries: what isn't there was taken out
+  if (intake.older) intakeFillFluid(intake.older.rows.filter(r => !have[r.id] && !(intake.hasDay && intake.hasDay(String(r.day).slice(0, 10)))), intakeProducts(intake)).forEach(put);
+  const out = {};
+  Object.keys(by).forEach(d => {
+    const food = sumN(by[d]);
+    if (!(food.kcal > 0) && !(food[mk] > 0)) return; // only water, say: not a day you ate nothing
+    const rows = by[d].concat(suppRows(intake.settings, d)), t = sumN(rows);
+    if (!(food.kcal > 0)) Object.keys(t).forEach(k => { if (!(t[k] > 0)) delete t[k]; });
+    out[d] = { rows, t };
+  });
+  return out;
+}
+// the days being looked at: 7 or 30 ending yesterday, or 12 calendar months ending with this one; back: that many before
+function glSpan(range, back) {
+  const last = addDays(isoOf(new Date()), -1);
+  let from, to;
+  if (range === 'year') { const d = dateOf(last), m = d.getMonth() - 12 * back; from = isoOf(new Date(d.getFullYear(), m - 11, 1)); to = back ? isoOf(new Date(d.getFullYear(), m + 1, 0)) : last; }
+  else { const n = range === 'month' ? 30 : 7; to = addDays(last, -n * back); from = addDays(to, 1 - n); }
+  const days = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  // a step on the graph is a day, or in a year a month
+  const steps = []; days.forEach(d => { const m = d.slice(0, 7), s = steps[steps.length - 1]; if (range === 'year' && s && s.m === m) s.days.push(d); else steps.push({ m, day: d, days: [d] }); });
+  return { from, to, days, steps };
+}
+function glMean(log, days, k) { let n = 0, t = 0; days.forEach(d => { const v = log[d] && log[d].t[k]; if (v != null) { n++; t += v; } }); return n ? t / n : null; }
+function glStatus(v, g) { return v == null ? 'none' : metGoal(v, g) ? 'met' : g.type === 'max' || (g.type === 'target' && v > g.goal) ? 'over' : 'under'; }
+// One metric over those days. flag: 'over' or 'under' when it misses its goal that way on at least 6 in 10
+// days (or months) and on average by more than 5%. kind: the flag, else 'track' (met on 6 in 10), 'near' (it
+// misses as often, but by less), 'mixed', or 'thin': too few days, or most of the food has no number for it, to
+// say it's low (numbers that are missing can't undo a goal that's met: a supplement's, say).
+function glRead(log, range, span, k, g) {
+  const steps = span.steps.map(s => { const v = glMean(log, s.days, k); return { day: s.day, v, st: glStatus(v, g) }; });
+  const has = steps.filter(s => s.v != null).length, over = steps.filter(s => s.st === 'over').length, under = steps.filter(s => s.st === 'under').length, met = has - over - under;
+  const a = glMean(log, span.days, k), was = glStatus(a, g);
+  let all = 0, known = 0, blank = 0;
+  span.days.forEach(d => { if (log[d]) log[d].rows.forEach(r => { if (r.supp) return; const c = Number((r.n || {}).kcal) || 0, num = !!r.n && r.n[k] != null; all += c; if (num) known += c; else if (c > 0 || k === 'kcal') blank++; }); });
+  const sure = k === 'fluid' || k === 'kcal' || !all || known / all >= 0.5, enough = has >= GL_NEED[range];
+  const flag = enough && (was === 'over' || (was === 'under' && sure)) && Math.abs(a - g.goal) > g.goal * 0.05 && (was === 'over' ? over : under) / has >= 0.6 ? was : null;
+  return { k, g, steps, has, a, over, under, met, flag, enough, blank: k === 'fluid' ? 0 : blank, kind: flag || (!enough ? 'thin' : g.type === 'min' && met / has >= 0.6 ? 'track' : !sure ? 'thin' : met / has >= 0.6 ? 'track'
+    : Math.max(over, under) / has >= 0.6 && Math.abs(a - g.goal) <= g.goal * 0.05 ? 'near' : 'mixed') };
+}
+// what brings the most of a metric over those days, the biggest first
+function glSources(log, days, k) {
+  const by = {}; let all = 0;
+  days.forEach(d => { if (log[d]) log[d].rows.forEach(r => {
+    const v = Number((r.n || {})[k]); if (!(v > 0)) return;
+    const key = (r.supp ? 'supp:' : '') + foodKey(r.name), o = by[key] || (by[key] = { key, name: r.name, supp: !!r.supp, rows: [], t: 0, slots: {} });
+    o.rows.push(r); o.t += v; o.slots[r.slot] = 1; all += v;
+  }); });
+  return { all, list: Object.values(by).sort((x, y) => y.t - x.t).map(o => { const n = sumN(o.rows); Object.keys(n).forEach(x => { n[x] /= o.rows.length; }); return { ...o, n, times: o.rows.length }; }) };
+}
+// what you've had at least twice in the last weeks, as you last had it, ready to log again
+function glKnown(intake) {
+  const today = isoOf(new Date()), hidden = intakeHidden(), by = {};
+  (intake.entries || []).forEach(r => {
+    const d = String(r.day).slice(0, 10); if (d >= today || (intake.recentFrom && d < intake.recentFrom)) return;
+    const key = foodKey(r.name), o = by[key] || (by[key] = { key, name: r.name, times: 0, slots: {}, last: null });
+    o.times++; o.slots[r.slot] = 1; if (!o.last || d >= String(o.last.day).slice(0, 10)) o.last = r;
+  });
+  return Object.values(by).filter(o => o.times >= 2 && !hidden['h:' + intakeItemSig(o.last)]).map(o => {
+    const r = o.last;
+    return { ...o, name: r.name, n: r.n || {}, item: { name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null, ...(srcName(r.src) === 'Item' && r.photos && r.photos.length ? { photos: r.photos.slice(0, 1) } : {}) } };
+  });
+}
+// What would help, only from what you already eat. Over: for each food that brings the most, one you have at
+// the same meal with clearly less of it and about the same calories. Under: foods with plenty of it.
+// Neither brings much of anything else you keep under a limit. after: the average you'd have had, or would have.
+function glHelp(intake, reads, x, src, days) {
+  const k = x.k, food = src.list.filter(s => !s.supp), known = glKnown(intake).filter(o => o.n[k] != null && (o.n.kcal != null || k === 'fluid'));
+  const limits = reads.filter(r => r.k !== k && r.k !== 'kcal' && r.g.type === 'max');
+  if (x.flag === 'over') {
+    const used = {}, out = [], n = days.length; let cut = 0; // cut: off the whole period, with the swaps so far
+    food.slice(0, 3).forEach(s => { used[s.key] = 1; }); // never a food that is itself a main source
+    food.slice(0, 5).forEach(s => {
+      if (out.length >= 2) return;
+      const v = s.n[k], c = s.n.kcal || 0;
+      const to = known.filter(o => !used[o.key] && o.key !== s.key && (x.g.type !== 'target' || glStatus(x.a - (cut + (v - o.n[k]) * s.times) / n, x.g) !== 'under') && (k === 'kcal' ? o.n.kcal <= c * 0.8 && o.n.kcal >= c * 0.4 : o.n[k] <= v * 0.6 && Math.abs(o.n.kcal - c) <= c * 0.45)
+        && Object.keys(s.slots).some(z => o.slots[z]) && limits.every(l => o.n[l.k] == null || o.n[l.k] <= Math.max((s.n[l.k] || 0) * 1.1, l.g.goal * 0.125)))
+        .sort((p, q) => q.times * (v - q.n[k]) - p.times * (v - p.n[k]))[0];
+      if (to) { used[to.key] = 1; cut += (v - to.n[k]) * s.times; out.push({ to, from: s.name, by: v - to.n[k] }); }
+    });
+    return { list: out, after: out.length && n ? x.a - cut / n : null };
   }
-  return { logged, mk, avgMain: logged ? main / logged : null, avgProtein: logged ? protein / logged : null, onTarget, setDays, setName: G.name, proteinGoal: G.goal('protein').goal, target: mg.goal };
+  const list = known.filter(o => o.n[k] >= x.g.goal * 0.12 && glStatus(x.a + o.n[k], x.g) !== 'over' && (k === 'kcal' || (o.n.kcal || 0) <= 420) && limits.every(l => o.n[l.k] == null || o.n[l.k] <= l.g.goal * 0.125))
+    .sort((p, q) => (k === 'kcal' ? q.n.kcal - p.n.kcal : q.n[k] / Math.max(60, q.n.kcal || 0) - p.n[k] / Math.max(60, p.n.kcal || 0))).slice(0, 2).map(to => ({ to, by: to.n[k] }));
+  return { list, after: list.length ? x.a + list[0].by : null };
+}
+// your metrics here: the main one, then the ones you display (up to four)
+const glKeys = (G) => [G.main].concat(G.show.filter(k => k !== G.main)).slice(0, 5);
+
+// the card on Intake, under Daily Summary: the one thing worth knowing about the past week
+function IntakeGlanceCard({ intake, onOpen }) {
+  const line = React.useMemo(() => {
+    const G = intakeGoals(intake), span = glSpan('week', 0), log = glLog(intake, span.from), n = span.days.filter(d => log[d]).length;
+    if (!n) return 'Your trends, what often runs high or low, and swaps that help.';
+    if (n < GL_NEED.week) return 'Past week: ' + n + ' of 7 days logged. It says more from ' + GL_NEED.week + '.';
+    const reads = glKeys(G).map(k => glRead(log, 'week', span, k, G.goal(k))), f = reads.find(x => x.flag === 'over') || reads.find(x => x.flag), ok = reads.filter(x => x.kind === 'track').map(x => x.k);
+    return 'Past week: ' + (f ? glLow(f.k) + (f.flag === 'over' ? ' high on ' + f.over : ' low on ' + f.under) + ' of ' + f.has + ' days.' : ok.length ? joinNames(ok.slice(0, 3).map(glLow)) + ' on track.' : 'nothing stands out.');
+  }, [intake.entries, intake.settings, intake.weights, isoOf(new Date())]);
+  return (
+    <div style={{ padding: '14px 16px 0' }}>
+      <button onClick={onOpen} aria-label={'Summary at a glance. ' + line + ' Open'} style={{ ...wBtn, width: '100%', minHeight: 72, padding: '12px 14px', borderRadius: 22, background: WM.duskT, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+        <span style={{ width: 44, height: 44, borderRadius: 22, background: WM.cream, boxShadow: 'inset 0 0 0 2px #BCD6C2', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bars} size={21} c={WM.dusk} sw={2} /></span>
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>Summary at a glance</span>
+          <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>{line}</span>
+        </span>
+        <span style={{ width: 38, height: 38, borderRadius: 19, background: WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.chev} size={16} c={WM.dusk} sw={2.2} /></span>
+      </button>
+    </div>
+  );
+}
+function GlMark({ kind, size = 11 }) { return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 12 12" style={{ flexShrink: 0 }}><path d={GL_MARK[kind]} fill={GL_TONE[kind]} /></svg>; }
+// The graph. Several metrics are drawn as a share of each one's goal, since kcal, g and mg can't share a
+// scale; one on its own is drawn in its own units. Those running high or low are bold, the rest lighter.
+// Tap or drag along it (or use the arrow keys) for one day; the numbers show in the list below it.
+function GlGraph({ range, log, span, reads, colors, pick, onPick, title }) {
+  const [box, W] = useBoxWidth(330), [kb, setKb] = React.useState(false);
+  const one = reads.length === 1, n = span.steps.length, H = 214, T = 14, B = 186, r1 = (v) => Math.round(v * 10) / 10;
+  const flagged = reads.some(x => x.flag), names = reads.map(x => glShort(x.k));
+  const X0 = one ? 52 : 46, X1 = one ? W - 2 : W - 16 - Math.round(Math.max(...names.map(t => t.length)) * 7.7), band = (X1 - X0) / n;
+  const X = (i) => (one ? X0 + band * (i + 0.5) : X0 + 8 + i * (X1 - X0 - 16) / (n - 1));
+  // a month of single days is noise with several lines, so each point is the average of the 7 days up to it
+  const at = (x, i) => { if (one || range !== 'month') return x.steps[i].v; const d = span.steps[i].day, w = []; for (let j = 0; j < 7; j++) w.push(addDays(d, -j)); return glMean(log, w, x.k); };
+  const vals = reads.map(x => x.steps.map((s, i) => { const v = at(x, i); return v == null ? null : one ? v : v / x.g.goal * 100; }));
+  const goal = one ? reads[0].g.goal : 100, top = Math.max(goal, ...vals.map(v => Math.max(0, ...v.filter(q => q != null))));
+  let step, max;
+  if (one) { const need = top * 1.1, p = Math.pow(10, Math.floor(Math.log10(need / 3))); step = [1, 2, 2.5, 5, 10].map(z => z * p).find(z => need / z <= 4) || 10 * p; max = Math.ceil(need / step - 1e-9) * step; }
+  else { max = Math.min(300, Math.max(150, Math.ceil((top + 4) / 50) * 50)); step = max > 200 ? 100 : 50; if (max === 250) max = 300; }
+  const Y = (v) => B - Math.min(v, max) / max * (B - T);
+  const ticks = []; for (let v = 0; v <= max * 1.001; v += step) if (one || v !== 100) ticks.push(v);
+  const drawn = reads.map((x, j) => {
+    const v = vals[j], strong = !!x.flag || !flagged; let d = '';
+    v.forEach((q, i) => { if (q != null) d += (d ? 'L' : 'M') + r1(X(i)) + ' ' + r1(Y(q)); });
+    return { k: x.k, d, v, strong, c: colors[x.k] };
+  });
+  // each line's name beside its end, moved apart where they'd touch
+  const ends = one ? [] : drawn.map((l, j) => { let i = n - 1; while (i > 0 && l.v[i] == null) i--; return l.v[i] == null ? null : { t: names[j], x: X(i), y0: Y(l.v[i]), y: Y(l.v[i]), c: l.c, strong: l.strong }; }).filter(Boolean).sort((a, b) => a.y - b.y);
+  ends.forEach((e, i) => { if (i && e.y < ends[i - 1].y + 18) e.y = ends[i - 1].y + 18; });
+  if (ends.length) { let y = B - 2; for (let i = ends.length - 1; i >= 0 && ends[i].y > y; i--) { ends[i].y = y; y -= 18; } }
+  const bw = Math.min(24, band - (n > 20 ? 2 : 6));
+  const bar = (v, i) => { const y = Y(v), x = X(i) - bw / 2, r = Math.min(4, bw / 2, B - y); return 'M' + r1(x) + ' ' + B + 'V' + r1(y + r) + 'Q' + r1(x) + ' ' + r1(y) + ' ' + r1(x + r) + ' ' + r1(y) + 'H' + r1(x + bw - r) + 'Q' + r1(x + bw) + ' ' + r1(y) + ' ' + r1(x + bw) + ' ' + r1(y + r) + 'V' + B + 'Z'; };
+  const under = span.steps.map((s, i) => {
+    const d = dateOf(s.day);
+    if (range === 'week') { const w = DOWS[(d.getDay() + 6) % 7]; return band < 29 ? w[0] : w; }
+    if (range === 'year') return X(1) - X(0) < 13 && i % 2 ? '' : MONTHS[d.getMonth()][0];
+    return i % (X(7) - X(0) < (one ? 66 : 50) ? 14 : 7) === 1 ? glDay(s.day) : '';
+  });
+  const say = pick == null ? 'Average' : range === 'year' ? MONTHS[dateOf(span.steps[pick].day).getMonth()] : dayLabel(span.steps[pick].day);
+  // a tap picks the nearest day, and so does a sideways drag; a slider's own track ignores taps on an iPhone,
+  // so the one here is only for the keyboard and screen readers
+  const drag = React.useRef(null);
+  const near = (e) => { const x = e.clientX - box.current.getBoundingClientRect().left; onPick(Math.max(0, Math.min(n - 1, Math.round((x - X(0)) / (X(1) - X(0)))))); };
+  const slide = (e) => { const d = drag.current; if (!d) return; if (e.pointerType === 'mouse' && !e.buttons) { drag.current = null; return; } const dx = Math.abs(e.clientX - d.x); if (d.on || (dx > 8 && dx > Math.abs(e.clientY - d.y))) { d.on = true; near(e); } };
+  const font = { fontFamily: WM_SANS, fontSize: 14 };
+  return (<React.Fragment>
+    <div ref={box} onClick={near} onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY }; }} onPointerMove={slide} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
+      style={{ position: 'relative', height: H, borderRadius: 12, cursor: 'pointer', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none', boxShadow: kb ? '0 0 0 3px ' + WM.dusk : 'none' }}>
+      <svg width={W} height={H} viewBox={'0 0 ' + W + ' ' + H} role="img" aria-label={title + '. The numbers are listed below.'} style={{ display: 'block', overflow: 'visible' }}>
+        {ticks.map(v => <g key={v}><line x1={X0} x2={X1} y1={r1(Y(v))} y2={r1(Y(v))} stroke={WM.line2} strokeWidth="1" /><text x={X0 - 7} y={r1(Y(v)) + 5} textAnchor="end" {...font} fill={WM.ink3}>{one ? fmtAmt(v, reads[0].k) : v + '%'}</text></g>)}
+        {pick != null && <line x1={r1(X(pick))} x2={r1(X(pick))} y1={T} y2={B} stroke={WM.ink} strokeWidth="1" />}
+        {one && vals[0].map((v, i) => (v ? <path key={i} data-bar={reads[0].steps[i].st} d={bar(v, i)} fill={GL_TONE[reads[0].steps[i].st]} opacity={pick == null || pick === i ? 1 : 0.45} /> : null))}
+        <line x1={X0} x2={X1} y1={r1(Y(goal))} y2={r1(Y(goal))} stroke={WM.ink2} strokeWidth="1.5" strokeDasharray="6 4" />
+        {!one && <text x={X0 - 7} y={r1(Y(goal)) + 5} textAnchor="end" {...font} fontWeight="700" fill={WM.ink}>Goal</text>}
+        {ends.map(e => <g key={e.t}><path d={'M' + r1(e.x + 6) + ' ' + r1(e.y0) + 'L' + (X1 + 7) + ' ' + r1(e.y)} fill="none" stroke={e.c} strokeWidth="1" opacity="0.55" /><text x={X1 + 10} y={r1(e.y) + 5} {...font} fontWeight={e.strong ? 700 : 500} fill={WM.ink}>{e.t}</text></g>)}
+        {!one && drawn.map(l => <path key={l.k} data-line={l.k} d={l.d} fill="none" stroke={l.c} strokeWidth={l.strong ? 2.75 : 1.5} opacity={l.strong ? 1 : 0.6} strokeLinejoin="round" strokeLinecap="round" />)}
+        {!one && drawn.map(l => l.v.map((q, i) => (q != null && (i === pick || (range !== 'month' && l.strong) || (l.v[i - 1] == null && l.v[i + 1] == null)) ? <circle key={l.k + i} cx={r1(X(i))} cy={r1(Y(q))} r={i === pick ? 5.5 : 4} fill={l.c} stroke={WM.card} strokeWidth="1.5" /> : null)))}
+        {under.map((t, i) => (t ? <text key={i} x={one && range === 'month' && i === n - 1 ? X1 : r1(X(i))} y={207} textAnchor={one && range === 'month' && i === n - 1 ? 'end' : 'middle'} {...font} fontWeight={i === pick ? 700 : 500} fill={WM.ink2}>{t}</text> : null))}
+      </svg>
+      <input type="range" min="0" max={n - 1} step="1" value={pick == null ? n - 1 : pick} onChange={e => onPick(Number(e.target.value))} onFocus={e => setKb(e.target.matches(':focus-visible'))} onBlur={() => setKb(false)} aria-label={'Pick a ' + (range === 'year' ? 'month' : 'day') + ' on the graph'} aria-valuetext={say}
+        onKeyDown={e => { if (pick == null && /^Arrow/.test(e.key)) { e.preventDefault(); onPick(n - 1); } }} style={{ position: 'absolute', inset: 0, width: '100%', height: H, margin: 0, opacity: 0, pointerEvents: 'none' }} />
+    </div>
+    {!one && vals.some(v => v.some(q => q > max)) && <p style={{ margin: '4px 2px 8px', fontSize: 14, lineHeight: 1.4, color: WM.ink3 }}>{'Anything past ' + max + '% of its goal is drawn at the top.'}</p>}
+  </React.Fragment>);
+}
+// one metric that's often over or under: how often, what you already eat that would help, and where it comes from
+function GlFlag({ intake, x, reads, range, log, span, color, openSrc, added, onAdd }) {
+  const k = x.k, up = x.flag === 'over', unit = range === 'year' ? 'month' : 'day', [open, setOpen] = React.useState(openSrc);
+  React.useEffect(() => { setOpen(openSrc); }, [openSrc]);
+  const src = glSources(log, span.days, k), help = glHelp(intake, reads, x, src, span.days.filter(d => log[d] && log[d].t[k] != null));
+  const list = src.list.slice(0, 3), aft = help.after == null ? '' : up
+    ? (help.list.length > 1 ? 'With these swaps' : 'With this swap') + ' you’d have averaged ' + glAmt(help.after, k, x.g) + (glStatus(help.after, x.g) === 'over' ? ', closer to your goal.' : ', within your goal.')
+    : help.list[0].to.name + ' once a day would bring you to about ' + glAmt(help.after, k, x.g) + (glStatus(help.after, x.g) === 'met' ? ', enough to meet your goal.' : '.');
+  return (
+    <article aria-label={glName(k)} style={{ background: WM.card, borderRadius: 22, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '16px 14px 6px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 12 }}>
+        <NutWell k={k} size={40} />
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <h3 style={{ margin: 0, fontFamily: WM_SANS, fontSize: 17, fontWeight: 700, lineHeight: 1.25 }}>{glName(k) + (glMany([k]) ? ' are ' : ' is ') + (up ? 'over' : 'under') + (range === 'year' ? ' in most months' : ' on most days')}</h3>
+          <span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink2 }}>{glAmt(x.a, k, x.g) + ' a day on average. Your goal is ' + glGoal(x.g, k) + '.'}</span>
+        </span>
+      </div>
+      <div role="img" aria-label={(up ? 'Over' : 'Under') + (range === 'year' ? ' in ' : ' on ') + (up ? x.over : x.under) + ' of ' + x.has + ' ' + unit + 's'} style={{ display: 'flex', justifyContent: 'space-between', gap: range === 'month' ? 1 : 4, padding: range === 'month' ? '10px 8px' : '10px 12px', borderRadius: 14, background: WM.bg }}>
+        {x.steps.map((s, i) => { const d = dateOf(s.day); return <span key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 14, color: WM.ink2 }}><GlMark kind={s.st} size={range === 'month' ? 8 : 15} />{range !== 'month' && <span>{range === 'week' ? DOWS[(d.getDay() + 6) % 7][0] : MONTHS[d.getMonth()][0]}</span>}</span>; })}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {help.list.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 700, color: WM.clay2 }}><Ic d={IP.bolt} size={14} c={WM.clay2} sw={1.9} />{up ? 'Swap for something you already eat' : 'From what you already eat'}</span>}
+        {help.list.map(o => {
+          const done = added(o.to.key);
+          return (
+            <div key={o.to.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 10px 10px 14px', borderRadius: 18, background: WM.peach4 }}>
+              <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                <span className="fl-2l" style={{ fontSize: 14, lineHeight: 1.35, color: WM.ink2 }}>{up ? 'Instead of ' + o.from : 'Add'}</span>
+                <span className="fl-2l" style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{o.to.name}</span>
+                <span style={{ fontSize: 14, lineHeight: 1.35, color: done ? WM.olive2 : WM.ink2, fontWeight: done ? 700 : 400 }}>{done ? 'Added to today' : (up ? glAmt(o.by, k) + ' less' : '+' + glAmt(o.by, k)) + ' · had ' + o.to.times + ' times lately'}</span>
+              </span>
+              <WRound onClick={() => onAdd(o.to)} label={done ? 'Take ' + o.to.name + ' out of today' : 'Add ' + o.to.name + ' to today'} bg={done ? WM.olive : WM.clay}><Ic d={done ? IP.check : IP.plus} size={18} c={WM.cream} sw={2.4} /></WRound>
+            </div>
+          );
+        })}
+        {aft && <span style={{ display: 'flex', gap: 8, padding: '2px 4px 0', fontSize: 14, lineHeight: 1.45, fontWeight: 600, color: WM.olive2 }}><Ic d={IP.check} size={16} c={WM.olive} sw={2.4} style={{ marginTop: 2 }} />{aft}</span>}
+        {!help.list.length && <span style={{ fontSize: 14, lineHeight: 1.45, color: WM.ink2, padding: '0 2px' }}>{up ? 'Nothing you’ve had lately is an easy swap that’s lower in ' + glLow(k) + '. See where it comes from below.' : 'Nothing you’ve had lately is high in ' + glLow(k) + ' without a lot of something else.'}</span>}
+      </div>
+      <div style={{ borderTop: '1px solid ' + WM.line2 }}>
+        <button onClick={() => setOpen(o => !o)} aria-expanded={open} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '0 4px', fontSize: 15, fontWeight: 600, color: WM.ink, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>{up ? 'Where it comes from' : 'Where you get it now'}<FlChev open={open} size={16} c={WM.ink2} sw={2.2} /></button>
+        <FlCollapse open={open}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 4px 12px' }}>
+            {list.map(s => (
+              <div key={s.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '5px 10px', fontSize: 14 }}>
+                <span style={{ fontWeight: 600, lineHeight: 1.3 }}>{s.name}<span style={{ fontWeight: 400, color: WM.ink3 }}>{' · ' + (s.supp ? 'supplement' : s.times + (s.times === 1 ? ' time' : ' times'))}</span></span>
+                <span style={{ fontWeight: 700 }}>{Math.round(s.t / src.all * 100) + '%'}</span>
+                <span style={{ gridColumn: '1 / 3' }}><WBar frac={s.t / list[0].t} color={color} track={WM.peach2} /></span>
+              </div>
+            ))}
+            {!list.length && <span style={{ fontSize: 14, color: WM.ink2 }}>{'Nothing logged with ' + glLow(k) + '.'}</span>}
+            {x.blank > 0 && <span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink3 }}>{x.blank + (x.blank === 1 ? ' item had' : ' items had') + ' no ' + glOne(k) + ' number, so it may be higher.'}</span>}
+          </div>
+        </FlCollapse>
+      </div>
+    </article>
+  );
+}
+function IntakeGlance({ intake, onClose }) {
+  const head = React.useRef(null); useTitleFocus(head);
+  useBackStep(onClose, true, 1);
+  const [range, setRange] = React.useState('week'), [back, setBack] = React.useState(0), [pick, setPick] = React.useState(null);
+  const [off, setOff] = React.useState({}); // metrics taken off the page
+  const [failed, setFailed] = React.useState(false), [mine, setMine] = React.useState({}), busy = React.useRef(false);
+  // load these days and the ones before them (to compare with), and at least a year back or two
+  const ask = () => { setFailed(false); intake.loadHistory(Math.max(range === 'year' ? GL_TWO_YEARS : INTAKE_HISTORY_DAYS, Math.ceil((Date.now() - dateOf(glSpan(range, back + 1).from)) / 86400000) + 1)).then(ok => { if (!ok) setFailed(true); }); };
+  React.useEffect(ask, [range, back]);
+  const G = intakeGoals(intake), keys = glKeys(G), show = keys.filter(k => !off[k]).length ? keys.filter(k => !off[k]) : keys, colors = glColors(keys);
+  const log = React.useMemo(() => glLog(intake), [intake.entries, intake.older, intake.settings, isoOf(new Date())]);
+  const span = glSpan(range, back), unit = range === 'year' ? 'month' : 'day', here = (from) => from >= intake.recentFrom || (!!intake.older && intake.older.from <= from), ready = here(span.from);
+  const reads = show.map(k => glRead(log, range, span, k, G.goal(k))), one = reads.length === 1;
+  const logged = span.days.filter(d => log[d]), n = span.steps.filter(s => s.days.some(d => log[d])).length, need = GL_NEED[range], enough = n >= need, first = Object.keys(log).sort()[0];
+  const flags = reads.filter(x => x.flag === 'over').concat(reads.filter(x => x.flag === 'under')), of = (kind) => reads.filter(x => x.kind === kind).map(x => x.k);
+  const most = range === 'year' ? 'in most months' : 'on most days';
+  const move = (b) => { setBack(b); setPick(null); };
+  // the answer in words, before any graph
+  const hi = flags.filter(x => x.flag === 'over').map(x => x.k), lo = flags.filter(x => x.flag === 'under').map(x => x.k), track = of('track'), near = of('near'), mixed = of('mixed'), thin = of('thin');
+  const be = (ks) => (glMany(ks) ? ' are' : ' is');
+  const title = !ready ? 'Summary at a glance' : !n ? (back ? 'Nothing logged then.' : 'Nothing here yet.') : !enough ? (back ? 'Too few ' + unit + 's to say.' : 'Too early to say.')
+    : hi.length ? glNames(hi) + be(hi) + ' running high' + (lo.length > 1 ? '. ' + glNames(lo) + ' are low.' : lo.length ? ', ' + glLow(lo[0]) + ' low.' : '.') : lo.length ? glNames(lo) + be(lo) + ' running low.' : track.length || near.length ? 'Steady going.' : mixed.length ? 'Some ' + unit + 's up, some down.' : 'Too few numbers to say.';
+  const sub = !ready ? '' : !n ? (back ? 'No food was logged in these days.' : 'Log what you eat, and your trends show up here from ' + need + ' ' + unit + 's.')
+    : !enough ? n + ' ' + unit + (n === 1 ? '' : 's') + ' logged' + (back ? '.' : ' so far.') + ' From ' + need + ' ' + unit + 's, this page can say what’s consistent.'
+    : [track.length && glNames(track) + be(track) + ' on track.', near.length && glNames(near) + be(near) + ' close to goal.', mixed.length && glNames(mixed) + (glMany(mixed) ? ' go' : ' goes') + ' up and down.', thin.length && 'Too few numbers to judge ' + joinNames(thin.map(glLow)) + '.'].filter(Boolean).join(' ');
+  const sameYear = span.from.slice(0, 4) === span.to.slice(0, 4), thisYear = span.to.slice(0, 4) === isoOf(new Date()).slice(0, 4), mon = (iso) => MONTHS[dateOf(iso).getMonth()].slice(0, 3);
+  const period = range === 'year' ? mon(span.from) + (sameYear ? '' : ' ' + span.from.slice(0, 4)) + ' – ' + mon(span.to) + ' ' + span.to.slice(0, 4)
+    : (sameYear && span.from.slice(5, 7) === span.to.slice(5, 7) ? String(dateOf(span.from).getDate()) : glDay(span.from, !sameYear)) + ' – ' + glDay(span.to, !sameYear || !thisYear);
+  const gtitle = one ? glName(show[0]) + ' each ' + unit + (range === 'year' ? ', a day on average,' : ',') + ' in ' + NUT[show[0]].u : 'Share of each goal, ' + (range === 'year' ? 'month by month' : range === 'month' ? '7-day average' : 'day by day');
+  const when = pick == null ? '' : range === 'year' ? MONTHS[dateOf(span.steps[pick].day).getMonth()] + ' ' + span.steps[pick].day.slice(0, 4) : dayLabel(span.steps[pick].day);
+  // one tap adds it to today, at the meal it is now; another takes it back
+  const added = (key) => !!mine[key] && mine[key].some(id => (intake.entries || []).some(r => r.id === id));
+  const out = (ids) => intake.removeEntries(ids).then(ok => { if (ok === false) { if (intake.clearError) intake.clearError(); flSay('Couldn’t take it out. Check your connection and try again.', { up: 20 }); } });
+  const add = async (o) => {
+    if (busy.current) return;
+    if (added(o.key)) { flSay(o.name + ' taken out of today', { up: 20 }); out(mine[o.key]); return; }
+    busy.current = true;
+    const sl = slotForNow();
+    try { const ids = await intake.addItems(isoOf(new Date()), sl, [o.item]); setMine(m => ({ ...m, [o.key]: ids })); flSay(o.name + ' added to ' + SLOT[sl].label.toLowerCase(), { up: 20, act: 'Undo', onAct: () => out(ids) }); flHaptic('success'); } catch (e) { if (intake.clearError) intake.clearError(); flSay('Couldn’t add it. Check your connection and try again.', { up: 20 }); }
+    busy.current = false;
+  };
+  // patterns, in the metric that stands out the most
+  const tiles = (() => {
+    if (!ready || !enough) return [];
+    const x = flags[0] || reads.find(r => r.kind !== 'thin') || reads[0], k = x.k, low = glLow(k), out = [];
+    const known = logged.filter(d => log[d].t[k] != null), we = known.filter(d => [0, 6].includes(dateOf(d).getDay())), wd = known.filter(d => !we.includes(d));
+    const diff = (a, b, same) => { const p = (a / b - 1) * 100; return Math.abs(p) < 3 ? same : (p > 0 ? '+' : '−') + Math.abs(Math.round(p)) + '%'; };
+    const a = glMean(log, we, k), b = glMean(log, wd, k);
+    if (a != null && b > 0 && wd.length > 1) out.push([IP.cal, diff(a, b, 'No change'), low + ' at weekends vs weekdays', WM.peach, WM.clay2]);
+    const by = {}; let all = 0; logged.forEach(d => log[d].rows.forEach(r => { const v = Number((r.n || {})[k]) || 0; by[r.slot] = (by[r.slot] || 0) + v; all += v; }));
+    const top = Object.keys(by).sort((p, q) => by[q] - by[p])[0];
+    if (all > 0) out.push([top === 'supp' ? IP.capsule : IP.bowl, SLOT[top] ? SLOT[top].label : 'Supplements', (SLOT[top] ? 'brings' : 'bring') + ' the most ' + low + ', ' + Math.round(by[top] / all * 100) + '%', WM.peach, WM.clay2]);
+    const prev = glSpan(range, back + 1);
+    if (here(prev.from)) { const p = glRead(log, range, prev, k, x.g); if (p.enough && p.a > 0 && x.a != null) { const d = x.a / p.a - 1; out.push([Math.abs(d) < 0.03 ? IP.level : d > 0 ? IP.rise : IP.trend, diff(x.a, p.a, 'Steady'), low + ' vs the ' + (range === 'month' ? '30 days' : range) + ' before', WM.oliveT, WM.olive2]); } }
+    const able = reads.filter(r => r.has); // a goal none of your food has a number for can't be met or missed
+    if (able.length) out.push([IP.check, logged.filter(d => able.every(r => metGoal(log[d].t[r.k], r.g))).length + ' of ' + logged.length, 'days met ' + (able.length === 1 ? 'the ' + glOne(able[0].k) + ' goal' : able.length === 2 ? 'both goals' : 'all ' + able.length + ' goals'), WM.oliveT, WM.olive2]);
+    return out;
+  })();
+  const arrow = (dir, d, dis, on) => <button onClick={on} disabled={dis} aria-label={dir} style={{ ...wBtn, width: 44, height: 44, borderRadius: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, opacity: dis ? 0.35 : 1, cursor: dis ? 'default' : 'pointer' }}><Ic d={d} size={18} c={WM.ink2} sw={2} /></button>;
+  const h2 = { margin: '0 4px', fontFamily: WM_SERIF, fontSize: 26, fontWeight: 700, lineHeight: 1.05 };
+  const key = (c, l) => <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: c }} />{l}</span>;
+  return (
+    <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS, paddingBottom: 30 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 16px 4px 14px' }}>
+        <WRound onClick={onClose} label="Back to intake"><Ic d={IP.back} size={18} c={WM.ink} sw={2} /></WRound>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 14, color: WM.ink3 }}><Ic d={IP.lock} size={14} c={WM.ink3} sw={1.6} />Just for you</span>
+      </div>
+      <header style={{ padding: '4px 20px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: WM.dusk }}><Ic d={IP.bars} size={17} c={WM.dusk} sw={2} />Summary at a glance</span>
+        <h1 ref={head} tabIndex={-1} style={{ margin: 0, outline: 'none', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 'clamp(28px, 8.2vw, 32px)', lineHeight: 1.04, letterSpacing: '-0.01em', textWrap: 'balance' }}>{title}</h1>
+        {sub && <p aria-live="polite" style={{ margin: 0, fontSize: 15, lineHeight: 1.4, color: WM.ink2, textWrap: 'pretty' }}>{sub}</p>}
+      </header>
+      <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div role="tablist" aria-label="How far back" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, padding: 3, background: WM.peach2, borderRadius: 14 }}>
+          {GL_RANGES.map(([k, l]) => <button key={k} role="tab" aria-selected={range === k} onClick={() => { setRange(k); move(0); }} style={{ ...wBtn, minHeight: 44, borderRadius: 11, fontSize: 15, fontWeight: range === k ? 700 : 500, background: range === k ? WM.card : 'transparent', color: WM.ink }}>{l}</button>)}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {arrow('Earlier', IP.back, !first || first >= span.from, () => move(back + 1))}
+          <span aria-live="polite" style={{ flex: 1, textAlign: 'center', fontSize: 14, lineHeight: 1.35, color: WM.ink2 }}><strong style={{ fontWeight: 700, color: WM.ink }}>{period}</strong>{ready ? ' · ' + logged.length + ' of ' + span.days.length + ' days logged' : ''}</span>
+          {arrow('Later', IP.chev, !back, () => move(back - 1))}
+        </div>
+        {keys.length > 1 && <div role="group" aria-label="Metrics to show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
+          {keys.map(k => {
+            const on = show.includes(k);
+            return <button key={k} aria-pressed={on} onClick={() => { if (on && one) return; setOff({ ...off, [k]: on }); setPick(null); }} style={{ ...wBtn, minHeight: 44, padding: '0 14px 0 12px', borderRadius: 22, display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: on ? 700 : 500, background: on ? WM.card : 'transparent', boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + colors[k] : '1.5px ' + WM.ctl), color: on ? WM.ink : WM.ink2 }}>
+              {on ? <span aria-hidden="true" style={{ width: 14, height: 4, borderRadius: 2, background: colors[k] }} /> : <Ic d={IP.plus} size={14} c={WM.ink2} sw={2} />}{glName(k)}
+            </button>;
+          })}
+        </div>}
+      </div>
+      {!ready && (failed
+        ? <div role="alert" style={{ margin: '4px 16px 0', padding: 16, borderRadius: 22, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', flexDirection: 'column', gap: 12, fontSize: 15, lineHeight: 1.45 }}>Your earlier days couldn’t be loaded. Check your connection and try again.<WPill kind="soft" onClick={ask}>Try again</WPill></div>
+        : <div role="status" style={{ margin: '4px 16px 0', minHeight: 214, borderRadius: 22, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, color: WM.ink2 }}>Adding up your days…</div>)}
+      {ready && n > 0 && (
+        <section aria-label="Trend" style={{ margin: '0 16px', background: WM.card, borderRadius: 22, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '14px 14px 6px' }}>
+          <h2 style={{ margin: '0 2px 6px', fontFamily: WM_SANS, fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}>{gtitle}</h2>
+          <GlGraph range={range} log={log} span={span} reads={reads} colors={colors} pick={pick} onPick={setPick} title={gtitle} />
+          {one && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', padding: '8px 2px 10px', fontSize: 14, color: WM.ink2 }}>
+            {key(GL_TONE.met, 'Goal met')}{reads[0].g.type !== 'min' && key(GL_TONE.over, 'Over')}{reads[0].g.type !== 'max' && key(GL_TONE.under, 'Under')}
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg aria-hidden="true" width="18" height="4" viewBox="0 0 18 4"><path d="M0 2h18" stroke={WM.ink2} strokeWidth="1.5" strokeDasharray="6 4" /></svg>Your goal</span>
+          </div>}
+          <div style={{ borderTop: '1px solid ' + WM.line2, marginTop: 4, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 2px' }}>
+            <span aria-live="polite" style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{pick == null ? 'Average a day' : when}</span>
+            {pick == null ? <span style={{ fontSize: 14, lineHeight: 1.3, color: WM.ink3, textAlign: 'right' }}>{'Tap the graph for one ' + unit}</span> : <button onClick={() => setPick(null)} style={{ ...wBtn, minHeight: 44, fontSize: 14, fontWeight: 700, color: WM.clay2 }}>Show average</button>}
+          </div>
+          <div role="list" aria-label={pick == null ? 'Average a day' : when}>
+            {reads.map(x => {
+              const s = pick == null ? null : x.steps[pick], kind = s ? s.st : !enough ? 'mixed' : x.kind === 'track' ? 'met' : x.kind;
+              const t = s ? { met: 'Met', over: 'Over', under: 'Under', none: span.steps[pick].days.some(d => log[d]) ? 'No number' : 'Not logged' }[s.st] : !x.has ? 'No numbers yet' : (x.flag === 'over' ? 'Over ' + x.over : x.flag === 'under' ? 'Under ' + x.under : 'Met ' + x.met) + ' of ' + x.has + ' ' + unit + (x.has === 1 ? '' : 's');
+              return (
+                <div key={x.k} role="listitem" data-metric={x.k} style={{ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', padding: '9px 2px', borderTop: '1px solid ' + WM.line2 }}>
+                  <span aria-hidden="true" style={{ width: 14, height: 4, borderRadius: 2, background: colors[x.k] }} /><span style={{ fontSize: 15, fontWeight: 600 }}>{glName(x.k)}</span><span className="num" style={{ fontSize: 17, fontWeight: 700, textAlign: 'right' }}>{glAmt(s ? s.v : x.a, x.k, x.g)}</span>
+                  <span /><span style={{ fontSize: 14, color: WM.ink3 }}>{glGoal(x.g, x.k)}</span><span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, fontSize: 14, fontWeight: 600, color: GL_INK[kind] }}><GlMark kind={kind} />{t}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {ready && !enough && !back && (
+        <section aria-label="Almost there" style={{ margin: '18px 16px 0', padding: '18px 16px', borderRadius: 22, background: WM.duskT, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div aria-hidden="true" style={{ display: 'flex', gap: need > 6 ? 4 : 8 }}>{Array.from({ length: need }, (_, i) => <span key={i} style={{ flex: 1, height: 8, borderRadius: 4, background: i < n ? WM.dusk : '#C6DBCB' }} />)}</div>
+          <span style={{ fontSize: 17, fontWeight: 700 }}>{need - n === 1 ? 'One more ' + unit + ' to go' : need - n + ' more ' + unit + 's to go'}</span>
+          <span style={{ fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}>Log what you eat and this page can point out what’s often over or under, and suggest swaps from meals you’ve had.{range === 'week' ? ' A weekend day makes it more reliable.' : ''}</span>
+          <WPill onClick={() => flLog({ day: isoOf(new Date()) })}><Ic d={IP.plus} size={18} c="#fff" sw={2.2} />Log food</WPill>
+        </section>
+      )}
+      {ready && enough && !flags.length && (
+        <section aria-label="Nothing stands out" style={{ margin: '18px 16px 0', padding: 16, borderRadius: 22, background: WM.oliveT, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.olive, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={track.length === reads.length ? IP.check : IP.bars} size={20} c={WM.cream} sw={track.length === reads.length ? 2.4 : 2} /></span>
+          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{track.length === reads.length ? (one ? 'This goal is' : 'Every goal here is') + ' met ' + most + '. Keep going as you are.' : 'Nothing here stands out as often high or low.'}</span>
+        </section>
+      )}
+      {ready && enough && flags.length > 0 && (
+        <section aria-label="Worth a look" style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h2 style={h2}>Worth a look</h2>
+          {flags.map(x => <GlFlag key={x.k} intake={intake} x={x} reads={reads} range={range} log={log} span={span} color={colors[x.k]} openSrc={one} added={added} onAdd={add} />)}
+        </section>
+      )}
+      {tiles.length > 0 && (
+        <section aria-label="Patterns" style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h2 style={h2}>Patterns</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {tiles.map(([ic, big, small, bg, c]) => (
+              <div key={small} style={{ borderRadius: 18, padding: '12px 14px 13px', display: 'flex', flexDirection: 'column', gap: 4, background: bg }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Ic d={ic} size={17} c={c} sw={1.9} /><span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.2, minWidth: 0 }}>{big}</span></span>
+                <span style={{ fontSize: 14, lineHeight: 1.35, color: WM.ink2 }}>{small}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+      {ready && n > 0 && <p style={{ margin: '18px 20px 0', fontSize: 14, lineHeight: 1.45, color: WM.ink3, textWrap: 'pretty' }}>Averages use only the days you logged. Today joins in once it’s over.</p>}
+      <BackToTop warm />
+    </div>
+  );
 }
 // ── Daily summary: the day's food in one list, biggest in the main metric first,
 // then how the goals went. It can be shared as text (share sheet or clipboard).
@@ -12453,30 +12893,6 @@ function IntakeFriendScreen({ intake, person, placesApi, onClose, onShareBack, v
         </div>
       )}
     </div>
-  );
-}
-function IntakeWeekCard({ intake, today }) {
-  const [open, setOpen] = React.useState(false);
-  const w = intakeWeek(intake, today);
-  if (!w.logged) return null;
-  const tile = (ic, color, tint, big, small, label) => (
-    <div style={{ background: tint, borderRadius: 18, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 3 }} aria-label={label}>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic d={ic} size={14} c={color} /><span style={{ fontFamily: WM_MONO, fontSize: 18, fontWeight: 500, color: WM.ink }}>{big}</span></span>
-      <span style={{ fontSize: 14, color: WM.ink2 }}>{small}</span>
-    </div>
-  );
-  return (
-    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '8px 14px', display: 'flex', flexDirection: 'column' }}>
-      <IntakeFoldHead title="Past 7 days" sub={w.logged + ' of 7 days logged'} open={open} onClick={() => setOpen(o => !o)} label={'Past 7 days: ' + w.logged + ' of 7 days logged. ' + (open ? 'Hide' : 'Show')} />
-      <FlCollapse open={open}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: '4px 0 8px' }}>
-        {tile(w.mk === 'kcal' ? IP.flame : IP[NUT[w.mk].icon], WM.clay, WM.peach, fmtAmt(w.avgMain, w.mk) + (w.mk === 'kcal' ? '' : ' ' + NUT[w.mk].u), 'avg ' + (w.mk === 'kcal' ? 'kcal' : NUT[w.mk].label.toLowerCase()) + ' · goal ' + fmtAmt(w.target, w.mk), 'Average ' + NUT[w.mk].label.toLowerCase())}
-        {tile(IP.egg, WM.clay2, WM.peach3, fmtInt(w.avgProtein) + ' g', 'avg protein · goal ' + fmtInt(w.proteinGoal) + ' g', 'Average protein')}
-        {tile(IP.check, WM.olive2, WM.oliveT, w.onTarget + ' / ' + w.logged, 'days on ' + (w.mk === 'kcal' ? 'calorie' : NUT[w.mk].label.toLowerCase()) + ' goal', 'Days on target')}
-        {tile(IP.bone, WM.olive2, WM.oliveT, w.setDays + ' / ' + w.logged, 'days ' + w.setName.toLowerCase() + ' fully met', 'Days the set was met')}
-      </div>
-      </FlCollapse>
-    </section>
   );
 }
 // noTap: Home already has "Add a meal" above it, with the same one-tap foods
@@ -14559,7 +14975,7 @@ function DishNumbers({ intake, initial, current, onPick, onEdit, shareNote }) {
   );
 }
 
-Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeWeekCard, intakeBumpUsage, intakeFavourites, intakeUsage, intakeWeek, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, QtyStep, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeGlance, IntakeGlanceCard, intakeBumpUsage, intakeFavourites, intakeUsage, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, QtyStep, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── photo reading: a photo of your food, or of a label, read by an AI ─────

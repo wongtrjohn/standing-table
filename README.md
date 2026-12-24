@@ -55,8 +55,9 @@ In a Daily summary, yours or one shared with you (in the app or by link), tap a 
 most first, just as tapping a metric under the ring does.
 
 On Intake, your own **Daily Summary** is the dark green box right under the ring and its metrics: how many goals are met,
-and inside, every goal with its bar, **Edit set**, what you ate, supplements, places and Share. **By Meals** is next:
-supplements, breakfast, lunch, snack and dinner, each opening with a tap. Both start closed; food added while By Meals is closed makes it glow.
+and inside, every goal with its bar, **Edit set**, what you ate, supplements, places and Share. Under it are
+**Summary at a glance** and **Weight insights**, each opening a page of its own, then **By Meals**:
+supplements, breakfast, lunch, snack and dinner, each opening with a tap. Daily Summary and By Meals start closed; food added while By Meals is closed makes it glow.
 
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
@@ -305,6 +306,20 @@ and keeps it in your day (removing the dish on the visit itself takes it out of 
 **Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on
 its wooden top, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
 top right of each main page.
+
+**Summary at a glance** (on Intake, under Daily Summary) shows your main metric and the ones you display, up to four,
+over a week, a month or a year. The answer comes first, in words ("Sodium is running high, calcium low."), then a graph,
+what's worth a look, and patterns. The buttons at the top take a metric off the graph and the page, or bring it back.
+- With two or more, each line is a share of that metric's own goal, since kcal, g and mg can't share a scale. One on its own
+  is bars in its own units. Tap or drag along the graph for one day. A line's colour is the nutrient's own unless it's too
+  close to another on the graph; `GL_CLASH` lists the pairs that can't be told apart, with colour blindness or without.
+- A metric is flagged only when it's over (or under) its goal on at least 6 in 10 days, by more than 5% on average, with
+  at least 4 days logged in a week, 10 in a month, or 6 months in a year. It isn't called low when most of the food has no
+  number for it. Averages use only days with food logged, your supplements count, and today joins in once it's over.
+- Suggestions are only foods you've had at least twice in the last 45 days, never one of the top sources of what's too high:
+  a swap has at least 40% less of it for about the same calories, at a meal you have it at. One tap adds it to today.
+- `useIntake().loadHistory(days)` loads older days a page at a time (the database gives at most 1,000 rows per answer).
+  No new SQL.
 
 ## Style
 
