@@ -13,8 +13,8 @@
 --     Each person can either see your Days, or add places to them too.
 --     They see each place's details and, for the places YOU added, your scores, your
 --     review and what you spent.
---   * Anyone with a Day's link, if you switch that Day's link on. It shows the places,
---     times and notes. Your scores, reviews and spending are left out unless you
+--   * Anyone with a Day's link, if you switch that Day's link on. It shows the places and
+--     their photos, times and notes. Your scores, reviews and spending are left out unless you
 --     switch those on for that link too.
 --   * A Day marked private is seen by nobody you've picked, whatever is switched on.
 --
@@ -24,7 +24,7 @@
 create table if not exists public.day_plans (
   id          uuid primary key default gen_random_uuid(),
   owner       uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  day         date not null,
+  day         date not null check (day between date '2000-01-01' and date '2100-01-01'), -- a real date: 'infinity' is one to Postgres
   name        text check (name is null or char_length(name) between 1 and 80),
   private     boolean not null default false,   -- kept from the people you share your Days with
   closed_at   timestamptz,                      -- closed by hand; a past Day counts as closed anyway
@@ -181,7 +181,8 @@ create trigger day_plans_cap before insert on public.day_plans
 
 -- A Day's places, in order. p_full: with the owner's scores, review and spending.
 -- p_names: with who added each one, for people in the app. Only the functions below use it.
--- A place still in its journal shows its details as they are now, not as they were when added.
+-- A place of the owner's still in their journal shows its details as they are now, not as they were when
+-- added. A friend's shows what they added, and nothing later from their journal.
 create or replace function public.day_stops_json(p_plan uuid, p_full boolean, p_names boolean)
 returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -194,7 +195,7 @@ language sql stable security definer set search_path = public as $$
   from public.day_stops s
   join public.day_plans d on d.id = s.plan_id
   -- to_jsonb() so this also works where website.sql, hours.sql or spend.sql hasn't run
-  left join lateral (select to_jsonb(x) as j from public.places x where x.id = s.place_id and x.owner = s.added_by) p on true
+  left join lateral (select to_jsonb(x) as j from public.places x where x.id = s.place_id and x.owner = s.added_by and s.added_by = d.owner) p on true
   left join lateral (
     select jsonb_object_agg(e.key, e.value) as facts from jsonb_each(p.j) e
     where e.key in ('name', 'cuisine', 'hood', 'address', 'price', 'lat', 'lng', 'website', 'hours', 'photos') and jsonb_typeof(e.value) <> 'null'
@@ -205,6 +206,11 @@ language sql stable security definer set search_path = public as $$
     select jsonb_object_agg(e.key, e.value) as verdict
     from jsonb_each(case when p.j ->> 'overall' is not null or r.j is null then p.j else r.j end) e
     where e.key in ('s', 'overall', 'again', 'dish', 'note', 'spent', 'people') and jsonb_typeof(e.value) <> 'null' and e.value <> '""'::jsonb
+      -- a note is a review once the place is scored; before that it's a reminder to yourself. And never someone
+      -- else's words, copied into your journal with a place from a shared list
+      and (e.key not in ('note', 'dish') or ((case when p.j ->> 'overall' is not null or r.j is null then p.j else r.j end) ->> 'overall' is not null
+        and not exists (select 1 from public.place_links l join public.shared_places o on o.id = l.shared_place_id
+          where l.owner = s.added_by and l.place_id = s.place_id and o.created_by is distinct from s.added_by and to_jsonb(o) ->> e.key = e.value #>> '{}')))
   ) v on true
   where s.plan_id = p_plan;
 $$;

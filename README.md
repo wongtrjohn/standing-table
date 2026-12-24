@@ -27,6 +27,10 @@ The SQL files in `supabase/` are run by hand in the Supabase SQL editor.
 place on your shared lists stay in step (verdicts, "We went", visits, missing details), and meals keep
 their restaurant when a visit or place is deleted. Without it, copies stay one-time snapshots.
 
+`day_plans.sql` (run after `links.sql` and `notifications.sql`) turns on **Plan my day** (see
+[Social and Plan my day](#social-and-plan-my-day)). Until it has run, Social says so under Plan my day, places don't
+offer "Add to a Day", and everything else works. If you set the app up before Plan my day existed, run just this file.
+
 `photo_reading.sql` and the `read-photo` function turn on photo reading, and `photo_memory.sql` lets it learn (see [Photo reading](#photo-reading)).
 Without them the app shows nothing of it.
 
@@ -35,8 +39,8 @@ summary → Sharing → Links. Each link covers the days you pick (all days, a r
 can be turned off and on, and opens at `/f/<code>` without signing in. Viewers get only the foods on
 those days and your goals, never weight, places or reviews.
 
-`meal_shares.sql` (run after `intake.sql`) turns on sharing with people, under Intake → Social.
-You pick someone on a shared list with you, and they see it in their Intake under Social → Shared with You
+`meal_shares.sql` (run after `intake.sql`) turns on sharing with people, under Social → Food and goals.
+You pick someone on a shared list with you, and they see it in their own Social, under Food and goals,
 while it's on. It goes one way, and stops if you no longer share a list.
 
 `social.sql` (run after `meal_shares.sql`) lets Social → Share share either your **Daily summary**
@@ -44,7 +48,7 @@ while it's on. It goes one way, and stops if you no longer share a list.
 **Nutrition goals**, each until you stop it, for a week, a month or until a day you pick. The person
 sharing with you opens to their Daily summary, with a picture of each food that has one (its photo or its
 product’s picture; a food icon otherwise; tap a picture to see it big and swipe through the day; tap a food to read its nutrition, which only they can change), or their nutrition goals, says how long each is shared, and
-offers to share yours back. A notification that someone shared opens Intake with Social open on them.
+offers to share yours back. A notification that someone shared opens Social on them.
 Without it, Share shares the Daily summary until you stop, as before.
 
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
@@ -154,7 +158,7 @@ Adding a place, to your journal or a shared list, puts it on the wishlist; both 
 The visit (the day and meal, who came, what you ate, the bill, your verdict) comes with "I went. Log
 the visit" or, on a shared list, "We went", which opens the same visit form (see Logging food and visits).
 
-`notifications.sql` turns on notifications: a bell on Home with a count of those you haven't seen (one you've seen
+`notifications.sql` turns on notifications: a bell on Home and Social with a count of those you haven't seen (one you've seen
 but not answered keeps a red border in the inbox), a banner when a new one comes
 in while the app is open, and an inbox. You can only notify someone you share a list with, and at most
 100 a day. They come from:
@@ -166,6 +170,8 @@ in while the app is open, and an inbox. You can only notify someone you share a 
   and Join adds them in one tap. The invite link still works for anyone else.
 - **Food.** Sharing your meals with someone (Intake → Sharing → People), and publishing nutrition goals
   to your lists (the first time), notifies them.
+- **A Day.** The people you share your Days with hear about each new Day once, and you hear when one of them adds a
+  place to yours. The notification opens the Day.
 The app checks for new ones every minute and when it comes back to the front (instantly where Supabase
 Realtime is on). The inbox can also ask for browser alerts while the app is in the background; alerts on a
 phone with the app closed would need web push, which isn't set up. Without the SQL there is no bell and
@@ -219,6 +225,36 @@ which also drops where it was taken, and isn't kept by the function. If it learn
 kept in the database as above, once you've added the food. The photo of a meal stays with the food you log,
 as any meal photo does; the photo of a label is thrown away. A logged food says where it came from: “HPB, named by AI”,
 “AI estimate” (the AI's own guess, when nothing on the lists matches) or “Label, read by AI”.
+
+## Social and Plan my day
+
+**Social** has a tab of its own, with everything between you and other people: your Days and theirs, shared lists,
+what people share with you of their food, goals and supplements (and **Share yours**), and anything waiting for your
+answer. Your own lists are on Home, under **Your lists**.
+
+A **Day** is a date, a name if you like ("Katong crawl"), and up to 40 places in order. Each place can have a time and a
+short note. Start one from Home or Social, or choose **Add to a Day** on a place's page, its map card, the Add to a list page or
+several selected places. Drag a place by its handle to reorder (or use the arrow keys on it). It says when a place is
+closed that day, or not open at the time you set. A Day runs until 4 am the next morning, then moves to **Closed**.
+
+**Who sees your Days.** Social → Plan my day → **Who sees my Days** has one switch per person on a shared list with you.
+Switched on, they see every Day dated from then on, until you switch them off or you no longer share a list. Each person can
+either see, or see and add places. They get the places, times and notes, and your scores, reviews and spending at the places
+*you* added. A note counts as your review once you've scored the place, and never when it's someone else's words copied from a
+shared list. They never see who you ate with, or anything that isn't in the Day. A place a friend added shows their note and
+name, not their scores. **Keep this Day to myself**, when you make a Day or later under Share, hides one Day and takes back
+the notification about it. They hear about a Day once, when you leave it (or 20 seconds after your last change).
+
+**A link for one Day** (`/d/<code>`) is under that Day's Share, off until you switch it on. Anyone with it can look without
+signing in, and signs in to save the places. It shows places and their photos, times and notes, and leaves out your scores,
+reviews and spending unless you switch those on for that link; switching the link off switches them off too. Switched on again,
+the same link works again. **Make a new link** stops the old one for good.
+
+**Add to list?** on a friend's Day copies the places you tick into your own places, your lists, a new list or shared lists. They're
+your own copies, on your wishlist, without your friend's score or notes. One you already have is used as it is.
+
+**Close** puts a Day away. A friend's Close is theirs alone, and they can open it again. Yours finishes it for everyone;
+friends can still look at it for about a month, and the places they saved stay. **Plan it again** copies a Day to another date.
 
 ## Logging food and visits
 
@@ -330,7 +366,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), Plan my day (making, ordering, sharing, the link, a friend's copy and Close), the Social tab, notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

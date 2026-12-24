@@ -84,7 +84,8 @@
   };
   // window.__delay: every answer takes this many ms, like a slow connection
   const wait = () => window.__delay ? new Promise(r => setTimeout(r, window.__delay)) : Promise.resolve();
-  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
+  // window.__down: no connection at all; window.__failRead: reading that one table fails
+  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__down || (window.__failRead === this.name && this.op === 'select')) return { data: null, error: { message: 'Failed to fetch' } }; if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
     // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
@@ -100,6 +101,7 @@
       .map(f => ({ id: 'id-' + f.path, name: f.path.slice(f.path.lastIndexOf('/') + 1), metadata: { size: f.size, mimetype: f.type } })), error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
     rpc: async (fn, args) => {
+      if (window.__down) return { data: null, error: { message: 'Failed to fetch' } };
       // photo reading (supabase/photo_reading.sql): window.__photoAi is what the database holds. Without it, it isn't set up.
       if (/^photo_ai_/.test(fn)) {
         (window.__photoCalls = window.__photoCalls || []).push([fn, args || null]);
@@ -162,8 +164,8 @@
         const me = window.__as || 'me', nameOf = (id) => (tbl('profiles').find(p => p.id === id) || {}).name || null, has = (v) => v != null && v !== '';
         const pick = (o, ks) => Object.fromEntries(ks.filter(k => o && has(o[k])).map(k => [k, o[k]]));
         const stops = (d, full, names) => tbl('day_stops').filter(x => x.plan_id === d.id).sort((a, b) => a.pos - b.pos).map(x => {
-          const p = tbl('places').find(q => q.id === x.place_id && q.owner === x.added_by), r = tbl('shared_reviews').find(q => q.place_id === x.shared_place_id && q.user_id === x.added_by);
-          const v = pick(p && (has(p.overall) || !r) ? p : r, ['s', 'overall', 'again', 'dish', 'note', 'spent', 'people']);
+          const p = x.added_by === d.owner ? tbl('places').find(q => q.id === x.place_id && q.owner === x.added_by) : null, r = tbl('shared_reviews').find(q => q.place_id === x.shared_place_id && q.user_id === x.added_by);
+          const v = pick(p && (has(p.overall) || !r) ? p : r, ['s', 'overall', 'again', 'dish', 'note', 'spent', 'people']); if (!has(v.overall)) { delete v.note; delete v.dish; }
           return { id: x.id, pos: x.pos, time: x.at_time, note: x.note, place: { ...x.place, ...pick(p, ['name', 'cuisine', 'hood', 'address', 'price', 'lat', 'lng', 'website', 'hours', 'photos']) },
             ...(names ? { mine: x.added_by === me, by: x.added_by === d.owner ? null : nameOf(x.added_by) } : {}), ...(full && x.added_by === d.owner && Object.keys(v).length ? { verdict: v } : {}) };
         });

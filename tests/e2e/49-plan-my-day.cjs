@@ -164,7 +164,103 @@ const adding = async () => {
   await t.b.close();
 };
 
-// ── before the SQL has run, and with no connection ──
+// ── less usual: a new place, a save that fails, a Day that has passed, several at once ──
+const edges = async () => {
+  const mk = (id, day, name, x) => `{ id: '${id}', owner: 'me', day: '${day}', name: '${name}', private: false, closed_at: null, token: '${id}'.padEnd(64, 'z'), link_on: false, link_full: false, told: [], created_at: '${T}T01:00:00Z' }`;
+  const t = await open({ seed: `window.__db.notifications = []; window.__db.day_plans = [${mk('p1', '2026-12-18', 'Yesterday out')}, ${mk('p2', '2026-12-24', 'Christmas Eve')}, ${mk('p3', T, 'Lunch run')}];
+    window.__db.day_stops = [{ id: 'q1', plan_id: 'p1', added_by: 'me', pos: 1, at_time: null, note: null, place: { name: 'Odette' }, place_id: 'j5', shared_place_id: null }];` }), { pg, check, db } = t, { W, btn, foot, dlg, social, order } = tools(t);
+  await social();
+  const rows = await pg.getByRole('button', { name: /^Open (Lunch|Christmas|Yesterday)/ }).evaluateAll(a => a.filter(x => x.getClientRects().length && x.getBoundingClientRect().height > 0 && !x.closest('[inert],[aria-hidden=true]')).map(x => x.getAttribute('aria-label').split(',')[0]));
+  check('F1 several Days, soonest first; one that has passed is under Closed by itself', rows[0] === 'Open Lunch run' && rows[1] === 'Open Christmas Eve' && await btn('Closed (1)').count() === 1, rows);
+  await btn(/^Open Lunch run/).click(); await W(700); await btn('Add places', foot()).click(); await W(700);
+  await btn('New place').click(); await W(900); await t.shot('4992-new-place');
+  if (await btn('Enter it by hand instead').count()) { await btn('Enter it by hand instead').click(); await W(); }
+  await pg.locator('[aria-label="Place name"]').fill('Keng Eng Kee'); await btn('Add to wishlist').click(); await W(1500);
+  const n = await db(() => ({ p: window.__db.places.filter(x => x.name === 'Keng Eng Kee'), s: window.__db.day_stops.filter(x => x.plan_id === 'p3') }));
+  check('F2 a place you don’t have yet can be added from the Day: it’s in your places and in the Day', n.p.length === 1 && n.p[0].status === 'want' && n.s.length === 1 && n.s[0].place_id === n.p[0].id && (await order()).join() === 'Keng Eng Kee', n);
+  // a save that fails says so, and nothing is half done
+  await btn('Add places', foot()).click(); await W(700); await pg.getByText('Odette', { exact: true }).first().click(); await db(() => { window.__failOnce = 'day_stops'; });
+  await btn('Add 1 to the Day').click(); await W(700);
+  check('F3 when a place can’t be saved it says so, with your choice still ticked', await btn('Add 1 to the Day').count() === 1 && /Try again|didn’t|Couldn’t/.test(await pg.locator('body').innerText()));
+  await btn('Add 1 to the Day').click(); await W(700); check('F4 and trying again adds it once', (await order()).join() === 'Keng Eng Kee,Odette', await order());
+  await btn('Add places', foot()).click(); await W(700); check('F5 the picker says what’s in the Day already', await pg.getByText('Already in this Day').count() >= 1); await btn('Done').click(); await W();
+  await btn('More for this Day').click(); await W(300); await btn('Change the date or name').click(); await W(600); await pg.getByRole('radio', { name: 'Tomorrow' }).click(); await pg.getByLabel('Name, if you like').fill('Sunday run'); await btn('Save').click(); await W(700);
+  check('F6 the date and name can change', await db(() => { const d = window.__db.day_plans.find(x => x.id === 'p3'); return d.day + d.name; }) === '2026-12-20Sunday run' && await pg.getByRole('heading', { name: 'Sunday run' }).count() === 1);
+  await btn('Back').click(); await W(700); await btn('Closed (1)').click(); await W(); await btn(/^Open Yesterday out/).click(); await W(700);
+  check('F7 a Day that has passed can be looked at and planned again, not opened again', await pg.getByText('This Day has passed.').count() === 1 && await btn('Plan it again', foot()).count() === 1 && await btn('Open it again', foot()).count() === 0 && await pg.getByRole('button', { name: /^Move / }).count() === 0);
+  await btn('Back').click(); await W(600); await pg.locator('[data-tour=tab-social]').click(); await btn(/Friday Crew/).click(); await W(900);
+  await btn('Select').click(); await W(300); await pg.getByText('Burnt Ends', { exact: true }).first().click(); await pg.getByText('Din Tai Fung', { exact: true }).first().click(); await btn('Add to…').click(); await W(700); await btn('Add to a Day').click(); await W(700); await btn(/^Add to Christmas Eve/).click(); await W(900);
+  check('F8 several places from a shared list go into a Day together', await db(() => window.__db.day_stops.filter(x => x.plan_id === 'p2').map(x => x.shared_place_id).sort().join()) === 'sp1,sp4', await db(() => window.__db.day_stops.filter(x => x.plan_id === 'p2')));
+  check('F no errors', t.errs.length === 0, t.errs);
+  await t.b.close();
+};
+
+// ── a poor connection, and keeping what's yours yours ──
+// Sam's own Day for today, shared with Alex, who has added a place with a note
+const own = `(() => { const db = window.__db; db.notifications = [];
+  db.day_plans = [{ id: 'o1', owner: 'me', day: '${T}', name: 'Lunch run', private: false, closed_at: null, token: 'o'.repeat(64), link_on: true, link_full: false, told: [], created_at: '${T}T01:00:00Z' }];
+  const st = (id, pos, name, x) => ({ id, plan_id: 'o1', added_by: 'me', pos, at_time: null, note: null, place: { name }, place_id: null, shared_place_id: null, ...x });
+  db.day_stops = [st('o11', 1, 'Burnt Ends', { place_id: 'j1' }), st('o12', 2, 'Odette', { place_id: 'j5' }), st('o13', 3, 'Kok Sen', { added_by: 'f1', note: 'My treat' })];
+  db.day_viewers = [{ owner: 'me', viewer: 'f1', active: true, can_add: true, since: '2026-12-01', told: true }]; })();`;
+const offline = async () => {
+  const t = await open({ seed: own + "window.__failRead = 'shared_table_members';" }), { pg, check, db } = t, { W, btn, foot, dlg, social, order } = tools(t);
+  const down = (x) => pg.evaluate((v) => { window.__down = v; }, x), pos = () => db(() => window.__db.day_stops.filter(x => x.plan_id === 'o1').sort((a, b) => a.pos - b.pos).map(x => x.place.name).join());
+  await social(); await btn(/^Open Lunch run/).click(); await W(700);
+  check('G1 when your people can’t be looked up, it still says who sees the Day', await btn(/^Alex can see this/).count() === 1 && await btn('Only you can see this').count() === 0);
+  await btn('Share').click(); await W(700);
+  check('G2 and Share says it couldn’t load them, not that there’s nobody', await dlg('Share this Day').getByText(/Couldn’t load your people\. Check your connection\. Alex still sees your Days\./).count() === 1 && await pg.getByRole('switch', { name: /^Keep this Day to myself/ }).count() === 1);
+  await db(() => { window.__failRead = null; }); await btn('Try again').click(); await W(); check('G3 trying again brings the switch back', await pg.getByRole('switch', { name: 'Share my Days with Alex' }).getAttribute('aria-checked') === 'true'); await pg.keyboard.press('Escape'); await W();
+  // a note typed with no signal
+  await btn(/^1\. Burnt Ends/).click(); await W(); await down(true); await pg.getByLabel(/^Note/).fill('Ask for the counter'); await pg.getByLabel(/^Time/).focus(); await W();
+  check('G4 a note that doesn’t save says so, and stays in the box', await pg.getByText(/That didn’t save/).count() >= 1 && await pg.getByLabel(/^Note/).inputValue() === 'Ask for the counter' && await db(() => window.__db.day_stops[0].note) == null);
+  await down(false); await pg.keyboard.press('Escape'); await W(700); check('G5 back online, closing the sheet saves it', await db(() => window.__db.day_stops[0].note) === 'Ask for the counter');
+  // order
+  const h = pg.getByRole('button', { name: /^Move Burnt Ends/ }); await down(true); await h.focus(); await pg.keyboard.press('ArrowDown'); await W(120); await pg.getByRole('button', { name: /^Move Burnt Ends/ }).focus(); await pg.keyboard.press('ArrowDown'); await W();
+  check('G6 moves that can’t be saved go back to the order that is', (await order()).join() === 'Burnt Ends,Odette,Kok Sen' && await pos() === 'Burnt Ends,Odette,Kok Sen', await order()); await down(false);
+  await db(() => { window.__delay = 150; }); await pg.getByRole('button', { name: /^Move Burnt Ends/ }).focus(); await pg.keyboard.press('ArrowDown'); await W(80); await pg.keyboard.press('ArrowDown'); await W(1500); await db(() => { window.__delay = 0; });
+  check('G7 two quick moves on a slow connection: what you see is what’s saved', (await order()).join() === 'Odette,Kok Sen,Burnt Ends' && await pos() === (await order()).join(), [await order(), await pos()]);
+  // too many at once: no empty Day left behind
+  await pg.evaluate(() => flDayAdd(Array.from({ length: 41 }, (_, i) => ({ place: { name: 'Stall ' + i, address: i + ' Food St' } })), '41 selected')); await W(700); await btn('A new Day').click(); await W(300);
+  await btn('Start the Day').click(); await W(700);
+  check('G8 more than 40 places: it says so, and leaves no empty Day', await pg.getByText('A Day holds up to 40 places. You picked 41.').count() === 1 && await db(() => window.__db.day_plans.length) === 1); await pg.keyboard.press('Escape'); await W();
+  await pg.evaluate(() => { window.__failOnce = 'day_stops'; flDayAdd([{ place: { name: 'Stall 1' } }], 'Stall 1'); }); await W(700); await btn('A new Day').click(); await W(300); await btn('Start the Day').click(); await W(700);
+  check('G9 nor does one whose places didn’t save', await db(() => window.__db.day_plans.length) === 1);
+  await pg.getByRole('switch', { name: /^Keep this Day to myself/ }).click(); await btn('Start the Day').click(); await W(900);
+  check('G10 a new Day can be kept to yourself from the start', await db(() => window.__db.day_plans.length === 2 && window.__db.day_plans[1].private === true && window.__db.day_stops.filter(x => x.plan_id === window.__db.day_plans[1].id).length === 1));
+  check('G11 1 am on a Day is the night after it', await pg.evaluate(() => { const h = { periods: [{ open: { day: 6, hour: 18, minute: 0 }, close: { day: 0, hour: 2, minute: 0 } }] }; return [dayClash(h, '2026-12-19', '01:00'), dayClash(h, '2026-12-19', '17:00'), dayClash(h, '2026-12-19', '19:00')].join(); }) === 'false,true,false');
+  check('G no errors', t.errs.length === 0, t.errs);
+  await t.b.close();
+};
+const yours = async () => {
+  const t = await open({ seed: own }), { pg, check, db } = t, { W, btn, foot, dlg, social, order } = tools(t);
+  await social(); await btn(/^Open Lunch run/).click(); await W(700);
+  await btn(/^3\. Kok Sen/).click(); await W();
+  check('H1 a friend’s note on your Day is theirs: you set the time, not their words', await pg.getByLabel(/^Time/).count() === 1 && await pg.getByLabel(/^Note/).count() === 0 && /Alex: My treat/.test(await dlg('Kok Sen').innerText())); await pg.keyboard.press('Escape'); await W();
+  await btn('Back').click(); await W(800); const n1 = await db(() => window.__db.notifications.length);
+  await btn(/^Open Lunch run/).click(); await W(600); await btn('Share').click(); await W(600); await pg.getByRole('switch', { name: /^Keep this Day to myself/ }).click(); await W();
+  check('H2 kept to yourself, what Alex was sent about it goes too', n1 === 1 && await db(() => window.__db.notifications.length) === 0, n1);
+  await btn('Make a new link').click(); await W(200); const k0 = await db(() => window.__db.day_plans[0].token); await btn(/^Tap again/).click(); await W(); const k1 = await db(() => window.__db.day_plans[0].token);
+  check('H3 a new link stops the old one, after asking', k0 === 'o'.repeat(64) && /^[0-9a-f]{64}$/.test(k1), [k0, k1]); await pg.keyboard.press('Escape'); await W();
+  await btn('More for this Day').click(); await W(300); await btn('Plan it again on another date').click(); await W(600); await pg.getByRole('radio', { name: 'Tomorrow' }).click(); await btn('Plan it').last().click().catch(() => {}); await W(900);
+  const c = await db(() => ({ s: window.__db.day_stops.filter(x => x.plan_id !== 'o1').map(x => [x.place.name, x.note, x.added_by].join('|')), n: window.__db.notifications.length }));
+  check('H4 planned again, a friend’s note keeps their name on it', c.s.includes('Kok Sen|Alex: My treat|me'), c); check('H5 and friends aren’t told the moment it’s made', c.n === 0, c.n);
+  check('H no errors', t.errs.length === 0, t.errs);
+  await t.b.close();
+  // a friend's Day that goes away, and a list made once
+  const u = await open({ seed: alex(false) }), x = tools(u);
+  await x.btn(/^Open Katong crawl/).click(); await x.W(800); await x.btn('Add to list?', x.foot()).click(); await x.W(600); const kp = x.dlg('Add to list?');
+  await kp.getByLabel('A new list').fill('Katong'); await kp.getByRole('checkbox', { name: /^Date nights/ }).click(); await u.db(() => { window.__failOnce = 'shared_places'; }); await x.btn('Add 3 places').click(); await x.W(1300);
+  u.check('H6 a copy that stops part-way says so', await u.pg.getByText(/Not everything was added/).count() === 1); await x.btn('Add 3 places').click(); await x.W(1300);
+  const r = await u.db(() => ({ l: window.__db.personal_lists.filter(l => l.name === 'Katong').length, t: window.__db.shared_places.filter(p => p.table_id === 't2').map(p => p.name).sort(), m: window.__db.places.filter(p => p.owner === 'me').map(p => p.name).sort() }));
+  u.check('H7 trying again makes nothing twice', r.l === 1 && new Set(r.t).size === r.t.length && r.m.filter(k => k === 'Birds of Paradise').length === 1, r); await x.btn('Done').click(); await x.W();
+  await u.db(() => { window.__db.day_viewers[0].active = false; }); await u.pg.evaluate(() => window.dispatchEvent(new Event('fl-fresh'))); await x.W(2600);
+  u.check('H8 a Day that’s no longer shared while you look at it says so', await u.pg.getByText('This Day isn’t here').count() === 1);
+  await u.pg.goBack(); await x.W(700); u.check('H9 and the phone’s Back leaves it', await u.pg.getByRole('heading', { name: 'Social', exact: true }).count() === 1);
+  u.check('H no errors (friend)', u.errs.length === 0, u.errs);
+  await u.b.close();
+};
+
+// ── before the SQL has run ──
 const without = async () => {
   const t = await open({ seed: 'window.__noDays = true; window.__db.notifications = [];' }), { pg, check } = t, { W, btn, social } = tools(t);
   check('E1 before the SQL has run, Home doesn’t offer it', await pg.getByText('Plan my day').count() === 0);
@@ -211,5 +307,5 @@ const linked = async () => {
   await v.b.close();
 };
 // node tests/e2e/49-plan-my-day.cjs friend: just that part
-const parts = { making, friend, adding, without, linked }, only = process.argv[2];
+const parts = { making, friend, adding, edges, offline, yours, without, linked }, only = process.argv[2];
 (async () => { for (const r of await Promise.allSettled(Object.keys(parts).filter(k => !only || k === only).map(k => parts[k]()))) if (r.status === 'rejected') { process.exitCode = 1; console.log('FAIL crashed: ' + r.reason.stack.slice(0, 600)); } process.exit(); })();

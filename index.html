@@ -3158,7 +3158,8 @@ function useCloudCollection(user) {
     }
     // and photos in your Days, which keep a place's details after it's deleted (none before day_plans.sql has run)
     const dq = await sb.from('day_stops').select('place').eq('added_by', user.id);
-    if (!dq.error) (dq.data || []).forEach(r => (((r.place || {}).photos) || []).forEach(u => { const x = cloudPhotoPath(u); if (x) used.add(x); }));
+    if (dq.error && !intakeMissingTable(dq.error)) throw dq.error;
+    (dq.data || []).forEach(r => (((r.place || {}).photos) || []).forEach(u => { const x = cloudPhotoPath(u); if (x) used.add(x); }));
     return used;
   };
   window.__placePhotoPathsInUse = photoPathsInUse;
@@ -7417,22 +7418,23 @@ function ScoreNudge({ visits, places, today }) {
 // ── sharing your food, goals and supplements ──────────────────────────────
 // What you share is loaded once you open Intake or Social (on), and share links and people carry the
 // goals in use: kept in step when your goals change.
-function useIntakeSharing(intake, on) {
-  const ok = !!on && intake.entries !== null && !intake.missing;
-  React.useEffect(() => { if (ok && intake.loadShares) { intake.loadShares(); intake.loadViewers(); intake.loadSharedWithMe(); } }, [ok]);
+// visit: counts those openings
+function useIntakeSharing(intake, visit) {
+  const ok = visit > 0 && intake.entries !== null && !intake.missing;
+  React.useEffect(() => { if (ok && intake.loadShares) { intake.loadShares(); intake.loadViewers(); intake.loadSharedWithMe(); } }, [ok, visit]);
   const goalSnap = intake.entries === null ? '' : JSON.stringify(intakeShareSnapshot(intake));
   const setsSnap = intake.entries === null ? '' : JSON.stringify(((intake.settings || {}).sets || []).map(x => intakeSetSnapshot(intake, x)));
   React.useEffect(() => {
     if (!goalSnap || !intake.shares) return;
     intake.shares.forEach(x => { if (intakeCanon(x.goals || null) !== intakeCanon(JSON.parse(goalSnap))) intake.updateShare(x.id, { goals: JSON.parse(goalSnap) }).catch(() => {}); });
-  }, [goalSnap, intake.shares && intake.shares.map(x => x.id).join()]);
+  }, [goalSnap, visit, intake.shares && intake.shares.map(x => x.id).join()]);
   React.useEffect(() => {
     if (!goalSnap || !intake.viewers) return;
     intake.viewers.forEach(x => {
       const want = JSON.parse(JSON.stringify(intakeShareSnapshot(intake, x.goal ? intakeSharedSetIds(x.goals) : null)));
       if (intakeCanon(x.goals || null) !== intakeCanon(want)) intake.updateViewer(x.viewer, { goals: want }).catch(() => {});
     });
-  }, [goalSnap, setsSnap, intake.viewers && intake.viewers.map(x => x.viewer).join()]);
+  }, [goalSnap, setsSnap, visit, intake.viewers && intake.viewers.map(x => x.viewer).join()]);
 }
 // the same intake, where sharing something sends your goals along
 function intakeSharing(intake) {
@@ -9285,7 +9287,7 @@ function SuppSlot({ intake, day, open, onToggle, onManage, onShare }) {
   );
 }
 // the list itself: add, change how often, details, stop
-// Sharing happens in Intake → Social, like your Daily summary: this says who sees them, and takes you there.
+// Sharing happens in Social, like your Daily summary: this says who sees them, and takes you there.
 // ids: the ones it's about (one item, or all)
 function suppWho(intake, ids) {
   const sh = intake.suppShared || {}, mates = intake.listMates || [], who = {};
@@ -11858,7 +11860,7 @@ function IntakeSharesScreen({ intake, onClose, onShareNew }) {
         ))}
         {viewers && !intake.viewersMissing && (adding === 'person'
           ? addBox('Share my meals with…', <IntakePersonForm people={free} init={{}} today={today} busy={busy} saveLabel="Share" onCancel={() => setAdding(null)} onSave={(p) => run(async () => { await intake.addViewer(p); setAdding(null); })} />)
-          : mates && !mates.length ? <span style={{ fontSize: 14, color: WM.ink3, padding: '0 4px', lineHeight: 1.5 }}>No one yet. People appear here once you share a list with them (Lists tab), or use a link below.</span>
+          : mates && !mates.length ? <span style={{ fontSize: 14, color: WM.ink3, padding: '0 4px', lineHeight: 1.5 }}>No one yet. People appear here once you share a list with them (Social tab), or use a link below.</span>
           : onShareNew ? addBtn('Share with someone', onShareNew, !mates)
           : addBtn(free.length || !mates ? 'Share with someone' : 'Everyone on your lists is added', () => setAdding('person'), !mates || !free.length))}
 
@@ -11943,6 +11945,7 @@ function FoodLogBody({ data, kicker, onBack, more, onMore, loadingMore, embedded
   );
 }
 function FoodLogMessage({ title, text, onBack }) {
+  useBackStep(onBack, !!onBack, 2);
   return (
     <div className="fl" style={{ height: '100%', overflowY: 'auto', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       {onBack && <WTop onBack={onBack} title="" />}
@@ -12159,7 +12162,7 @@ function IntakeShareFlow({ intake, init, onClose, onManage }) {
         {what === 'supps' && !goalBlocked && !mySupps.length && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>Add your supplements first, in Intake → Supplements (above Breakfast).</span>}
         {what && !goalBlocked && step(2, 'Who with', (
           mates == null ? <span style={{ fontSize: 14, color: WM.ink3 }}>Finding your people…</span>
-            : !mates.length ? <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>People appear here once you share a list with them (Lists tab).</span>
+            : !mates.length ? <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>People appear here once you share a list with them (Social tab).</span>
             : <div role="radiogroup" aria-label="Who to share with" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {mates.map(m => chip(who === m.id, m.name + (already(m.id) ? ' ✓' : ''), () => { setWho(m.id); setDone(null); }))}
               </div>
@@ -12809,15 +12812,17 @@ function PlaceVisits({ place, list, onOpen, onNew }) {
 // A ping from one person to another on a shared list with them: added to a visit,
 // invited to a list, a food log or goals shared with them. New ones show as a
 // banner while the app is open, a count on the bell, and in the inbox.
-async function fetchListMates(uid) {
-  const mem = await sb.from('shared_table_members').select('table_id').eq('user_id', uid);
+// strict: say so when it can't be looked up, rather than answer that there's nobody
+async function fetchListMates(uid, strict) {
+  const ok = (r) => { if (strict && r.error) throw r.error; return r; };
+  const mem = ok(await sb.from('shared_table_members').select('table_id').eq('user_id', uid));
   if (mem.error) return [];
   const ids = (mem.data || []).map(m => m.table_id);
   if (!ids.length) return [];
-  const all = await sb.from('shared_table_members').select('table_id,user_id').in('table_id', ids);
+  const all = ok(await sb.from('shared_table_members').select('table_id,user_id').in('table_id', ids));
   const others = Array.from(new Set((all.data || []).map(m => m.user_id).filter(id => id && id !== uid)));
   if (!others.length) return [];
-  const pf = await sb.from('profiles').select('id,name').in('id', others);
+  const pf = ok(await sb.from('profiles').select('id,name').in('id', others));
   const nm = {}; (pf.data || []).forEach(x => { nm[x.id] = x.name; });
   return others.map(id => ({ id, name: nm[id] || 'Someone', tables: (all.data || []).filter(m => m.user_id === id).map(m => m.table_id) })).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -15333,6 +15338,8 @@ function dayItem(p, shared, journalId) {
   if (place.hours && JSON.stringify(place.hours).length > 6000) delete place.hours;
   return { place, placeId: shared ? journalId || null : p.id, sharedId: shared ? p.id : null };
 }
+// a friend's note, put back or copied by you, stays in their name
+const daySaid = (s) => (s.note && s.by ? s.by + ': ' + s.note : s.note || '').slice(0, 300);
 // the same place twice: by what it's linked to, else by name and address
 function daySame(a, b) {
   if (a.placeId && a.placeId === b.placeId) return true;
@@ -15344,7 +15351,7 @@ function daySame(a, b) {
 function dayClash(hours, iso, time) {
   const m = /^(\d\d):(\d\d)/.exec(time || ''), ps = (hours && hours.periods) || [];
   if (!m || !ps.length || ps.some(p => !p.close)) return false;
-  const W = 7 * 1440, at = dateOf(iso).getDay() * 1440 + m[1] * 60 + +m[2], min = (x) => x.day * 1440 + (x.hour || 0) * 60 + (x.minute || 0);
+  const W = 7 * 1440, at = (dateOf(iso).getDay() * 1440 + m[1] * 60 + +m[2] + (+m[1] < 4 ? 1440 : 0)) % W, min = (x) => x.day * 1440 + (x.hour || 0) * 60 + (x.minute || 0);
   return !ps.some(p => { const o = min(p.open); let c = min(p.close); if (c <= o) c += W; return (at >= o && at < c) || (at + W >= o && at + W < c); });
 }
 // that day's opening hours, as Google words them: "Closed", "11:00 AM – 10:00 PM"
@@ -15360,6 +15367,13 @@ function dayErr(e) {
   return (navigator.onLine === false ? 'No connection. ' : '') + 'That didn’t save. Try again.';
 }
 
+// the ones not in it yet, if they fit
+function dayFresh(stops, items) {
+  const fresh = []; items.forEach(it => { if (!stops.concat(fresh).some(s => daySame(s, it))) fresh.push(it); });
+  if (stops.length + fresh.length > DAY_MAX) throw new Error('A Day holds up to ' + DAY_MAX + ' places. ' + (stops.length ? 'This one has ' + stops.length + '.' : 'You picked ' + fresh.length + '.'));
+  return fresh;
+}
+
 // ── your Days, and your friends' ──────────────────────────────────────────
 function useDays(user) {
   const uid = user.id;
@@ -15367,7 +15381,7 @@ function useDays(user) {
   // the latest at once, not on the next render: changes made one after another build on each other
   const ref = React.useRef(st);
   const set = (fn) => { ref.current = { ...ref.current, ...fn(ref.current) }; setSt(ref.current); };
-  const mut = React.useRef(0), waiting = React.useRef(0), again = React.useRef(null), pingT = React.useRef(null), pinging = React.useRef(false), added = React.useRef({}), alive = React.useRef(true);
+  const mut = React.useRef(0), waiting = React.useRef(0), again = React.useRef(null), pingT = React.useRef(null), pinging = React.useRef(false), added = React.useRef({}), alive = React.useRef(true), moves = React.useRef({ n: 0, p: Promise.resolve(), was: {}, bad: {} });
   const find = (id) => ref.current.own.concat(ref.current.theirs).find(d => d.id === id) || null;
   const doing = async (fn) => { mut.current++; waiting.current++; try { return await fn(); } finally { waiting.current--; mut.current++; } };
   const must = (r) => { if (r.error) throw new Error(dayErr(r.error)); return r.data; };
@@ -15375,14 +15389,17 @@ function useDays(user) {
 
   const stopOf = (r, names) => ({ id: r.id, pos: Number(r.pos) || 0, at: r.created_at || '', time: r.at_time || null, note: r.note || '', place: dayPlace(r.place), placeId: r.place_id || null, sharedId: r.shared_place_id || null, mine: r.added_by === uid, by: r.added_by === uid ? null : names[r.added_by] || 'A friend' });
   const inOrder = (a, b) => (a.pos - b.pos) || String(a.at).localeCompare(String(b.at));
+  const realDay = (d) => /^\d{4}-\d\d-\d\d/.test(d.day || ''); // the database can hold dates no calendar has
   const theirDay = (d) => ({ id: d.id, owner: d.owner, mine: false, by: dayStr(d.by, 60) || 'A friend', day: String(d.day).slice(0, 10), name: dayStr(d.name, 80), closed: !!d.closed, done: !!d.done, can_add: !!d.can_add,
     stops: (Array.isArray(d.stops) ? d.stops : []).map(s => ({ id: s.id, pos: Number(s.pos) || 0, at: '', time: dayStr(s.time, 5) || null, note: dayStr(s.note, 300), place: dayPlace(s.place), placeId: null, sharedId: null, mine: !!s.mine, by: s.mine ? null : dayStr(s.by, 60) || null, verdict: dayVerdict(s.verdict) })) });
 
-  const loadMates = React.useCallback(() => fetchListMates(uid).then(m => { if (alive.current) set(() => ({ mates: m })); return m; }).catch(() => ref.current.mates || []), [uid]);
+  const loadMates = React.useCallback(() => fetchListMates(uid, true).then(m => { if (alive.current) set(() => ({ mates: m, matesFailed: false })); return m; }, () => { if (alive.current) set(() => ({ matesFailed: true })); return ref.current.mates || []; }), [uid]);
   const load = React.useCallback(async () => {
     const at = mut.current, was = waiting.current;
-    const p = await sb.from('day_plans').select('*').eq('owner', uid).order('day', { ascending: false }).limit(60);
+    // the latest 60, and any older one whose link still works, so it can always be found and switched off
+    const [p, lk] = await Promise.all([sb.from('day_plans').select('*').eq('owner', uid).order('day', { ascending: false }).limit(60), sb.from('day_plans').select('*').eq('owner', uid).eq('link_on', true).limit(500)]);
     if (!alive.current) return;
+    if (!p.error) p.data = (p.data || []).concat((lk.data || []).filter(x => !(p.data || []).some(y => y.id === x.id))).filter(realDay);
     if (p.error) { const gone = intakeMissingTable(p.error); window.__daysOk = !gone && ref.current.loaded; set(s => (gone ? { missing: true, loaded: true } : { failed: true })); return; }
     const ids = (p.data || []).map(x => x.id), parts = [];
     for (let i = 0; i < ids.length; i += 20) parts.push(ids.slice(i, i + 20)); // the database answers with 1,000 rows at most
@@ -15390,32 +15407,34 @@ function useDays(user) {
     if (!alive.current) return;
     if (v.error || ss.some(x => x.error)) { set(() => ({ failed: true })); return; }
     const rows = [].concat(...ss.map(x => x.data || []));
-    const names = { ...ref.current.names }, need = Array.from(new Set(rows.map(r => r.added_by))).filter(id => id && id !== uid && !names[id]);
+    const names = { ...ref.current.names }, need = Array.from(new Set(rows.map(r => r.added_by).concat((v.data || []).filter(x => x.active).map(x => x.viewer)))).filter(id => id && id !== uid && !names[id]);
     if (need.length) { const pf = await sb.from('profiles').select('id,name').in('id', need); (pf.data || []).forEach(x => { names[x.id] = x.name; }); }
     if (!alive.current) return;
     // something was changed meanwhile: ask again rather than show it as it was
     if (mut.current !== at || waiting.current || was) { clearTimeout(again.current); again.current = setTimeout(load, 900); return; }
     window.__daysOk = true;
     const S = sh.error || !sh.data ? null : sh.data;
-    set(s => ({ loaded: true, missing: false, failed: false, names, viewers: v.data || [],
+    set(s => ({ loaded: true, missing: false, failed: !!sh.error, names, viewers: v.data || [],
       own: (p.data || []).map(r => ({ ...r, mine: true, day: String(r.day).slice(0, 10), name: r.name || '', stops: rows.filter(x => x.plan_id === r.id).map(x => stopOf(x, names)).sort(inOrder) })),
-      people: S ? S.people || [] : s.people, theirs: S ? (S.days || []).map(theirDay) : s.theirs }));
+      people: S ? S.people || [] : s.people, theirs: S ? (S.days || []).filter(realDay).map(theirDay) : s.theirs }));
     if (ref.current.mates == null && (v.data || []).some(x => x.active)) loadMates().then(() => soon());
   }, [uid]);
 
   // ── telling people ──
   // Once per person per Day, and not while you're still putting it together: 20 seconds after your last
   // change, or as you leave the Day. The Day is marked as told first, so two phones can't both send it.
-  const flush = React.useCallback(async () => {
+  // only: just that Day; the rest keep waiting
+  const flush = React.useCallback(async (only) => {
     clearTimeout(pingT.current); pingT.current = null;
     const s0 = ref.current;
-    if (!s0.loaded || s0.missing || pinging.current || !window.flNotify || window.__notifyOk === false) return;
+    if (pinging.current) { soon(); return; }
+    if (!s0.loaded || s0.missing || !window.flNotify || window.__notifyOk === false) return;
     pinging.current = true;
     const about = (d) => ({ plan_id: d.id, day: d.day, name: d.name || null });
     try {
       for (const v of s0.viewers.filter(x => x.active && (s0.mates || []).some(m => m.id === x.viewer))) {
-        const days = ref.current.own.filter(d => dayOpen(d) && !d.private && d.day >= v.since && d.stops.length && !(d.told || []).includes(v.viewer)).sort((a, b) => a.day.localeCompare(b.day));
-        if (!days.length && v.told) continue;
+        const days = ref.current.own.filter(d => dayOpen(d) && !d.private && d.day >= v.since && d.stops.length && (!only || d.id === only) && !(d.told || []).includes(v.viewer)).sort((a, b) => a.day.localeCompare(b.day));
+        if (!days.length && (v.told || only)) continue;
         await doing(async () => {
           for (const d of days) { const told = (find(d.id).told || []).concat([v.viewer]); must(await sb.from('day_plans').update({ told }).eq('id', d.id)); editDay(d.id, x => ({ ...x, told })); }
           if (!v.told) { must(await sb.from('day_viewers').update({ told: true }).eq('owner', uid).eq('viewer', v.viewer)); set(s => ({ viewers: s.viewers.map(x => (x.viewer === v.viewer ? { ...x, told: true } : x)) })); }
@@ -15423,13 +15442,14 @@ function useDays(user) {
         const d = days[0];
         await window.flNotify(v.viewer, 'day_plan', d ? { ...about(d), n: d.stops.length, places: d.stops.slice(0, 3).map(x => x.place.name), more: days.length - 1, first: !v.told, can_add: v.can_add } : { share: true, can_add: v.can_add });
       }
-      for (const id of Object.keys(added.current)) {
+      for (const id of Object.keys(added.current).filter(x => !only || x === only)) {
         const d = find(id), ids = added.current[id]; delete added.current[id];
         const now = d && d.stops.filter(x => ids.includes(x.id));
         if (now && now.length) await window.flNotify(d.owner, 'day_plan', { ...about(d), added: now.length, places: now.slice(0, 3).map(x => x.place.name) });
       }
     } catch (e) { /* asked again next time */ }
     pinging.current = false;
+    if (only) soon();
   }, [uid]);
   const soon = React.useCallback(() => { clearTimeout(pingT.current); pingT.current = setTimeout(flush, 20000); }, []);
 
@@ -15445,8 +15465,7 @@ function useDays(user) {
   // items: [{ place, placeId, sharedId }]; ones already in the Day are left alone
   const add = (id, items) => doing(async () => {
     const d = find(id); if (!d) throw new Error('This Day isn’t there any more.');
-    const fresh = []; items.forEach(it => { if (!d.stops.concat(fresh).some(s => daySame(s, it))) fresh.push(it); });
-    if (d.stops.length + fresh.length > DAY_MAX) throw new Error('A Day holds up to ' + DAY_MAX + ' places.');
+    const fresh = dayFresh(d.stops, items);
     if (!fresh.length) return { n: 0, had: items.length };
     const top = d.stops.reduce((m, s) => Math.max(m, s.pos), 0), now = new Date().toISOString();
     const rows = fresh.map((it, i) => ({ id: crypto.randomUUID(), plan_id: id, added_by: uid, pos: top + i + 1, at_time: it.time || null, note: it.note || null, place: it.place, place_id: it.placeId || null, shared_place_id: it.sharedId || null }));
@@ -15456,23 +15475,29 @@ function useDays(user) {
     soon();
     return { n: rows.length, had: items.length - rows.length };
   });
-  const create = async ({ day, name, items }) => {
+  const create = async ({ day, name, items, private: hide }) => {
+    dayFresh([], items || []);
     const row = await doing(async () => {
-      const r = must(await sb.from('day_plans').insert({ owner: uid, day, name: name || null }).select('*').single());
+      const r = must(await sb.from('day_plans').insert({ owner: uid, day, name: name || null, ...(hide ? { private: true } : {}) }).select('*').single());
       set(s => ({ own: [{ ...r, mine: true, day: String(r.day).slice(0, 10), name: r.name || '', stops: [] }].concat(s.own) }));
       return r;
     });
-    const got = items && items.length ? await add(row.id, items) : { n: 0, had: 0 };
+    let got = { n: 0, had: 0 };
+    if (items && items.length) try { got = await add(row.id, items); } catch (e) { await remove(row.id).catch(() => {}); throw e; }
     return { id: row.id, ...got };
   };
+  // what they were sent about a Day goes too, when you delete it or keep it to yourself
+  const untell = (id) => sb.from('notifications').delete().eq('sender', uid).eq('kind', 'day_plan').contains('data', { plan_id: id }).then(() => {}, () => {});
   const change = (id, p) => doing(async () => {
     const was = find(id); if (!was) return;
+    if (p.private && !was.private) p = { ...p, told: [] };
     editDay(id, d => ({ ...d, ...p, ...('name' in p ? { name: p.name || '' } : {}) }));
     const r = await sb.from('day_plans').update({ ...p, updated_at: new Date().toISOString() }).eq('id', id);
     if (r.error) { editDay(id, d => { const o = { ...d }; Object.keys(p).forEach(k => { o[k] = was[k]; }); return o; }); throw new Error(dayErr(r.error)); }
+    if (p.private && !was.private) await untell(id);
     soon();
   });
-  const remove = (id) => doing(async () => { must(await sb.from('day_plans').delete().eq('id', id)); set(s => ({ own: s.own.filter(d => d.id !== id) })); });
+  const remove = (id) => doing(async () => { must(await sb.from('day_plans').delete().eq('id', id)); await untell(id); set(s => ({ own: s.own.filter(d => d.id !== id) })); });
   // away for everyone if it's yours, for you only if it's a friend's
   const close = (d) => (d.mine ? change(d.id, { closed_at: new Date().toISOString() }) : doing(async () => { must(await sb.from('day_closed').upsert({ plan_id: d.id, user_id: uid }, { onConflict: 'plan_id,user_id' })); editDay(d.id, x => ({ ...x, done: true })); }));
   const reopen = (d) => (d.mine ? change(d.id, { closed_at: null }) : doing(async () => { must(await sb.from('day_closed').delete().eq('plan_id', d.id).eq('user_id', uid)); editDay(d.id, x => ({ ...x, done: false })); }));
@@ -15492,9 +15517,18 @@ function useDays(user) {
     const next = rest.slice(); next.splice(at, 0, { ...s, pos });
     // no room left between two: number them all again
     const tight = (before && !(pos > before.pos)) || (after && !(pos < after.pos)), out = tight ? next.map((x, i) => ({ ...x, pos: i + 1 })) : next;
+    // one after another, so the last one you made is the one that's kept. was: the order as last saved
+    const q = moves.current; if (!q.n) { q.was = {}; q.bad = {}; }
+    if (!q.was[id]) q.was[id] = d.stops;
     editDay(id, x => ({ ...x, stops: out }));
-    try { for (const x of tight ? out : out.filter(y => y.id === sid)) must(await sb.from('day_stops').update({ pos: x.pos }).eq('id', x.id)); }
-    catch (e) { editDay(id, x => ({ ...x, stops: d.stops })); throw e; }
+    q.n++;
+    const run = q.p.then(async () => {
+      if (q.bad[id]) throw q.bad[id];
+      try { for (const x of tight ? out : out.filter(y => y.id === sid)) must(await sb.from('day_stops').update({ pos: x.pos }).eq('id', x.id)); q.was[id] = out; }
+      catch (e) { q.bad[id] = e; const at0 = {}; q.was[id].forEach(x => { at0[x.id] = x.pos; }); editDay(id, x => ({ ...x, stops: x.stops.map(y => ({ ...y, pos: y.id in at0 ? at0[y.id] : y.pos })).sort(inOrder) })); throw e; }
+    });
+    q.p = run.catch(() => {});
+    try { await run; } finally { q.n--; }
   });
   // gives back a way to undo it
   const removeStop = (id, sid) => doing(async () => {
@@ -15503,9 +15537,9 @@ function useDays(user) {
     editDay(id, x => ({ ...x, stops: x.stops.filter(y => y.id !== sid) }));
     return () => doing(async () => {
       const place = dayItem({ ...s.place, id: null }).place;
-      const row = { id: crypto.randomUUID(), plan_id: id, added_by: uid, pos: s.pos, at_time: s.time, note: s.note || null, place, place_id: s.mine ? s.placeId : null, shared_place_id: s.mine ? s.sharedId : null };
+      const row = { id: crypto.randomUUID(), plan_id: id, added_by: uid, pos: s.pos, at_time: s.time, note: daySaid(s) || null, place, place_id: s.mine ? s.placeId : null, shared_place_id: s.mine ? s.sharedId : null };
       must(await sb.from('day_stops').insert(row));
-      editDay(id, x => ({ ...x, stops: x.stops.concat([{ ...s, id: row.id, mine: true, by: null }]).sort(inOrder) }));
+      editDay(id, x => ({ ...x, stops: x.stops.concat([{ ...s, id: row.id, note: row.note || '', mine: true, by: null }]).sort(inOrder) }));
     });
   });
   // p: { active, can_add }. Switched on, it covers Days from today on
@@ -15522,7 +15556,8 @@ function useDays(user) {
   const mateName = (id) => ((st.mates || []).find(m => m.id === id) || {}).name;
   const all = st.own.concat(st.theirs), up = (a, b) => a.day.localeCompare(b.day) || Number(b.mine) - Number(a.mine);
   // people your Days reach now: switched on, and still on a shared list with you
-  const reach = st.viewers.filter(v => v.active && mateName(v.viewer)).map(v => ({ id: v.viewer, name: mateName(v.viewer), can_add: v.can_add, since: v.since })).sort((a, b) => a.name.localeCompare(b.name));
+  // (until that's known, everyone switched on counts: better to name one too many than say nobody sees it)
+  const reach = st.viewers.filter(v => v.active && (st.mates == null || mateName(v.viewer))).map(v => ({ id: v.viewer, name: mateName(v.viewer) || st.names[v.viewer] || 'A friend', can_add: v.can_add, since: v.since })).sort((a, b) => a.name.localeCompare(b.name));
   return { ...st, ready: st.loaded && !st.missing, open: all.filter(dayOpen).sort(up), closed: all.filter(d => !dayOpen(d)).sort((a, b) => up(b, a)), reach,
     find: (id) => all.find(d => d.id === id) || null, load, loadMates, flush, create, add, change, remove, close, reopen, editStop, moveStop, removeStop, setViewer };
 }
@@ -15534,14 +15569,15 @@ function dayStops(d, places, link) {
     if (!p) return s;
     const now = dayPlace(p), place = { ...s.place };
     Object.keys(now).forEach(k => { if (now[k] != null && now[k] !== '' && !(Array.isArray(now[k]) && !now[k].length)) place[k] = now[k]; });
-    return { ...s, place, verdict: dayVerdict(p), journal: p };
+    // as your friends get it: a note counts as a review once the place is scored
+    return { ...s, place, verdict: dayVerdict(p.overall == null ? { ...p, note: '', dish: '' } : p), journal: p };
   });
 }
 
 // ── adding a Day's places to your own lists ───────────────────────────────
 // Each is your own copy: its details and photos, on your wishlist, without their score, review, note or
 // spending. A place you already have is used as it is, and nothing of yours is changed.
-// dest: { lists: [ids], tables: [shared list ids], newList: name }. Always saved to your places when a
+// dest: { lists: [ids], tables: [shared list ids], newList: name, made: a ref that remembers the new list }. Always saved to your places when a
 // list of yours is picked, since your lists are made of your places.
 async function dayKeep(stops, dest, { col, org, onStep }) {
   const lk = org.link, uid = org.uid, mine = dest.mine || dest.lists.length > 0 || !!dest.newList;
@@ -15563,7 +15599,7 @@ async function dayKeep(stops, dest, { col, org, onStep }) {
     });
     plan.forEach(x => { if (x.m) x.id = x.m.id; });
     const ids = Array.from(new Set(plan.map(x => x.id)));
-    if (dest.newList) { const l = await org.newList(dest.newList); await org.addManyToList(l.id, ids); }
+    if (dest.newList) { const l = dest.made.current && dest.made.current.as === dest.newList ? dest.made.current : await org.newList(dest.newList); dest.made.current = { id: l.id, as: dest.newList }; await org.addManyToList(l.id, ids); }
     for (const id of dest.lists) await org.addManyToList(id, ids);
   }
   for (const t of dest.tables) {
@@ -15611,13 +15647,15 @@ function DayPick({ day, onChange }) {
 }
 const dayOkDate = (d) => /^\d{4}-\d\d-\d\d$/.test(d || '') && d >= dayToday();
 // a new Day, or an existing one's date and name
-function DayForm({ init, cta, busyText, onSave, note }) {
+// reach: who will see it, when it's new
+function DayForm({ init, cta, busyText, onSave, note, reach }) {
+  const [hide, setHide] = React.useState(false);
   const [day, setDay] = React.useState((init && init.day) || dayToday()), [name, setName] = React.useState((init && init.name) || ''), [busy, setBusy] = React.useState(false), [msg, setMsg] = React.useState(null);
   const save = async () => {
     if (busy) return;
     if (!dayOkDate(day)) { setMsg('Pick today or a later date.'); return; }
     setBusy(true); setMsg(null);
-    try { await onSave({ day, name: name.trim().slice(0, 80) }); } catch (e) { flHaptic('warn'); setMsg((e && e.message) || 'That didn’t save. Try again.'); setBusy(false); }
+    try { await onSave({ day, name: name.trim().slice(0, 80), ...(hide ? { private: true } : {}) }); } catch (e) { flHaptic('warn'); setMsg((e && e.message) || 'That didn’t save. Try again.'); setBusy(false); }
   };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: WM_SANS, color: WM.ink }}>
@@ -15626,6 +15664,7 @@ function DayForm({ init, cta, busyText, onSave, note }) {
         <span style={{ fontSize: 15, fontWeight: 600 }}>Name <span style={{ fontWeight: 400, color: WM.ink2 }}>if you like</span></span>
         <WInput value={name} onChange={(v) => setName(v.slice(0, 80))} label="Name, if you like" placeholder="Katong crawl" onEnter={save} />
       </label>
+      {reach && reach.length > 0 && <IntakeToggleRow title="Keep this Day to myself" sub={hide ? 'Nobody you’ve picked sees this one.' : dayNames(reach.map(v => v.name)) + ' will see it.'} on={hide} onChange={setHide} />}
       {note && <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45, color: WM.ink2 }}>{note}</p>}
       {msg && <span role="alert" style={{ fontSize: 15, fontWeight: 600, color: WM.warnInk }}>{msg}</span>}
       <WPill onClick={save} disabled={busy} style={{ width: '100%' }}>{busy ? busyText || 'Saving…' : cta}</WPill>
@@ -15683,7 +15722,9 @@ function DayPeople({ days, onLists }) {
   const [busy, setBusy] = React.useState(null);
   const put = async (id, p) => { if (busy) return; setBusy(id); await dayTry(() => days.setViewer(id, p)); setBusy(null); };
   const mates = days.mates;
-  if (mates == null) return <p style={{ margin: 0, fontSize: 15, color: WM.ink2 }}>Finding your people…</p>;
+  if (mates == null) return days.matesFailed
+    ? <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 52 }}><span role="alert" style={{ flex: 1, fontSize: 15, lineHeight: 1.4, color: WM.ink2 }}>{'Couldn’t load your people. Check your connection.' + (days.reach.length ? ' ' + dayNames(days.reach.map(v => v.name)) + (days.reach.length > 1 ? ' still see' : ' still sees') + ' your Days.' : '')}</span><button type="button" onClick={() => days.loadMates()} style={{ ...wBtn, minHeight: 44, padding: '0 4px', fontSize: 15, fontWeight: 700, color: WM.clay2 }}>Try again</button></div>
+    : <p style={{ margin: 0, fontSize: 15, color: WM.ink2 }}>Finding your people…</p>;
   if (!mates.length) return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}>The people you can pick are the ones on a shared list with you. Start a list with someone, or join theirs, and they show here.</p>
@@ -15729,9 +15770,10 @@ function dayShareLink(d) {
   if (navigator.share && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) { navigator.share({ text }).catch(() => {}); return; }
   (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(() => flSay('Link copied'), () => window.prompt('Copy this link:', dayLinkOf(d)));
 }
+const dayNewToken = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
 function DayShareSheet({ d, days, onClose, onLists }) {
-  const [busy, setBusy] = React.useState(false);
-  const put = async (p) => { if (busy) return; setBusy(true); await dayTry(() => days.change(d.id, p)); setBusy(false); };
+  const [busy, setBusy] = React.useState(false), [sure, setSure] = React.useState(false);
+  const put = async (p) => { if (busy) return false; setBusy(true); const ok = await dayTry(async () => { await days.change(d.id, p); return true; }); setBusy(false); return ok; };
   const h = { margin: '0 0 8px', fontFamily: WM_SANS, fontSize: 17, fontWeight: 700, lineHeight: 1.3 };
   return (
     <WSheet onClose={onClose} title="Share this Day" fixed>
@@ -15749,7 +15791,8 @@ function DayShareSheet({ d, days, onClose, onLists }) {
           <div style={{ ...dayBox, padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <IntakeToggleRow title="Link on" sub={d.link_on ? 'Anyone with the link can see this Day, without signing in, until you switch it off.' : 'For anyone who isn’t on a shared list with you.'} on={d.link_on} onChange={(x) => put(x ? { link_on: true } : { link_on: false, link_full: false })} />
             {d.link_on && <WPill onClick={() => dayShareLink(d)}><Ic d={IP.share} size={17} c="#fff" sw={2} />Send the link</WPill>}
-            {d.link_on && <IntakeToggleRow title="Show my scores, reviews and spending" sub={d.link_full ? 'Anyone with the link sees them.' : 'Left out: the link shows places, times and notes only.'} on={d.link_full} onChange={(x) => put({ link_full: x })} />}
+            {d.link_on && <IntakeToggleRow title="Show my scores, reviews and spending" sub={d.link_full ? 'Anyone with the link sees them.' : 'Left out: the link shows places and their photos, times and notes.'} on={d.link_full} onChange={(x) => put({ link_full: x })} />}
+            {d.link_on && <button type="button" onClick={() => { if (!sure) { setSure(true); return; } setSure(false); put({ token: dayNewToken() }).then(ok => ok && flSay('New link made. The old one has stopped working.')); }} style={{ ...wBtn, minHeight: 44, fontSize: 15, fontWeight: 600, color: WM.clay2, textAlign: 'left' }}>{sure ? 'Tap again: the link you sent stops working' : 'Make a new link'}</button>}
           </div>
         </section>
       </div>
@@ -15789,7 +15832,7 @@ function AddToDaySheet({ at, days, onClose, onOpenDay }) {
         {fresh ? (
           <section aria-label="A new Day" style={{ ...dayBox, padding: '14px 14px 16px' }}>
             {into.length > 0 && <h3 style={{ margin: '0 0 12px', fontFamily: WM_SANS, fontSize: 17, fontWeight: 700 }}>A new Day</h3>}
-            <DayForm cta="Start the Day" busyText="Adding…" onSave={make} note={days.reach.length ? dayNames(days.reach.map(v => v.name)) + ' will see it. You can keep it to yourself from its Share button.' : null} />
+            <DayForm cta="Start the Day" busyText="Adding…" onSave={make} reach={days.reach} />
           </section>
         ) : <WPill kind="ghost" onClick={() => setFresh(true)}><Ic d={IP.plus} size={17} c={WM.ink} sw={2.2} />A new Day</WPill>}
       </div>
@@ -15801,6 +15844,7 @@ function AddToDaySheet({ at, days, onClose, onOpenDay }) {
 function DayKeepSheet({ stops, from, col, org, onClose, onCloseDay }) {
   const [off, setOff] = React.useState({}), [mine, setMine] = React.useState(true), [lists, setLists] = React.useState({}), [tables, setTables] = React.useState({});
   const [newName, setNewName] = React.useState(''), [busy, setBusy] = React.useState(false), [step, setStep] = React.useState(null), [msg, setMsg] = React.useState(null), [done, setDone] = React.useState(null);
+  const made = React.useRef(null);
   const picked = stops.filter(s => !off[s.id]), myLists = org.lists || [], shared = org.tables || [];
   const have = (s) => (col.places || []).find(p => daySame({ place: p }, s));
   const ids = myLists.filter(l => lists[l.id]).map(l => l.id), ts = shared.filter(t => tables[t.id]), forced = ids.length > 0 || !!newName.trim(), keep = mine || forced;
@@ -15808,7 +15852,7 @@ function DayKeepSheet({ stops, from, col, org, onClose, onCloseDay }) {
     if (busy) return;
     setBusy(true); setMsg(null); setStep(null);
     try {
-      const r = await dayKeep(picked, { mine, lists: ids, tables: ts, newList: newName.trim() }, { col, org, onStep: (k, n) => setStep([k, n]) });
+      const r = await dayKeep(picked, { mine, lists: ids, tables: ts, newList: newName.trim(), made }, { col, org, onStep: (k, n) => setStep([k, n]) });
       const names = myLists.filter(l => lists[l.id]).map(l => l.name).concat(newName.trim() ? [newName.trim()] : []), out = [];
       if (keep) out.push(r.added ? dayCount(r.added) + ' added to your wishlist' + (r.had ? '. You had ' + (r.had === 1 ? 'the other one' : 'the other ' + r.had) + ' already.' : '.') : 'You had ' + (r.had === 1 ? 'it' : 'all of them') + ' already.');
       if (names.length) out.push((picked.length === 1 ? 'It’s on ' : 'They’re on ') + dayNames(names) + '.');
@@ -15943,7 +15987,8 @@ function DayStopSheet({ s, i, n, d, kind, can, who, have, onSave, onMove, onRemo
   // what you type is kept as you leave each box, and when the sheet closes
   const cur = React.useRef(null); cur.current = { time, note: note.trim() };
   const was = React.useRef({ time: s.time || '', note: s.note || '' });
-  const keep = () => { const a = cur.current, b = was.current; if (!can.edit || (a.time === b.time && a.note === b.note)) return; was.current = { ...a }; onSave({ time: a.time || null, note: a.note }); };
+  const own = kind !== 'mine' || s.mine; // a friend's note is theirs; when you go is yours to set
+  const keep = () => { const a = cur.current, b = was.current; if (!can.edit || (a.time === b.time && a.note === b.note)) return; const sent = was.current = { ...a }; Promise.resolve(onSave({ time: a.time || null, ...(own ? { note: a.note } : {}) })).then(ok => { if (!ok && was.current === sent) was.current = b; }); };
   const keepRef = React.useRef(keep); keepRef.current = keep;
   React.useEffect(() => () => keepRef.current(), []);
   const box = { width: '100%', boxSizing: 'border-box', border: '1.5px solid ' + WM.ctl, borderRadius: 12, background: WM.card, color: WM.ink, fontFamily: WM_SANS, fontSize: 16 };
@@ -15956,8 +16001,9 @@ function DayStopSheet({ s, i, n, d, kind, can, who, have, onSave, onMove, onRemo
           <section aria-label="Your plan" style={{ ...dayBox, padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 15, fontWeight: 600 }}>Time <span style={{ fontWeight: 400, color: WM.ink2 }}>if you like</span></span>
               <span style={{ display: 'flex', gap: 8 }}><input type="time" value={time} onChange={e => setTime(e.target.value)} onBlur={keep} style={{ ...box, flex: 1, minHeight: 48, padding: '0 12px' }} />{time && <WRound onClick={() => { cur.current = { ...cur.current, time: '' }; setTime(''); keep(); }} label="Clear the time" size={48}><Ic d={IP.x} size={16} c={WM.ink} sw={2} /></WRound>}</span></label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 15, fontWeight: 600 }}>Note <span style={{ fontWeight: 400, color: WM.ink2 }}>for everyone who sees the Day</span></span>
-              <textarea value={note} onChange={e => setNote(e.target.value.slice(0, 300))} onBlur={keep} rows={2} placeholder="Booked for 4 at the counter" style={{ ...box, padding: '11px 12px', lineHeight: 1.4, resize: 'vertical' }} /></label>
+            {!own && s.note && <p className="fl-wrap" style={{ margin: 0, fontSize: 16, lineHeight: 1.45 }}><strong>{(s.by || 'A friend') + ': '}</strong>{s.note}</p>}
+            {own && <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 15, fontWeight: 600 }}>Note <span style={{ fontWeight: 400, color: WM.ink2 }}>for everyone who sees the Day</span></span>
+              <textarea value={note} onChange={e => setNote(e.target.value.slice(0, 300))} onBlur={keep} rows={2} placeholder="Booked for 4 at the counter" style={{ ...box, padding: '11px 12px', lineHeight: 1.4, resize: 'vertical' }} /></label>}
           </section>
         )}
         {!can.edit && (s.time || s.note) && <section aria-label="The plan" style={{ ...dayBox, padding: 14, fontSize: 16, lineHeight: 1.45 }}>{s.time && <strong style={{ display: 'block', color: WM.clay2 }}>{dayClock(s.time)}</strong>}{s.note}</section>}
@@ -15994,21 +16040,23 @@ function DayScreen({ d, kind, days, user, col, org, onClose, onOpenPlace, onOpen
   const mine = kind === 'mine', friend = kind === 'friend', live = !mine && !friend ? !dayPast(d) && !d.closed : dayOpen(d);
   const stops = dayStops(d, col.places, org.link), who = String(d.by || '').split(/\s+/)[0] || 'A friend';
   const canAdd = live && (mine || (friend && d.can_add));
-  const [page, setPage] = React.useState(null);   // 'add' | 'search' | 'form': choosing places to add
+  const [page, setPage] = React.useState(null), paged = React.useRef(false);   // 'add' | 'search' | 'form': choosing places to add
   const [prefill, setPrefill] = React.useState(null);
   const [sheet, setSheet] = React.useState(null); // { k: 'share' | 'edit' | 'again' | 'menu' | 'keep' | 'stop', id? }
   const [told, setTold] = React.useState('');      // for a screen reader: what just moved
   useBackStep(() => (page ? setPage(page === 'add' ? null : 'add') : onClose()), true, 2);
+  React.useEffect(() => { if (page) paged.current = true; else if (paged.current && h.current) { paged.current = false; h.current.focus({ preventScroll: true }); } }, [page]);
   // someone else may be adding to it while you look
   const both = friend || (mine && days.reach.some(v => v.can_add));
   React.useEffect(() => { if (!both) return; const t = setInterval(() => { if (!document.hidden) days.load(); }, 30000); return () => clearInterval(t); }, [d.id, both]);
-  React.useEffect(() => () => { days.flush(); }, [d.id]); // leaving it: now the people it's for can hear about it
+  React.useEffect(() => () => { days.flush(d.id); }, [d.id]); // leaving it: now the people it's for can hear about it
 
   const have = (s) => (col.places || []).find(p => daySame({ place: p }, s)) || null;
-  const move = async (from, to) => { const s = stops[from]; flHaptic('light'); await dayTry(() => days.moveStop(d.id, s.id, to)); setTold(s.place.name + ' is now ' + (Math.max(0, Math.min(stops.length - 1, to)) + 1) + ' of ' + stops.length); };
+  const move = async (from, to) => { const s = stops[from]; flHaptic('light'); const ok = await dayTry(async () => { await days.moveStop(d.id, s.id, to); return true; }); if (ok) setTold(s.place.name + ' is now ' + (Math.max(0, Math.min(stops.length - 1, to)) + 1) + ' of ' + stops.length); };
   const drag = useDayDrag(stops.length, move);
   const grab = (s, i) => ({ onPointerDown: (e) => drag.down(e, i), onPointerMove: drag.move, onPointerUp: drag.up, onPointerCancel: drag.stop, 'aria-label': 'Move ' + s.place.name + '. It’s ' + (i + 1) + ' of ' + stops.length + '. Drag it, or use the up and down arrow keys',
     onKeyDown: (e) => { const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!by || i + by < 0 || i + by >= stops.length) return; e.preventDefault(); const b = e.currentTarget; move(i, i + by); setTimeout(() => b.isConnected && b.focus(), 60); } });
+  const saveStop = async (id, p) => { try { await days.editStop(d.id, id, p); return true; } catch (e) { flHaptic('warn'); flSay(e.message, { act: 'Try again', onAct: () => saveStop(id, p) }); return false; } };
   const takeOff = async (s) => {
     setSheet(null);
     const undo = await dayTry(() => days.removeStop(d.id, s.id));
@@ -16040,7 +16088,7 @@ function DayScreen({ d, kind, days, user, col, org, onClose, onOpenPlace, onOpen
   const at = sheet && sheet.k === 'stop' ? stops.findIndex(s => s.id === sheet.id) : -1, cur = stops[at];
   const seen = days ? days.reach.filter(v => d.day >= v.since) : [];
   const audience = !mine ? null : d.private || !seen.length ? (d.link_on ? 'Anyone with the link can see this' : 'Only you can see this') : dayNames(seen.map(v => v.name)) + ' can see this' + (d.link_on ? ', and anyone with the link' : '');
-  const planAgain = async (f) => { const r = await days.create({ ...f, items: d.stops.map(s => ({ place: dayItem(s.place, false).place, placeId: s.mine ? s.placeId : null, sharedId: s.mine ? s.sharedId : null, time: s.time, note: s.note })) }); setSheet(null); onOpenDay(r.id); flSay('Planned for ' + dayWhen(f.day).replace(/^T/, 't')); };
+  const planAgain = async (f) => { const r = await days.create({ ...f, items: d.stops.map(s => ({ place: dayItem(s.place, false).place, placeId: s.mine ? s.placeId : null, sharedId: s.mine ? s.sharedId : null, time: s.time, note: daySaid(s) })) }); setSheet(null); onOpenDay(r.id); flSay('Planned for ' + (dayNear(f.day) ? dayWhen(f.day).toLowerCase() : dayWhen(f.day))); };
   const status = live ? null : mine ? (d.closed_at ? 'You closed this Day.' : 'This Day has passed.') : d.done ? 'You closed this Day.' : d.closed ? who + ' closed this Day.' : 'This Day has passed.';
   const reopen = (mine ? !!d.closed_at : friend && d.done) && !dayPast(d) && !(friend && d.closed);
   return (
@@ -16078,7 +16126,7 @@ function DayScreen({ d, kind, days, user, col, org, onClose, onOpenPlace, onOpen
       {sheet && sheet.k === 'share' && <DayShareSheet d={d} days={days} onClose={() => setSheet(null)} onLists={onLists} />}
       {sheet && (sheet.k === 'edit' || sheet.k === 'again') && (
         <WSheet onClose={() => setSheet(null)} title={sheet.k === 'edit' ? 'Date and name' : 'Plan it again'} fixed>
-          <DayForm init={sheet.k === 'edit' ? d : { name: d.name }} cta={sheet.k === 'edit' ? 'Save' : 'Plan it'} onSave={sheet.k === 'edit' ? async (f) => { await days.change(d.id, { day: f.day, name: f.name || null }); setSheet(null); } : planAgain} note={sheet.k === 'again' ? 'A new Day with the same places, times and notes. This one stays as it is.' : null} />
+          <DayForm init={sheet.k === 'edit' ? d : { name: d.name }} cta={sheet.k === 'edit' ? 'Save' : 'Plan it'} onSave={sheet.k === 'edit' ? async (f) => { await days.change(d.id, { day: f.day, name: f.name || null }); setSheet(null); } : planAgain} reach={sheet.k === 'again' ? days.reach : null} note={sheet.k === 'again' ? 'A new Day with the same places, times and notes. This one stays as it is.' : null} />
         </WSheet>
       )}
       {sheet && sheet.k === 'menu' && <window.DetailMenu onClose={() => setSheet(null)} items={[
@@ -16088,7 +16136,7 @@ function DayScreen({ d, kind, days, user, col, org, onClose, onOpenPlace, onOpen
       ]} />}
       {sheet && sheet.k === 'keep' && <DayKeepSheet stops={sheet.id ? stops.filter(s => s.id === sheet.id) : stops} from={'From ' + (d.by || 'a friend') + (d.name ? ' · ' + d.name : '')} col={col} org={org} onClose={() => setSheet(null)} onCloseDay={friend && live && !sheet.id ? closeDay : null} />}
       {cur && <DayStopSheet key={cur.id} s={cur} i={at} n={stops.length} d={d} kind={kind} who={who} have={have(cur)} can={{ edit: live && (mine || (canAdd && cur.mine)), order: mine && live, remove: live && (mine || (friend && cur.mine)) }}
-        onSave={(p) => dayTry(() => days.editStop(d.id, cur.id, p))} onMove={(to) => move(at, to)} onRemove={() => takeOff(cur)}
+        onSave={(p) => saveStop(cur.id, p)} onMove={(to) => move(at, to)} onRemove={() => takeOff(cur)}
         onKeep={mine ? null : () => setSheet({ k: 'keep', id: cur.id })}
         onOpenPlace={mine ? (cur.journal ? () => { setSheet(null); onOpenPlace(cur.journal.id); } : null) : have(cur) ? () => { setSheet(null); onOpenPlace(have(cur).id); } : null}
         onClose={() => setSheet(null)} />}
@@ -16169,7 +16217,7 @@ function SocialDays({ days, onOpenDay, onNew, onWho }) {
   const line = (t, act, f) => <div style={{ padding: '14px 0 16px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}><span style={{ fontSize: 16, lineHeight: 1.45, color: WM.ink2 }}>{t}</span>{act && <WPill kind="soft" onClick={f} style={{ minHeight: 46 }}>{act}</WPill>}</div>;
   if (days.missing) return line('Plan my day needs one more step in Supabase: run supabase/day_plans.sql in the SQL editor. Then tap Try again.', 'Try again', () => days.load());
   if (!days.loaded) return days.failed ? line('Couldn’t load your Days. Check your connection.', 'Try again', () => days.load()) : line('Setting the table…');
-  const gone = days.closed.slice(0, 40), quiet = days.people.filter(p => !days.open.some(d => d.owner === p.owner)).map(p => p.name || 'A friend');
+  const gone = days.closed, quiet = days.people.filter(p => !days.open.some(d => d.owner === p.owner)).map(p => p.name || 'A friend');
   return (
     <div>
       {days.open.map((d, i) => <DayRow key={d.id} d={d} days={days} onOpen={onOpenDay} first={!i} />)}
@@ -16194,22 +16242,30 @@ function SocialTab({ user, name, col, vs, intake, days, org, tables, refreshTabl
   const [screen, setScreen] = React.useState(null); // sharing food, goals and supplements
   const [glow, setGlow] = React.useState(null);     // the person a notification was about
   const day = dayId && days.find(dayId);
-  const clear = () => { setSpace(null); setJoin(false); setDayId(null); setScreen(null); setMaking(false); setWho(false); };
+  const clear = () => { if (dayToken) onConsumedToken(); setSpace(null); setJoin(false); setDayId(null); setScreen(null); setMaking(false); setWho(false); };
   React.useEffect(() => { if (openTableId) { clear(); setSpace(openTableId); setSpacePlace(openTablePlaceId || null); onConsumedTable(); onConsumedTablePlace(); } }, [openTableId]);
   // { id } opens that Day, { make } starts one, neither shows the list of them
   React.useEffect(() => {
     if (!openDay) return;
     clear(); onConsumedDay();
     if (openDay.make) setMaking(true);
-    if (openDay.id) { setDayId(openDay.id); if (!days.find(openDay.id)) days.load().then(() => setTimeout(() => setAsked(openDay.id), 1200)); }
+    if (openDay.id) setDayId(openDay.id);
   }, [openDay && openDay.nonce]);
+  // not here (yet, or any more): ask once, then say so
+  React.useEffect(() => {
+    if (!dayId || day) return;
+    let on = true, t = null; setAsked(null);
+    days.load().then(() => { if (on) t = setTimeout(() => setAsked(dayId), 1200); });
+    return () => { on = false; clearTimeout(t); };
+  }, [dayId, !!day]);
   const nonce0 = React.useRef(homeNonce);
   React.useEffect(() => { if (homeNonce !== nonce0.current) { nonce0.current = homeNonce; clear(); } }, [homeNonce]);
   React.useEffect(() => { if (focus) { clear(); setGlow(focus); onConsumedFocus(); } }, [focus && focus.nonce]);
   // what's new, each time you come here
-  React.useEffect(() => { if (days.loaded) days.load(); if (intake.loadSharedWithMe && !intake.missing) intake.loadSharedWithMe(); }, []);
+  React.useEffect(() => { if (days.loaded) days.load(); }, []); // (and useIntakeSharing, for food and goals)
   React.useEffect(() => { const f = () => { if (intake.loadSharedWithMe && !intake.missing) intake.loadSharedWithMe(); }; window.addEventListener('fl-fresh', f); return () => window.removeEventListener('fl-fresh', f); }, [intake.missing]);
   const inside = !!(space || join || dayId || dayToken || screen);
+  React.useEffect(() => { if (!glow) return; if (inside) { setGlow(null); return; } const t = setTimeout(() => setGlow(null), 7000); return () => clearTimeout(t); }, [glow, inside]);
   React.useEffect(() => { if (!space) onChrome(!inside); }, [inside, space]); // a shared list looks after the bar itself
   React.useEffect(() => { if (!space) onNavigate(day ? { tab: 'social', kind: 'day', id: day.id, label: '“' + dayTitle(day) + '”' } : { tab: 'social', kind: 'home', label: 'Social' }); }, [space, day && day.id, day && dayTitle(day)]);
   // a list counts as seen when you open it, and again as you leave (so your own additions aren't "new" later)
@@ -16231,7 +16287,7 @@ function SocialTab({ user, name, col, vs, intake, days, org, tables, refreshTabl
   const dayBits = { days, user, col, org, onOpenPlace, onOpenDay: setDayId, onLists: lists };
   if (dayToken) return <DayLinkScreen key={dayToken} token={dayToken} onFound={(id) => { setDayId(id); onConsumedToken(); }} onClose={onConsumedToken} {...dayBits} />;
   if (day) return <DayScreen key={day.id} d={day} kind={day.mine ? 'mine' : 'friend'} onClose={() => setDayId(null)} {...dayBits} />;
-  if (dayId) return asked === dayId ? <FoodLogMessage title="This Day isn’t here" text="It was deleted, kept private, or isn’t shared with you any more." onBack={() => setDayId(null)} /> : <FoodLogMessage title="Setting the table…" onBack={() => setDayId(null)} />;
+  if (dayId) return days.failed ? <FoodLogMessage title="Couldn’t open this Day" text="Check your connection and try again." onBack={() => setDayId(null)} /> : asked === dayId ? <FoodLogMessage title="This Day isn’t here" text="It was deleted, kept private, or isn’t shared with you any more." onBack={() => setDayId(null)} /> : <FoodLogMessage title="Setting the table…" onBack={() => setDayId(null)} />;
   const sharing = intakeShareScreens(screen, setScreen, intake, placesApi, 'Back to Social');
   if (sharing) return sharing;
 
@@ -16267,7 +16323,7 @@ function SocialTab({ user, name, col, vs, intake, days, org, tables, refreshTabl
       {mt && <window.DetailMenu onClose={() => setMenu(null)} items={[own
         ? { label: 'Delete shared list', confirm: 'Tap again to delete it for everyone', danger: true, onClick: () => run(() => org.deleteTable(mt.id)) }
         : { label: 'Leave shared list', confirm: 'Tap again to leave', danger: true, onClick: () => run(() => org.leaveTable(mt.id)) }]} />}
-      {making && <WSheet onClose={() => setMaking(false)} title="Plan a day" fixed><DayForm cta="Start planning" busyText="One moment…" onSave={async (f) => { const r = await days.create({ ...f, items: [] }); setMaking(false); setDayId(r.id); }} note={days.reach.length ? dayNames(days.reach.map(v => v.name)) + ' will see it once it has a place in it. You can keep it to yourself from its Share button.' : null} /></WSheet>}
+      {making && <WSheet onClose={() => setMaking(false)} title="Plan a day" fixed><DayForm cta="Start planning" busyText="One moment…" onSave={async (f) => { const r = await days.create({ ...f, items: [] }); setMaking(false); setDayId(r.id); }} reach={days.reach} /></WSheet>}
       {who && <DayPeopleSheet days={days} onClose={() => setWho(false)} onLists={lists} />}
     </div>
   );
@@ -17427,6 +17483,8 @@ function JournalSpace({ user, col, switcher, onSettings, onChrome, org, listFilt
   const backRef = React.useRef(rootScreen);
   if (view.screen === 'home' || view.screen === 'pipeline') backRef.current = view.screen;
   const back = () => go(backRef.current);
+  // the phone's Back, in one of your lists: from a place to the list, and out of the list
+  useBackStep(() => (view.screen === 'detail' ? back() : onExit()), !!listFilter && (view.screen === 'detail' || view.screen === 'pipeline'), 1);
   const [lane, setLane] = React.useState(null);        // Collection lane chosen from Home
   const [startSearch, setStartSearch] = React.useState(false);
   React.useEffect(() => { onChrome && onChrome(view.screen === 'pipeline' || view.screen === 'detail' || view.screen === 'home'); }, [view.screen]);
@@ -17590,6 +17648,7 @@ function TableSpace({ user, tableId, switcher, onSettings, onChrome, col, org, o
     : { screen: 'pipeline', placeId: null, prefill: null });
   const go = (screen, extra) => setView({ screen, placeId: null, prefill: null, ...(extra || {}) });
 
+  useBackStep(() => (view.screen === 'detail' ? go('pipeline') : onExit()), view.screen === 'detail' || view.screen === 'pipeline', 1); // the phone's Back
   // deep-link from the map's "Go to Review": open this place's detail
   React.useEffect(() => {
     if (openPlaceId) { setView({ screen: 'detail', placeId: openPlaceId, prefill: null }); onConsumedPlace && onConsumedPlace(); }
@@ -19043,7 +19102,7 @@ function AppFreshness() {
   );
 }
 
-function SignedApp({ user, dayLink }) {
+function SignedApp({ user, dayLink, onDayLink }) {
   const col = window.useCloudCollection(user);
   const intake = useIntake(user);
   const vs = useVisits(user);
@@ -19124,7 +19183,7 @@ function SignedApp({ user, dayLink }) {
   React.useEffect(() => {
     let t = dayLink || null;
     try { t = t || localStorage.getItem(DAY_PENDING); localStorage.removeItem(DAY_PENDING); } catch (e) {}
-    if (dayLink) { try { window.history.replaceState({}, '', '/'); } catch (e) {} }
+    if (dayLink) { try { window.history.replaceState({}, '', '/'); } catch (e) {} onDayLink(); }
     if (t && /^[A-Za-z0-9]{32,80}$/.test(t)) { setDayToken(t); setTab('social'); }
   }, [user.id]);
 
@@ -19153,9 +19212,9 @@ function SignedApp({ user, dayLink }) {
   }, [user.id]);
 
   const links = useLinks(user, col, vs, intake, tables);
-  const [usedShare, setUsedShare] = React.useState(false); // Intake or Social has been open: what you share is loaded
-  React.useEffect(() => { if (tab === 'intake' || tab === 'social') setUsedShare(true); }, [tab]);
-  useIntakeSharing(intake, usedShare);
+  const [shareVisit, setShareVisit] = React.useState(0); // each time Intake or Social opens: what you share is looked at again
+  React.useEffect(() => { if (tab === 'intake' || tab === 'social') setShareVisit(n => n + 1); }, [tab]);
+  useIntakeSharing(intake, shareVisit);
   usePicsOnFoods(intake, vs);
   usePhotosOnVisits(intake, vs, col);
   const org = {
@@ -19416,7 +19475,7 @@ function App() {
   if (user === undefined) return <window.CloudLoading text="" />;
   if (!user && dayLink) return <DayLinkPage token={dayLink} onSignIn={() => { try { localStorage.setItem(DAY_PENDING, dayLink); window.history.replaceState({}, '', '/'); } catch (e) {} setDayLink(null); }} />;
   if (!user) return <window.CloudSignIn />;
-  return <SignedApp user={user} dayLink={dayLink} />;
+  return <SignedApp user={user} dayLink={dayLink} onDayLink={() => setDayLink(null)} />;
 }
 
 function Stage() {
