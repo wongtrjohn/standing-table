@@ -43,14 +43,17 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   check('P7 the label picture is uploaded and kept with it', !!(s.items[0].photo && s.items[0].photo.t && s.items[0].photo.f), s.items[0]);
   const set = st.sets[0]; check('P8 their nutrients join the goals, on Singapore’s amounts; those with none come last; the rest of the set stays', set.items.slice(0, 3).map(x => x.k).join() === 'kcal,protein,zinc' && ['vitd', 'selenium'].every(k => set.items.some(x => x.k === k && x.auto && x.sp)) && set.items.slice(-2).map(x => x.k).sort().join() === 'dha,epa' && set.items.slice(-2).every(x => x.auto && x.sp) && st.profile.std === 'sg' && set.show.join() === 'protein', [set, st.profile]);
   await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(700);
+  const fold = slot.getByRole('button', { name: /^Supplements/ }), shut = await slot.innerText();
+  check('P9a closed like the meals: how many are taken, and no list', await fold.getAttribute('aria-expanded') === 'false' && /3 of 5 taken/.test(shut) && !/Test Fish Oil|Testostatin/.test(shut) && await slot.getByRole('checkbox').count() === 0, shut); await t.shot('341-closed');
+  await fold.click(); await W(600); await fold.click(); await W(600); const again = await slot.getByRole('checkbox').count(); await fold.click(); await W(600);
+  check('P9b it opens and closes', again === 0 && await slot.getByRole('checkbox').count() === 5, again);
   const txt = await slot.innerText();
-  check('P9 closed, it says what’s taken and how often', /Test Fish Oil\s*½ serving \(2 capsules\), once a day/.test(txt) && /½ serving \(1 capsule\), twice a day/.test(txt) && /1 serving \(1 softgel\), Sat/.test(txt) && /3 of 5 taken/.test(txt), txt); await slot.scrollIntoViewIfNeeded(); await t.shot('342-slot');
+  check('P9 open, it says what’s taken and how often', /Test Fish Oil\s*½ serving \(2 capsules\), once a day/.test(txt) && /½ serving \(1 capsule\), twice a day/.test(txt) && /1 serving \(1 softgel\), Sat/.test(txt) && /3 of 5 taken/.test(txt), txt); await slot.scrollIntoViewIfNeeded(); await t.shot('342-slot');
   const box = (n) => slot.getByRole('checkbox', { name: new RegExp('^' + n) });
   check('P10 supplements count by themselves; a medicine is never assumed taken', await box('Test D3').getAttribute('aria-checked') === 'true' && await box('Testostatin').getAttribute('aria-checked') === 'false');
   await box('Testostatin').click(); await W(100); check('P11 a tick shows at once', await box('Testostatin').getAttribute('aria-checked') === 'true'); await W(600);
-  await slot.getByRole('button', { name: /^Supplements/ }).click(); await W(600);
   const nut = await slot.getByRole('group', { name: 'Nutrients from supplements' }).innerText();
-  check('P12 open, the nutrients by dose, against Singapore’s limits (15 mg of zinc is at it, not over)', /Vitamin D\s*Over Singapore’s limit of 25 µg\s*75 µg/.test(nut) && /EPA \(omega-3\)\s*800 mg/.test(nut) && /Zinc\s*15 mg/.test(nut) && (nut.match(/Over/g) || []).length === 1, nut); await t.shot('343-open');
+  check('P12 under them, the nutrients by dose, against Singapore’s limits (15 mg of zinc is at it, not over)', /Vitamin D\s*Over Singapore’s limit of 25 µg\s*75 µg/.test(nut) && /EPA \(omega-3\)\s*800 mg/.test(nut) && /Zinc\s*15 mg/.test(nut) && (nut.match(/Over/g) || []).length === 1, nut); await t.shot('343-open');
   // the ring, a skip, and the goals
   const ring = () => pg.getByRole('button', { name: /what adds to it/ }).first().getAttribute('aria-label');
   const r1 = await ring(), food = await db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19').reduce((a, e) => a + (e.n.kcal || 0), 0));
@@ -135,7 +138,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   if (await pg.getByRole('dialog').count()) { await pg.mouse.click(200, 20); await W(500); }
   // another device
   await db(() => { const x = __db.intake_settings[0].settings.supps; x.items[0].note = 'from my tablet'; });
-  await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600); await box('Testimide').click(); await W(700);
+  await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600); check('C4a back from Supplements, the list is still open', await fold.getAttribute('aria-expanded') === 'true'); await box('Testimide').click(); await W(700);
   s = (await stored()).supps; check('C5 a tick keeps what another device saved', s.items[0].note === 'from my tablet', s.items[0]);
   const soc = pg.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W(700);
   await soc.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(900); const mng = await pg.locator('.fl').last().innerText();

@@ -59,7 +59,7 @@ const friends = async () => {
   await d3.getByRole('switch', { name: 'My own doctor prescribed this to me' }).click(); await sv.click(); await W3(900);
   my = await mine(); t3.check('F6 added as your own, with your dose and no nutrients', my.length === 2 && my[1].med && !my[1].by && !Object.keys(my[1].n).length && my[1].plans[0].every === 'day', my);
   await p3.getByRole('button', { name: 'Back to Intake' }).first().click(); await W3(700);
-  const slot = p3.getByRole('region', { name: 'Supplements', exact: true }), st = await slot.innerText();
+  const slot = p3.getByRole('region', { name: 'Supplements', exact: true }); await slot.getByRole('button', { name: /^Supplements/ }).click(); await W3(600); const st = await slot.innerText();
   t3.check('F7 one saved, not taking, isn’t above Breakfast or in your goals', !/Friend Iron/.test(st) && /Friendipine/.test(st) && await t3.db(() => __db.intake_settings[0].settings.sets[0].items.length) === gl, st);
   await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W3(700);
   const kept = p3.getByRole('region', { name: 'Saved, not taking' });

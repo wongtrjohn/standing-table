@@ -52,7 +52,7 @@ most first, just as tapping a metric under the ring does.
 
 On Intake, your own **Daily Summary** is the dark green box right under the ring and its metrics: how many goals are met,
 and inside, every goal with its bar, **Edit set**, what you ate, supplements, places and Share. **By Meals** is next:
-supplements, breakfast, lunch, snack and dinner. Both start closed; food added while By Meals is closed makes it glow.
+supplements, breakfast, lunch, snack and dinner, each opening with a tap. Both start closed; food added while By Meals is closed makes it glow.
 
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
