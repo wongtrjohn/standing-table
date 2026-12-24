@@ -2195,7 +2195,8 @@ function DetailNote({ note, label = 'Your note' }) {
   return <p className="sans fl-wrap" style={{ margin: '14px 16px 0', fontSize: 17, lineHeight: 1.45, color: 'var(--ink)', textWrap: 'pretty' }}><span className="fl-sr">{label + ': '}</span>{note}</p>;
 }
 
-function FactRow({ label, children, href, onClick, last }) {
+// menu: true or false when a tap opens a menu, for whether it's open
+function FactRow({ label, children, href, onClick, last, menu }) {
   const inner = (
     <>
       <span className="sans" style={{ fontSize: 15, color: 'var(--ink-2)', flexShrink: 0, minWidth: 80 }}>{label}</span>
@@ -2206,14 +2207,14 @@ function FactRow({ label, children, href, onClick, last }) {
     borderTop: 0, borderLeft: 0, borderRight: 0, borderBottom: last ? '0 solid transparent' : '1px solid var(--line-2)',
     cursor: (href || onClick) ? 'pointer' : 'default', textAlign: 'left' };
   if (href) return <a href={href} target="_blank" rel="noopener noreferrer" style={st}>{inner}</a>;
-  if (onClick) return <button onClick={onClick} style={st}>{inner}</button>;
+  if (onClick) return <button onClick={onClick} aria-haspopup={menu == null ? undefined : 'menu'} aria-expanded={menu} style={st}>{inner}</button>;
   return <div style={st}>{inner}</div>;
 }
 
 function DetailFacts({ p, extra }) {
   const [hoursOpen, setHoursOpen] = React.useState(false);
   const st = window.hasHours(p.hours) ? window.openStatus(p.hours) : null;
-  const mapsUrl = p.address ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name + ' ' + p.address) : null;
+  const [mapsOpen, setMapsOpen] = React.useState(false);
   const rows = [];
   if (p.price) rows.push(['Price', <window.PriceLevel level={p.price} size={14} />]);
   (extra || []).forEach(r => rows.push(r));
@@ -2224,7 +2225,7 @@ function DetailFacts({ p, extra }) {
       <svg width="9" height="6" viewBox="0 0 10 6" aria-hidden="true" style={{ transform: hoursOpen ? 'rotate(180deg)' : 'none' }}><path d="M1 1l4 4 4-4" stroke="var(--ink-3)" strokeWidth="1.2" fill="none" strokeLinecap="round" /></svg>
     </span>
   ), { onClick: () => setHoursOpen(o => !o), after: hoursOpen ? <div style={{ paddingBottom: 12 }}><window.HoursList hours={p.hours} /></div> : null }]);
-  if (p.address) rows.push(['Address', <span className="fl-wrap">{p.address} <span style={{ color: 'var(--spot)' }}>↗</span></span>, { href: mapsUrl }]);
+  if (p.address) rows.push(['Address', <span className="fl-wrap">{p.address} <FlChev open={mapsOpen} size={11} c="var(--spot)" sw={2} /></span>, { onClick: () => setMapsOpen(o => !o), menu: mapsOpen, pop: <MapsMenu p={p} open={mapsOpen} onClose={() => setMapsOpen(false)} align="right" /> }]);
   if (p.website) rows.push(['Website', <span>{window.prettyWebUrl(p.website)} <span style={{ color: 'var(--spot)' }}>↗</span></span>, { href: window.normWebUrl(p.website) }]);
   const tags = [].concat(p.tags || [], p.meal || [], p.occasion || []).filter(Boolean);
   if (!rows.length && !tags.length) return null;
@@ -2232,10 +2233,11 @@ function DetailFacts({ p, extra }) {
     <div style={{ padding: '28px 16px 0' }}>
       <h2 className="serif" style={{ margin: 0, paddingBottom: 6, fontSize: 26, fontWeight: 700, lineHeight: 1.15, color: 'var(--ink)', borderBottom: '1px solid var(--line)' }}>The details</h2>
       {rows.map(([label, val, opt], i) => (
-        <React.Fragment key={label}>
-          <FactRow label={label} href={opt && opt.href} onClick={opt && opt.onClick} last={i === rows.length - 1 && !(opt && opt.after)}>{val}</FactRow>
+        <div key={label} style={{ position: 'relative' }}>
+          <FactRow label={label} href={opt && opt.href} onClick={opt && opt.onClick} menu={opt ? opt.menu : undefined} last={i === rows.length - 1 && !(opt && opt.after)}>{val}</FactRow>
+          {opt && opt.pop}
           {opt && opt.after}
-        </React.Fragment>
+        </div>
       ))}
       {tags.length > 0 && (
         <div className="sans" style={{ fontSize: 15, color: 'var(--ink-2)', paddingTop: 14, lineHeight: 1.5 }}>{tags.join(' · ')}</div>
@@ -17019,7 +17021,10 @@ function flDirectionsUrl(p) {
 }
 // Waze shows the pin itself (its own search can land on another branch of the same name) and leaves
 // going there, the route and the car park to you: no navigate=yes, which would set off at once
-function flWazeUrl(p) { return 'https://waze.com/ul?ll=' + encodeURIComponent(Number(p.lat) + ',' + Number(p.lng)); }
+// A place with no pin is looked up by its address
+function flWazeUrl(p) {
+  return 'https://waze.com/ul?' + (p.lat != null && p.lng != null ? 'll=' + encodeURIComponent(Number(p.lat) + ',' + Number(p.lng)) : 'q=' + encodeURIComponent(p.address || [p.name, p.hood].filter(Boolean).join(' ')));
+}
 
 function LocateGlyph({ color = 'var(--ink-2)' }) {
   return (
@@ -17094,21 +17099,27 @@ function mapCardBtn(kind) {
   return { ...base, background: 'var(--card)', color: 'var(--ink)', border: '1px solid var(--line)', boxShadow: '0 1px 2px rgba(35,26,20,0.06)' };
 }
 
-// Directions: asks which app to open. Each opens its app if the phone has it, its website if not
+// which app to open a place in. Each opens its app if the phone has it, its website if not.
+// Put it beside its trigger, in a position:relative wrapper
+function MapsMenu({ p, open, onClose, align }) {
+  const shut = () => setTimeout(onClose, 0); // after the link has been followed
+  const apps = [['Google Maps', flDirectionsUrl(p)], ['Waze', flWazeUrl(p)]];
+  return (
+    <PopLayer open={open} onClose={onClose} align={align} gap={8} role="menu" label="Open in" className="sans fl-menu" style={{ width: 210, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 32px rgba(35,26,20,0.16)', padding: 6 }}>
+      {apps.map(([name, href]) => (
+        <a key={name} href={href} target="_blank" rel="noopener noreferrer" role="menuitem" onClick={shut} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 48, boxSizing: 'border-box', borderRadius: 12, padding: '10px 12px', fontSize: 16, fontWeight: 600, color: 'var(--ink)', textDecoration: 'none' }}>{name}
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M4 2.5h5.5V8M9.3 2.7L2.5 9.5" stroke="var(--ink-3)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </a>
+      ))}
+    </PopLayer>
+  );
+}
 function MapDirections({ p }) {
   const [open, setOpen] = React.useState(false);
-  const shut = () => setTimeout(() => setOpen(false), 0); // after the link has been followed
-  const apps = [['Google Maps', flDirectionsUrl(p)], ['Waze', flWazeUrl(p)]];
   return (
     <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} className="sans" style={mapCardBtn('quiet')}>Directions <FlChev open={open} size={11} c="currentColor" sw={2} /></button>
-      <PopLayer open={open} onClose={() => setOpen(false)} gap={8} role="menu" label="Directions with" className="sans fl-menu" style={{ width: 210, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: '0 12px 32px rgba(35,26,20,0.16)', padding: 6 }}>
-        {apps.map(([name, href]) => (
-          <a key={name} href={href} target="_blank" rel="noopener noreferrer" role="menuitem" onClick={shut} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 48, boxSizing: 'border-box', borderRadius: 12, padding: '10px 12px', fontSize: 16, fontWeight: 600, color: 'var(--ink)', textDecoration: 'none' }}>{name}
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M4 2.5h5.5V8M9.3 2.7L2.5 9.5" stroke="var(--ink-3)" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </a>
-        ))}
-      </PopLayer>
+      <MapsMenu p={p} open={open} onClose={() => setOpen(false)} />
     </div>
   );
 }
