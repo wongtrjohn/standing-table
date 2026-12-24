@@ -309,13 +309,17 @@ top right of each main page.
 
 **Summary at a glance** (on Intake, under Daily Summary) shows your main metric and the ones you display, up to four,
 over a week, a month or a year. The answer comes first, in words ("Sodium is running high, calcium low."), then a graph,
-what's worth a look, and patterns. The buttons at the top take a metric off the graph and the page, or bring it back.
+what's worth a look, and patterns. The graph starts with your main metric; the buttons at the top add the others or take
+them off. The answer and Worth a look always check all of them, on the graph or not (a button shows ▲ or ▼ when flagged).
 - With two or more, each line is a share of that metric's own goal, since kcal, g and mg can't share a scale. One on its own
   is bars in its own units. Tap or drag along the graph for one day. A line's colour is the nutrient's own unless it's too
   close to another on the graph; `GL_CLASH` lists the pairs that can't be told apart, with colour blindness or without.
-- A metric is flagged only when it's over (or under) its goal on at least 6 in 10 days, by more than 5% on average, with
-  at least 4 days logged in a week, 10 in a month, or 6 months in a year. It isn't called low when most of the food has no
-  number for it. Averages use only days with food logged, your supplements count, and today joins in once it's over.
+- A metric is flagged when it's over (or under) its goal on more than half the days logged, by more than 5% on those days,
+  whatever the average: one light day doesn't hide four high ones. It takes 4 days logged in a week, 7 in a month, or 3
+  months in a year (`glRead`). Low, but most of the food has no number for it: flagged as "looks under", and says so.
+- Missed on at least 1 day in 5 (and more than once), or often but only just: one line each under "Now and then" (`glSome`).
+- Which days: tap a flagged metric, a "now and then" one, or a metric's line under the graph (`GlDays`).
+- Averages use only days with food logged, your supplements count, and today joins in once it's over.
 - Suggestions are only foods you've had at least twice in the last 45 days, never one of the top sources of what's too high:
   a swap has at least 40% less of it for about the same calories, at a meal you have it at. One tap adds it to today.
 - `useIntake().loadHistory(days)` loads older days a page at a time (the database gives at most 1,000 rows per answer).
