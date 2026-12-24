@@ -256,11 +256,13 @@ score, and counts in the place's average, once all four are in. None of this nee
 
 Someone you add to a visit sees the dishes and your overall score, not your note, the four parts or the bill.
 
-**A meal you've already logged** can be given its place: "Add the place you ate at" is on each meal in Intake and in
-Log right after adding. Tick what you had there and tap the place (yours, or a new one): it's saved at once as a visit
-with that day, meal, foods and photos, no score yet, so a wishlist place moves to Visited and a scored one stays under
-Reviewed. The foods are linked, not added again; a visit you have there at that meal gets them too; Undo takes it all
-back. No new SQL.
+**Food you've already logged** can be given its place: "Add the place you ate at" is on each meal in Intake, in Log
+right after adding, and on a food's own page. Only the food you came from is ticked (never the whole meal): tick any
+others you had there and tap the place (yours, or a new one). If you've visits there, it asks: a new visit, or one of
+those, the nearest in time first. It's saved at once with its photos: a new visit gets that day and meal and no score yet,
+so a wishlist place moves to Visited and a scored one stays under Reviewed; a visit you had keeps its own day and meal.
+The food is linked, not added again, and Undo takes it all back. "Not from here" on a food's page takes it off its visit
+and keeps it in your day (removing the dish on the visit itself takes it out of your day too). No new SQL.
 
 **Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on
 its wooden top, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the

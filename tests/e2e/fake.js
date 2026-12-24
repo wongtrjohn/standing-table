@@ -76,7 +76,7 @@
   };
   // window.__delay: every answer takes this many ms, like a slow connection
   const wait = () => window.__delay ? new Promise(r => setTimeout(r, window.__delay)) : Promise.resolve();
-  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
+  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
     // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
