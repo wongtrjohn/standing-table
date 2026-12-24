@@ -4124,7 +4124,7 @@ function LiveSearch({ onPick, onManual, onClose, start, been }) {
           <div style={{ textAlign: 'center', maxWidth: 260 }}>
             <div className="serif" style={{ fontSize: 26, fontWeight: 700, color: 'var(--ink)', lineHeight: 1.1 }}>Find the place</div>
             <p className="sans" style={{ fontSize: 16, color: 'var(--ink-2)', lineHeight: 1.45, margin: '8px 0 0', textWrap: 'pretty' }}>
-              {been === 'tag' ? 'Search by name and pick it. Your meal is saved as a visit there.' : been ? 'Search by name, pick it, and you’re on to what you ate. The address and hours fill in from Google.' : 'Search for a restaurant, bar or café — its details, hours and map pin fill in from Google.'}
+              {been === 'tag' ? 'Search by name and pick it. Your food is saved as a visit there.' : been ? 'Search by name, pick it, and you’re on to what you ate. The address and hours fill in from Google.' : 'Search for a restaurant, bar or café — its details, hours and map pin fill in from Google.'}
             </p>
           </div>
         </div>
@@ -6882,7 +6882,8 @@ function chipSt(bg, fg) { return { minHeight: 28, padding: '0 10px', borderRadiu
 
 // ── the Intake tab ─────────────────────────────────────────────────────────
 // ── change or remove one logged item ─────────────────────────────────────
-function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRemoved, onSaveProduct }) {
+// onTag(ids): opens the places to pick from for this food. offVisit(row): takes it off its visit
+function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRemoved, onSaveProduct, onTag, offVisit }) {
   const q0 = Number(row.qty) || 1;
   const base0 = row.base && Object.keys(row.base).length ? row.base : scaleN(row.n || {}, 1 / q0);
   const totalsFor = (q) => { const n = scaleN(base0, q), o = {}; Object.keys(n).forEach(k => { o[k] = String(n[k] < 10 ? nutRound(n[k]) : Math.round(n[k] * 10) / 10); }); return o; };
@@ -6955,6 +6956,13 @@ function IntakeEntrySheet({ intake, row, reviewPhotos, reviewName, onClose, onRe
         <div role="radiogroup" aria-label="Meal" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {SLOTS.map(x => <button key={x.k} role="radio" aria-checked={slot === x.k} onClick={() => setSlot(x.k)} style={{ ...wBtn, minHeight: 44, padding: '0 14px', borderRadius: 19, fontSize: 14, fontWeight: 600, background: slot === x.k ? WM.ink : WM.card, color: slot === x.k ? WM.cream : WM.ink2, boxShadow: slot === x.k ? 'none' : 'inset 0 0 0 1px ' + WM.line }}>{x.label}</button>)}
         </div>
+        {/* where you had it; not while there are changes here that aren't saved */}
+        {!touched && name === (row.name || '') && qty === String(q0) && slot === row.slot && (liveRow.visit_id ? offVisit && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '4px 4px 4px 14px', borderRadius: 16, background: WM.peach4 }}>
+            <Ic d={IP.pin} size={18} c={WM.clay2} sw={1.9} /><span className="fl-2l" style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.3 }}>{'On your visit to ' + (liveRow.place_name || window.placeNameOf(liveRow.place_id) || 'a place')}</span>
+            <button type="button" onClick={() => { onClose(); offVisit(liveRow); }} aria-label={'Not from here: take ' + row.name + ' off the visit, and keep it in your day'} style={{ ...wBtn, minHeight: 44, padding: '0 12px', borderRadius: 12, background: WM.card, color: WM.clay2, fontSize: 15, fontWeight: 700, flexShrink: 0 }}>Not from here</button>
+          </div>
+        ) : onTag && String(liveRow.day).slice(0, 10) <= isoOf(new Date()) && <TagPlaceBtn loose={[liveRow]} all={[liveRow]} onClick={() => { onClose(); onTag({ day: String(liveRow.day).slice(0, 10), slot: liveRow.slot, ids: [row.id] }); }} />)}
         <span style={{ fontSize: 14, color: WM.ink3, lineHeight: 1.45 }}>{touched ? 'Totals for the amount above, as you typed them.' : 'Totals for the amount above. Change any number to correct it.'}</span>
         <FoodFacts name={name} n={scaleN(numsOf(vals), 1 / (qn(qty) || q0))} onUse={(x) => { setTouched(true); setVals(asText(scaleN(x, qn(qty) || q0))); }} />
         <NutNumGrid keys={keys} est={estMarks(row.name, numsOf(vals), qn(qty) || q0)} has={k => vals[k] != null} box={k => <input value={vals[k] != null ? vals[k] : ''} onChange={e => { const v = e.target.value; setTouched(true); setVals(o => ({ ...o, [k]: v })); }} inputMode="decimal" placeholder="—" aria-label={NUT[k].label + ' in ' + NUT[k].u} style={{ ...box, width: '100%', minWidth: 0 }} />} />
@@ -7399,7 +7407,7 @@ function ScoreNudge({ visits, places, today }) {
     </section>
   );
 }
-function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sharedFor, journalFor, onAddWish, onTag, openLogSlot, onConsumedLog, onChrome, socialFocus, goDay }) {
+function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sharedFor, journalFor, onAddWish, onTag, offVisit, openLogSlot, onConsumedLog, onChrome, socialFocus, goDay }) {
   const today = isoOf(new Date());
   const [viewDay, setViewDay] = React.useState((goDay && Date.now() - goDay.nonce < 2000 && goDay.day) || today);
   React.useEffect(() => { if (goDay) { setViewDay(goDay.day); setScreen(null); } }, [goDay && goDay.nonce]);
@@ -7763,7 +7771,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         </div>
       )}
       {kept && <div role="status" className="fl-toast" style={{ position: 'sticky', bottom: 12, margin: '12px 16px 0', padding: '10px 14px', borderRadius: 18, background: WM.olive2, color: WM.cream, fontSize: 14, zIndex: 20 }} onClick={() => setKept(null)}>{kept}</div>}
-      {editRow && <IntakeEntrySheet onSaveProduct={(d) => { setEditRow(null); setProdDraft(d); }} intake={intake} row={editRow} reviewPhotos={intake.photosOk ? (() => { const own = intake.entryPhotos(dayRows.find(r => r.id === editRow.id) || editRow).map(p => p.id); return reviewPhotosFor(editRow, dayRows.filter(r => r.slot === editRow.slot)).filter(p => !own.includes(p.id)); })() : []} reviewName={(((places || []).find(p => p.id === editRow.place_id)) || {}).name || editRow.place_name || (editRow.place_id && window.placeNameOf(editRow.place_id)) || null} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
+      {editRow && <IntakeEntrySheet offVisit={offVisit} onTag={onTag && ((o) => onTag({ ...o, onDone: () => { setOpenSlot(o.slot); flash(o.slot); } }))} onSaveProduct={(d) => { setEditRow(null); setProdDraft(d); }} intake={intake} row={editRow} reviewPhotos={intake.photosOk ? (() => { const own = intake.entryPhotos(dayRows.find(r => r.id === editRow.id) || editRow).map(p => p.id); return reviewPhotosFor(editRow, dayRows.filter(r => r.slot === editRow.slot)).filter(p => !own.includes(p.id)); })() : []} reviewName={(((places || []).find(p => p.id === editRow.place_id)) || {}).name || editRow.place_name || (editRow.place_id && window.placeNameOf(editRow.place_id)) || null} onClose={() => setEditRow(null)} onRemoved={(rs) => removed(rs)} />}
       <BackToTop warm />
     </div>
   );
@@ -8041,7 +8049,8 @@ function AddMeal({ intake, day, max, onAdded }) {
   );
 }
 
-function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab, start, photo, onClose, onAdded, onSlip, onNewPlace, onTag }) {
+function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab, start, photo, onClose, onAdded, onSlip, onNewPlace, onTag, offVisit }) {
+  const [last, setLast] = React.useState([]); // the food added last: the one a place is for
   const dlg = React.useRef(null);
   useDialog(dlg, () => leave.current(), 3);
   const G = intakeGoals(intake), noLog = !!intake.missing; INTAKE_MK = G.main; // without the food log, only places are offered
@@ -8107,7 +8116,7 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
     try {
       const ids = await intake.addItems(on, to, list, opt.noKeep ? { noKeep: true } : undefined);
       intakeBumpUsage(Array.from(new Set(list.map(b => b.origin).concat(opt.origin ? [opt.origin] : []).filter(Boolean))));
-      setRows(x => x.concat(ids)); setQ(''); flHaptic('success');
+      setRows(x => x.concat(ids)); setLast(ids); setQ(''); flHaptic('success');
       if (opt.retry) setWaiting(w => w.filter(x => x.id !== opt.retry));
       flSay(name + ' is in your ' + SLOT[to].label.toLowerCase() + (opt.also || ''), { act: 'Undo', up: here.current ? 96 : 92, onAct: () => { intake.removeEntries(ids); if (opt.undo) opt.undo(); setRows(x => x.filter(i => !ids.includes(i))); } });
       if (onAdded) onAdded(to);
@@ -8260,7 +8269,7 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
               </div>
             ) : <button type="button" onClick={() => setNaming(true)} style={{ ...textBtn, minHeight: 44, fontSize: 15 }}><Ic d={IP.bookmark} size={17} c={WM.clay2} sw={1.9} />{mine.length === 1 ? 'Save this as a meal' : 'Save these as a meal'}</button>}
             {onTag && !naming && day <= today && mine.some(r => String(r.day).slice(0, 10) === day && r.slot === slot && !r.visit_id) && (
-              <TagPlaceBtn loose={mealLoose(inMeal, day, slot)} all={inMeal} onClick={() => onTag({ day, slot })} />
+              <TagPlaceBtn loose={mealLoose(inMeal, day, slot)} all={inMeal} onClick={() => onTag({ day, slot, ids: last })} />
             )}
           </section>
         )}
@@ -8320,7 +8329,7 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
         </div>
       )}
       {sheet && sheet.kind === 'barcode' && <BarcodeSheet intake={intake} verb="Add" next onClose={() => setSheet(null)} onFood={(m, more) => { if (m.item) { setSheet(null); addOne(m); } else openAdd(m, more); }} onNew={(c) => openAdd({ name: '' }, { barcode: c })} />}
-      {sheet && sheet.kind === 'entry' && <IntakeEntrySheet intake={intake} row={live.find(r => r.id === sheet.row.id) || sheet.row} reviewPhotos={[]} onClose={() => setSheet(s => (s && s.kind === 'entry' ? null : s))} onSaveProduct={(d) => setSheet({ kind: 'item', p: d, noAdd: true })} onRemoved={(rs) => setRows(x => x.filter(i => !rs.some(r => r.id === i)))} />}
+      {sheet && sheet.kind === 'entry' && <IntakeEntrySheet onTag={onTag} offVisit={offVisit} intake={intake} row={live.find(r => r.id === sheet.row.id) || sheet.row} reviewPhotos={[]} onClose={() => setSheet(s => (s && s.kind === 'entry' ? null : s))} onSaveProduct={(d) => setSheet({ kind: 'item', p: d, noAdd: true })} onRemoved={(rs) => setRows(x => x.filter(i => !rs.some(r => r.id === i)))} />}
     </div>
   );
 }
@@ -16135,17 +16144,19 @@ function dishesWithRows(dishes, rows, me, inLog) {
   });
   return out.map(({ _new, ...d }) => d);
 }
-// saves it. Resolves to { visit, undo }; if any part fails, what was done is taken back
-async function mealToVisit(place, { day, slot, rows }, me, col, vs, intake, org) {
+// saves it as a new visit, or on the one you chose (into: its id), which keeps its own day and meal.
+// Resolves to { visit, undo }; if any part fails, what was done is taken back
+async function mealToVisit(place, { day, slot, rows, into }, me, col, vs, intake, org) {
   await mealPhotosReady();
-  const was = visitAtMeal(vs.latest(), place.id, day, slot), ids = rows.map(r => r.id);
-  const inLog = was ? (visitRows(was, intake) || []).map(r => foodKey(r.name)) : [];
+  const was = into ? vs.latest().find(v => v.id === into) : null, ids = rows.map(r => r.id);
+  if (into && !was) throw new Error('visit gone');
+  const inLog = was ? (visitRows(was, intake) || await intake.visitEntries(was.id, (was.meals && was.meals.logged) || [])).map(r => foodKey(r.name)) : [];
   const v0 = was || { place_id: place.id, day, people: [{ name: me || 'Me', me: true }], party: 1, s: null, again: null, note: '', spent: null, dishes: [], meals: {}, photos: [] };
   const had = cleanMealPhotos(v0.photos), photos = had.slice();
   // your own photos of the food show on the visit too (the same files); out of the review until you tick them
   if (window.__photosReady) rows.forEach(r => cleanMealPhotos(intake.entryPhotos(r)).filter(p => !p.auto).forEach(p => { if (!photos.some(x => x.id === p.id)) photos.push({ id: p.id, t: p.t, f: p.f, dish: r.name, review: false }); }));
   const placeWas = { status: place.status, s: place.s, overall: place.overall, again: place.again, spent: place.spent, people: place.people, date: place.date };
-  const visit = await saveJournalVisit(place, { ...v0, slot, dishes: dishesWithRows(v0.dishes, rows, meIndex(v0), inLog), photos, meals: { ...(v0.meals || {}), logged: Array.from(new Set(((v0.meals || {}).logged || []).concat(ids))) }, _quiet: true }, false, col, vs, org);
+  const visit = await saveJournalVisit(place, { ...v0, slot: v0.slot || slot, dishes: dishesWithRows(v0.dishes, rows, meIndex(v0), inLog), photos, meals: { ...(v0.meals || {}), logged: Array.from(new Set(((v0.meals || {}).logged || []).concat(ids))) }, _quiet: true }, false, col, vs, org);
   const undo = async () => {
     const back = await Promise.all(rows.map(r => intake.updateEntry(r.id, { place_id: r.place_id || null, visit_id: null, ...(window.__linksReady ? { place_name: r.place_name || null } : {}) })));
     await undoJournalVisit(place, visit, was, placeWas, col, vs, org);
@@ -16154,6 +16165,32 @@ async function mealToVisit(place, { day, slot, rows }, me, col, vs, intake, org)
   const ok = await Promise.all(rows.map(r => intake.updateEntry(r.id, { place_id: place.id, visit_id: visit.id, ...(window.__linksReady ? { place_name: place.name } : {}) })));
   if (ok.some(x => x === false)) { try { await undo(); } catch (e) {} if (intake.clearError) intake.clearError(); throw new Error('food log'); }
   return { visit, undo };
+}
+// one food off its visit, back to being only in your day. The visit stays, even with nothing left on it.
+// Resolves to its undo; if any part fails, nothing changes
+async function foodOffVisit(row, col, vs, intake, org) {
+  const v = vs.latest().find(x => x.id === row.visit_id), place = v && col.latest().find(p => p.id === v.place_id);
+  const save = (x) => saveJournalVisit(col.latest().find(p => p.id === place.id) || place, { ...x, _quiet: true }, false, col, vs, org);
+  if (place) {
+    const logged = (v.meals && v.meals.logged) || [], i = meIndex(v), same = (n) => foodKey(n) === foodKey(row.name);
+    // the same food logged twice is one dish: what's left is what your other one was
+    const twins = (await intake.visitEntries(v.id, logged)).filter(r => r.id !== row.id && same(r.name)), own = intake.entryPhotos(row).map(p => p.id);
+    const dishes = (v.dishes || []).map(d => {
+      if (!same(d.name)) return d;
+      const eaters = d.eaters && d.eaters.length ? d.eaters : [i], others = eaters.filter(e => e !== i), share = (q) => Math.round(q * 100) / 100;
+      if (twins.length) { const t = dishesWithRows([], twins, i, [])[0]; return { ...d, base: t.base, src: t.src, qty: share((t.qty || 1) * eaters.length) }; }
+      return others.length && others.length < eaters.length ? { ...d, eaters: others, qty: share(dishQty(d) * others.length / eaters.length) } : others.length ? d : null;
+    }).filter(Boolean);
+    const ids = logged.filter(id => id !== row.id);
+    await save({ ...v, dishes, photos: (v.photos || []).filter(p => !(own.includes(p.id) && same(p.dish))), meals: { ...(v.meals || {}), logged: ids.length ? ids : null } });
+  }
+  const linked = { place_id: row.place_id || null, visit_id: row.visit_id, ...(window.__linksReady ? { place_name: row.place_name || null } : {}), ...(row.shared_place_id ? { shared_place_id: row.shared_place_id } : {}) };
+  if (await intake.updateEntry(row.id, Object.keys(linked).reduce((o, k) => ({ ...o, [k]: null }), {})) === false) {
+    if (place) await save(v);
+    if (intake.clearError) intake.clearError();
+    throw new Error('food log');
+  }
+  return async () => { if (place) await save(v); if (await intake.updateEntry(row.id, linked) === false) throw new Error('food log'); };
 }
 // the places to pick from: where this food says it's from, where you've been lately, then your wishlist
 function placesToTag(places, visits, rows, q) {
@@ -16177,32 +16214,64 @@ function TagPlaceBtn({ loose, all, onClick }) {
     </button>
   );
 }
+// a place you've visits to already: a new one, or one of those, the nearest in time first
+function WhichVisit({ place, list, at, what, busy, onPick }) {
+  const [all, setAll] = React.useState(false), today = isoOf(new Date()), dayOf = (v) => String(v.day).slice(0, 10);
+  const when = (day, slot) => { const y = dateOf(day).getFullYear(); return [day === today ? 'Today' : dayLabel(day) + (y !== new Date().getFullYear() ? ' ' + y : ''), SLOT[slot] ? SLOT[slot].label.toLowerCase() : null].filter(Boolean).join(', '); };
+  const far = (v) => Math.abs(dateOf(dayOf(v)) - dateOf(at.day)) + (v.slot === at.slot ? 0 : 1);
+  const near = list.slice().sort((a, b) => far(a) - far(b) || String(b.day).localeCompare(String(a.day))), shown = all ? near : near.slice(0, 6);
+  const meal = SLOT[at.slot].label.toLowerCase();
+  const head = { margin: '22px 0 0', fontSize: 15, fontWeight: 700, color: WM.ink2 };
+  return (
+    <div aria-busy={!!busy}>
+      <LogRow disabled={!!busy} icon={IP.plus} name="New visit" sub={busy === 'new' ? 'Saving…' : when(at.day, at.slot)} label={'New visit. ' + when(at.day, at.slot)} onClick={() => onPick(null)} />
+      <h2 style={head}>{list.length === 1 ? 'Or add it to the visit you have' : 'Or add it to a visit you have'}</h2>
+      {shown.map(v => {
+        const o = visitOverall(v, place), ph = cleanMealPhotos(v.photos)[0], sub = busy === v.id ? 'Saving…' : [capFirst(visitWhat(v)) || 'No food on it yet', o != null ? 'scored ' + o.toFixed(1) : 'not scored yet'].join(' · ');
+        return <LogRow key={v.id} disabled={!!busy} pic={ph ? <MealPhotoThumb p={ph} size={46} radius={12} /> : null} icon={IP.cal} name={when(dayOf(v), v.slot)} sub={sub} label={'Add to your visit: ' + when(dayOf(v), v.slot) + '. ' + sub} onClick={() => onPick(v.id)} />;
+      })}
+      {near.length > shown.length && <button type="button" onClick={() => setAll(true)} style={{ ...wBtn, minHeight: 48, padding: '0 4px', color: WM.clay2, fontSize: 16, fontWeight: 600 }}>{'Show all ' + near.length + ' visits'}</button>}
+      <p style={{ margin: '14px 2px 0', fontSize: 14, lineHeight: 1.45, color: WM.ink2 }}>{'Either way, ' + what + ' stays in your ' + meal + ' ' + (at.day === today ? 'today' : 'on ' + dayLabel(at.day)) + '.'}</p>
+    </div>
+  );
+}
 const BEEN_BLANK = { name: '', address: '', cuisine: '', hood: '', price: null, website: '', tags: [], dish: '', note: '', photos: [], spent: null, people: null, weights: null };
 const BEEN_NEW = { status: 'want', date: null, meal: [], occasion: [], s: null, again: null, overall: null };
 function TagPlaceScreen({ at, intake, vs, col, org, me, onClose, onSaved }) {
   const dlg = React.useRef(null), [step, setStep] = React.useState({ k: 'pick' }), [busy, setBusy] = React.useState(null);
-  const shut = () => { if (busy) return; if (step.k !== 'pick') setStep({ k: 'pick' }); else onClose(); };
+  const shut = () => { if (busy) return; if (step.k !== 'pick') { setErr(null); setStep({ k: 'pick' }); } else onClose(); };
   useDialog(dlg, shut, 4);
+  const at0 = React.useRef(true);
+  React.useEffect(() => { if (at0.current) { at0.current = false; return; } if (dlg.current && !dlg.current.contains(document.activeElement)) dlg.current.focus({ preventScroll: true }); }, [step.k]);
   const [rows] = React.useState(() => mealLoose(intake.entries, at.day, at.slot)); // as they were when this opened
-  const [off, setOff] = React.useState({}), [q, setQ] = React.useState(''), [err, setErr] = React.useState(null);
-  const picked = rows.filter(r => !off[r.id]), G = intakeGoals(intake), picOf = intakePicFinder(intake);
+  // only the food you came from starts ticked, never the whole meal, unless all of it says it's from one place
+  const [on, setOn] = React.useState(() => {
+    const from = rows.filter(r => (at.ids || []).includes(r.id)), spot = (r) => r.place_id || r.place_name, one = rows.length && spot(rows[0]) && rows.every(r => spot(r) === spot(rows[0]));
+    return (rows.length === 1 ? rows : from.length ? (from.length === 1 ? from : []) : one ? rows : []).reduce((o, r) => ({ ...o, [r.id]: true }), {});
+  });
+  const [q, setQ] = React.useState(''), [err, setErr] = React.useState(null);
+  const picked = rows.filter(r => on[r.id]), G = intakeGoals(intake), picOf = intakePicFinder(intake);
   const meal = SLOT[at.slot].label, when = at.day === isoOf(new Date()) ? 'today' : dayLabel(at.day);
   const { list, n } = placesToTag(col.places, vs.visits, rows, q);
   const why = () => (navigator.onLine === false ? 'No connection. ' : '') + 'Your food is still in your ' + meal.toLowerCase() + '.';
-  const save = async (id, made) => {
+  const what = picked.length === 1 ? picked[0].name : 'your food';
+  const visitsTo = (id) => (vs.visits || []).filter(v => v.id && !v.legacy && v.place_id === id);
+  // a place you've visits to asks which one first
+  const choose = (id) => { if (busy || !picked.length) return; if (visitsTo(id).length) { setErr(null); setStep({ k: 'which', id }); } else save(id); };
+  const save = async (id, made, into) => {
     if (busy || !picked.length) return;
-    setBusy(id); setErr(null); flHaptic('light');
+    setBusy(step.k === 'which' ? into || 'new' : id); setErr(null); flHaptic('light');
     const place = col.latest().find(p => p.id === id);
     try {
-      const r = await mealToVisit(place, { ...at, rows: picked }, me, col, vs, intake, org);
+      const r = await mealToVisit(place, { day: at.day, slot: at.slot, rows: picked, into }, me, col, vs, intake, org);
       flHaptic('success');
-      onSaved({ place, visit: r.visit, undo: async () => { await r.undo(); if (made) col.deletePlaces([id]); } });
-    } catch (e) { setBusy(null); flHaptic('warn'); setErr({ t: 'Not saved as a visit to ' + place.name + '. ' + why(), again: () => save(id, made) }); }
+      onSaved({ place, visit: r.visit, joined: !!into, what: intakeComboName(picked), undo: async () => { await r.undo(); if (made) col.deletePlaces([id]); } });
+    } catch (e) { setBusy(null); flHaptic('warn'); setErr({ t: 'Not saved ' + (into ? 'to your visit to ' : 'as a visit to ') + place.name + '. ' + why(), again: () => save(id, made, into) }); }
   };
   const saveNew = async (data) => {
     setStep({ k: 'pick' }); setErr(null);
     const hit = data.lat != null || data.address ? journalMatch(col.latest(), data) : null;
-    if (hit) { save(hit.id); return; }
+    if (hit) { choose(hit.id); return; }
     setBusy('new');
     let id;
     try { id = await col.addPlaceAwait({ ...BEEN_BLANK, ...data, ...BEEN_NEW }); }
@@ -16210,30 +16279,41 @@ function TagPlaceScreen({ at, intake, vs, col, org, me, onClose, onSaved }) {
     setBusy(null); save(id, true);
   };
   const find = () => setStep({ k: window.GMAPS_KEY ? 'search' : 'form', name: q.trim() });
+  const errBox = err && <AlertBox style={{ marginTop: 12 }}><span style={{ display: 'block' }}>{err.t}</span><button type="button" onClick={() => { const f = err.again; setErr(null); f(); }} style={{ ...wBtn, minHeight: 44, marginTop: 4, padding: '0 14px', borderRadius: 11, background: WM.warnInk, color: '#fff', fontSize: 15, fontWeight: 700 }}>Try again</button></AlertBox>;
+  const whichPlace = step.k === 'which' ? col.places.find(p => p.id === step.id) : null;
   return (
     <div ref={dlg} tabIndex={-1} className="fl" role="dialog" aria-modal="true" aria-label="Where did you eat?" style={{ position: 'absolute', inset: 0, zIndex: 55, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       {step.k === 'search' ? <window.LiveSearch start={step.name} been="tag" onPick={saveNew} onManual={(name) => setStep({ k: 'form', name })} onClose={shut} />
       : step.k === 'form' ? <window.AppForm been prefill={{ name: step.name || '' }} onSave={saveNew} onCancel={shut} />
-      : <React.Fragment>
+      : whichPlace ? <React.Fragment key="which">
+        <div style={{ padding: '10px 14px 4px', flexShrink: 0 }}><WRound onClick={shut} label="Back"><Ic d={IP.back} size={18} c={WM.ink} sw={2} /></WRound></div>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '2px 16px 28px' }}>
+          <h1 style={{ margin: '4px 0 6px', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 36, lineHeight: 1.08 }}>Which visit?</h1>
+          <p className="fl-wrap" style={{ margin: 0, fontSize: 16, lineHeight: 1.45, color: WM.ink2 }}>{intakeComboName(picked) + ' at ' + whichPlace.name + '.'}</p>
+          {errBox}
+          <WhichVisit place={whichPlace} list={visitsTo(step.id)} at={at} what={what} busy={busy} onPick={(vid) => save(step.id, false, vid)} />
+        </div>
+      </React.Fragment>
+      : <React.Fragment key="pick">
         <div style={{ padding: '10px 14px 4px', flexShrink: 0 }}><WRound onClick={shut} label="Close"><Ic d={IP.x} size={18} c={WM.ink} sw={2} /></WRound></div>
         <div style={{ flex: 1, overflowY: 'auto', padding: '2px 16px 28px' }}>
           <h1 style={{ margin: '4px 0 6px', fontFamily: WM_SERIF, fontWeight: 700, fontSize: 36, lineHeight: 1.08 }}>Where did you eat?</h1>
-          <p style={{ margin: '0 0 12px', fontSize: 16, lineHeight: 1.45, color: WM.ink2 }}>{'Pick the place, and your ' + meal.toLowerCase() + ' ' + (when === 'today' ? 'today' : 'on ' + when) + ' is saved as a visit there. You can score it later.'}</p>
+          <p style={{ margin: '0 0 12px', fontSize: 16, lineHeight: 1.45, color: WM.ink2 }}>{rows.length > 1 ? 'Tick what you had there, then pick the place. You can score it later.' : 'Pick the place, and it’s saved as a visit there. You can score it later.'}</p>
           <section aria-label="What you had there" style={{ padding: '4px 14px', borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
             {rows.map((r, i) => {
-              const on = !off[r.id], ph = intake.photosOk ? intake.entryPhotos(r).filter(p => p.t || p._local)[0] : null, one = rows.length === 1;
+              const has = !!on[r.id], ph = intake.photosOk ? intake.entryPhotos(r).filter(p => p.t || p._local)[0] : null, one = rows.length === 1;
               const inside = <React.Fragment>
-                {!one && <span style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, background: on ? WM.ok : WM.card, boxShadow: on ? 'none' : 'inset 0 0 0 1.5px ' + WM.ctl, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <Ic d={IP.check} size={15} c="#fff" sw={2.6} />}</span>}
+                {!one && <span style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, background: has ? WM.ok : WM.card, boxShadow: has ? 'none' : 'inset 0 0 0 1.5px ' + WM.ctl, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{has && <Ic d={IP.check} size={15} c="#fff" sw={2.6} />}</span>}
                 <DishPic name={r.name} photo={ph || picOf(r)} size={42} />
                 <span className="fl-2l" style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 600, lineHeight: 1.3 }}>{((Number(r.qty) || 1) !== 1 ? fracLabel(Number(r.qty)) + ' × ' : '') + r.name}</span>
                 {r.n && r.n[G.main] != null && <span className="num" style={{ fontSize: 15, color: WM.ink2, flexShrink: 0 }}>{intakeMainAmt(r.n[G.main], G.main)}</span>}
               </React.Fragment>, st = { width: '100%', minHeight: 58, padding: '7px 0', display: 'flex', alignItems: 'center', gap: 10, borderTop: i ? '1px solid ' + WM.line2 : 'none' };
               return one ? <div key={r.id} style={st}>{inside}</div>
-                : <button key={r.id} type="button" role="checkbox" aria-checked={on} aria-label={'Had ' + r.name + ' there'} onClick={() => setOff(o => ({ ...o, [r.id]: on }))} style={{ ...wBtn, ...st, textAlign: 'left', color: WM.ink }}>{inside}</button>;
+                : <button key={r.id} type="button" role="checkbox" aria-checked={has} aria-label={'Had ' + r.name + ' there'} onClick={() => setOn(o => ({ ...o, [r.id]: !has }))} style={{ ...wBtn, ...st, textAlign: 'left', color: WM.ink }}>{inside}</button>;
             })}
           </section>
-          {rows.length > 1 && <p role="status" style={{ margin: '8px 2px 0', fontSize: 14, lineHeight: 1.4, color: picked.length ? WM.ink2 : WM.warnInk, fontWeight: picked.length ? 400 : 700 }}>{picked.length ? 'Untick anything you didn’t have there. It stays in your ' + meal.toLowerCase() + '.' : 'Tick at least one food, then pick the place.'}</p>}
-          {err && <AlertBox style={{ marginTop: 12 }}><span style={{ display: 'block' }}>{err.t}</span><button type="button" onClick={() => { const f = err.again; setErr(null); f(); }} style={{ ...wBtn, minHeight: 44, marginTop: 4, padding: '0 14px', borderRadius: 11, background: WM.warnInk, color: '#fff', fontSize: 15, fontWeight: 700 }}>Try again</button></AlertBox>}
+          {rows.length > 1 && <p role="status" style={{ margin: '8px 2px 0', fontSize: 14, lineHeight: 1.4, color: picked.length ? WM.ink2 : WM.warnInk, fontWeight: picked.length ? 400 : 700 }}>{picked.length ? 'Only what’s ticked goes on the visit. All of it stays in your ' + meal.toLowerCase() + '.' : 'Tick at least one food, then pick the place.'}</p>}
+          {errBox}
           <div className="fl-box" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, minHeight: 56, padding: '0 6px 0 16px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 2px ' + WM.ink }}>
             <Ic d={IP.search} size={19} c={WM.ink} sw={2.3} />
             <input value={q} onChange={e => setQ(e.target.value.slice(0, 80))} onKeyDown={e => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} placeholder="Search your places" aria-label="Search your places" autoComplete="off" autoCorrect="off" enterKeyHint="search" style={{ flex: 1, minWidth: 0, border: 0, background: 'transparent', fontFamily: WM_SANS, fontSize: 17, color: WM.ink, minHeight: 48, padding: 0, textOverflow: 'ellipsis' }} />
@@ -16242,9 +16322,9 @@ function TagPlaceScreen({ at, intake, vs, col, org, me, onClose, onSaved }) {
           <div aria-busy={!!busy}>
             {q.trim() && !list.length && <p role="status" style={{ margin: '14px 2px 4px', fontSize: 16, color: WM.ink2 }}>None of your places match.</p>}
             {list.map(p => {
-              const sub = busy === p.id ? 'Saving…' : visitAtMeal(vs.visits, p.id, at.day, at.slot) ? 'Goes with your visit there ' + when
+              const sub = busy === p.id ? 'Saving…' : visitAtMeal(vs.visits, p.id, at.day, at.slot) ? 'You’ve a visit there ' + when + ' already'
                 : [p.hood || p.cuisine, n[p.id] ? 'been ' + (n[p.id] === 1 ? 'once' : n[p.id] === 2 ? 'twice' : n[p.id] + ' times') : 'on your wishlist'].filter(Boolean).join(' · ');
-              return <LogRow key={p.id} disabled={!!busy || !picked.length} pic={p.photos && p.photos[0] ? <window.PlaceThumb p={p} size={46} radius={12} /> : null} icon={IP.pin} name={p.name} sub={capFirst(sub)} label={'I ate at ' + p.name + '. ' + capFirst(sub)} onClick={() => save(p.id)} />;
+              return <LogRow key={p.id} disabled={!!busy || !picked.length} pic={p.photos && p.photos[0] ? <window.PlaceThumb p={p} size={46} radius={12} /> : null} icon={IP.pin} name={p.name} sub={capFirst(sub)} label={'I ate at ' + p.name + '. ' + capFirst(sub)} onClick={() => choose(p.id)} />;
             })}
             <LogRow disabled={!!busy || !picked.length} icon={IP.plus} name={q.trim() ? 'Find “' + q.trim() + '” as a new place' : 'Somewhere new'} sub={busy === 'new' ? 'Adding it…' : 'It’s added to your places'} label={q.trim() ? 'Find “' + q.trim() + '” as a new place' : 'Somewhere new'} onClick={find} />
           </div>
@@ -18167,9 +18247,16 @@ function SignedApp({ user }) {
   const scoring = scoreAt && vs && vs.visits ? vs.visits.find(v => v.id === scoreAt.id) : null;
   const scoringPlace = scoring && (col.places || []).find(p => p.id === scoring.place_id);
   React.useEffect(() => { const h = (e) => setLogAt({ ...(e.detail || {}), key: Date.now() }); window.addEventListener('fl-log', h); return () => window.removeEventListener('fl-log', h); }, []);
-  const [tagAt, setTagAt] = React.useState(null);       // a logged meal being given its place: { day, slot, onDone? }
+  const [tagAt, setTagAt] = React.useState(null);       // a logged meal being given its place: { day, slot, ids?, onDone? }; ids: the food you came from
   const canTag = !!(vs && vs.loaded && !vs.missing && !intake.missing);
   const onTag = canTag ? (o) => setTagAt({ ...o, key: Date.now() }) : null;
+  const offVisit = canTag ? async (row) => {
+    const at = row.place_name || window.placeNameOf(row.place_id) || 'that place', bad = (t) => flSay(t + ' Check your connection.');
+    try {
+      const undo = await foodOffVisit(row, col, vs, intake, org);
+      flSay(row.name + ' is off your visit to ' + at + '. It’s still in your day.', { act: 'Undo', onAct: () => undo().then(() => flSay('Undone. It’s back on your visit.'), () => bad('That didn’t undo.')) });
+    } catch (e) { flHaptic('warn'); bad('Nothing changed.'); }
+  } : null;
   const openSlip = (o) => { setLogAt(null); setChrome(true); setPendingVisit({ ...o, nonce: Date.now() }); setTab('overview'); };
   const [goDay, setGoDay] = React.useState(null); // { day, nonce }: Intake opens on that day
   React.useEffect(() => {
@@ -18250,7 +18337,7 @@ function SignedApp({ user }) {
         const id = await col.addPlaceAwait({ name: pl.name, cuisine: pl.cuisine || '', hood: pl.hood || '', address: pl.address || '', price: pl.price || null, website: pl.website || null, hours: pl.hours || null, lat: pl.lat == null ? null : pl.lat, lng: pl.lng == null ? null : pl.lng, status: 'want', date: null, meal: [], occasion: [], tags: [], photos: [], dish: '', note: '' });
         if (pl.sharedId) await links.link(id, pl.sharedId);
         return id;
-      }} onTag={onTag} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} socialFocus={socialFocus} goDay={goDay} />;
+      }} onTag={onTag} offVisit={offVisit} openLogSlot={intakeLog} onConsumedLog={() => setIntakeLog(null)} onChrome={setChrome} socialFocus={socialFocus} goDay={goDay} />;
   } else if (tab === 'tables') {
     body = <TablesTab user={user} col={col} vs={vs} intake={intake} greetName={greetName} tables={tables} lists={lists} org={org} refreshTables={refreshTables} onChrome={setChrome} onOpenAccount={() => selectTab('account')} openTableId={pendingTable} onConsumedTable={() => setPendingTable(null)} openTablePlaceId={pendingTablePlace} onConsumedTablePlace={() => setPendingTablePlace(null)} openListId={pendingList} onConsumedList={() => setPendingList(null)} onNavigate={(loc) => { locRef.current = loc; }} freshIds={fresh} onSeen={seenTable} />;
   } else if (tab === 'map') {
@@ -18273,14 +18360,14 @@ function SignedApp({ user }) {
         <div key={tab} className="fl-tabin" style={{ flex: 1, minHeight: 0, position: 'relative' }}>{body}</div>
         {tab === 'overview' && <UndoBar info={col.undo} onUndo={col.undoDelete} />}
       </main>
-      {logAt && <LogScreen key={logAt.key} intake={intake} visits={vs && !vs.missing ? vs.visits : null} places={vs && !vs.missing ? col.places : []} day={logAt.day} slot={logAt.slot} initialTab={logAt.tab} start={logAt.start} photo={logAt.photo} onAdded={logAt.onAdded} onTag={onTag}
+      {logAt && <LogScreen key={logAt.key} intake={intake} visits={vs && !vs.missing ? vs.visits : null} places={vs && !vs.missing ? col.places : []} day={logAt.day} slot={logAt.slot} initialTab={logAt.tab} start={logAt.start} photo={logAt.photo} onAdded={logAt.onAdded} onTag={onTag} offVisit={offVisit}
         onSlip={openSlip}
         onNewPlace={(name, o) => { setLogAt(null); selectTab('overview'); setPendingLog({ ...o, name, been: true, nonce: Date.now() }); }}
         onClose={(did) => { setLogAt(null); if (did && tab !== 'intake') flSay(SLOT[did.slot].label + ' logged', { act: 'See it', onAct: () => flGo({ tab: 'intake', day: logAt.day || isoOf(new Date()) }) }); }} />}
       {tagAt && canTag && <TagPlaceScreen key={tagAt.key} at={tagAt} intake={intake} vs={vs} col={col} org={org} me={greetName || 'Me'} onClose={() => setTagAt(null)}
-        onSaved={({ place, visit, undo }) => {
+        onSaved={({ place, visit, joined, what, undo }) => {
           const done = tagAt.onDone; setTagAt(null); if (done) done();
-          flSay(SLOT[visit.slot].label + ' saved as a visit to ' + place.name, { act: 'Undo', onAct: () => undo().then(() => flSay('Undone. The food is still in your day.'), () => flSay('That didn’t undo. Check your connection.')),
+          flSay(what + (joined ? ' added to your visit to ' : ' saved as a visit to ') + place.name, { act: 'Undo', onAct: () => undo().then(() => flSay('Undone. The food is still in your day.'), () => flSay('That didn’t undo. Check your connection.')),
             ...(visit.s ? {} : { act2: 'Score it', onAct2: () => { setLogAt(null); flScore(visit.id); } }) });
         }} />}
       {scoringPlace && <ScoreSheet key={scoring.id} visit={scoring} place={scoringPlace} ask={scoreAt.ask} onClose={() => setScoreAt(null)}
