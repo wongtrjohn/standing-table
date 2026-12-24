@@ -22,7 +22,7 @@ const maps = `
   check('D2 it offers Google Maps and Waze', items.map(x => x.n).join() === 'Google Maps,Waze', items);
   check('D3 Google Maps looks the place up by name', items[0].h.startsWith('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(pin.name)), items[0]);
   const w = new URL(items[1].h);
-  check('D4 Waze starts navigating to the pin', w.host === 'waze.com' && w.pathname === '/ul' && w.searchParams.get('ll') === pin.lat + ',' + pin.lng && w.searchParams.get('navigate') === 'yes', [items[1], pin]);
+  check('D4 Waze is given the pin, and doesn’t set off by itself', w.host === 'waze.com' && w.pathname === '/ul' && w.searchParams.get('ll') === pin.lat + ',' + pin.lng && !w.searchParams.has('navigate'), [items[1], pin]);
   check('D5 each is easy to tap and on screen', items.every(x => x.b.height >= 44 && x.b.left >= 0 && x.b.right <= 400 && x.b.top >= 0 && x.b.bottom <= 860), items);
   await t.shot('470-directions');
   await pg.keyboard.press('Escape'); await W();

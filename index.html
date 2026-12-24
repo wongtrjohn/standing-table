@@ -17017,8 +17017,9 @@ function flDirectionsUrl(p) {
   const q = [p.name, p.address || p.hood].filter(Boolean).join(' ');
   return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q || (p.lat + ',' + p.lng));
 }
-// Waze goes to the pin itself: its own search can land on another branch of the same name
-function flWazeUrl(p) { return 'https://waze.com/ul?ll=' + encodeURIComponent(Number(p.lat) + ',' + Number(p.lng)) + '&navigate=yes'; }
+// Waze shows the pin itself (its own search can land on another branch of the same name) and leaves
+// going there, the route and the car park to you: no navigate=yes, which would set off at once
+function flWazeUrl(p) { return 'https://waze.com/ul?ll=' + encodeURIComponent(Number(p.lat) + ',' + Number(p.lng)); }
 
 function LocateGlyph({ color = 'var(--ink-2)' }) {
   return (
