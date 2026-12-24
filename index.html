@@ -16191,12 +16191,11 @@ function DayLinkScreen({ token, days, onFound, onClose, ...rest }) {
 }
 
 // ── Social: everything between you and other people ───────────────────────
-// Day plans, shared lists, what people share with you of their food, goals and supplements, and
-// anything waiting for your answer. Your private lists are at Home → Your lists.
+// Day plans, shared lists and invites to them, and what people share with you of their food, goals and
+// supplements. "Did you eat at …?" isn't here: it waits in the bell. Your private lists are at Home → Your lists.
 function SocialAsk({ n, who, onAct, onAnswer }) {
-  const v = notifView(n, who), [busy, setBusy] = React.useState(false), [msg, setMsg] = React.useState(null), join = n.kind === 'list_invite';
+  const v = notifView(n, who), [busy, setBusy] = React.useState(false), [msg, setMsg] = React.useState(null);
   const go = async () => {
-    if (!join) { onAct('visit', n); return; }
     setBusy(true); setMsg(null);
     try { await onAct('join', n); await onAnswer(n.id, 'yes'); } catch (e) { setMsg((e && e.message) || 'Couldn’t join. The code may have changed: ask for a new invite.'); }
     setBusy(false);
@@ -16207,7 +16206,7 @@ function SocialAsk({ n, who, onAct, onAnswer }) {
       {msg && <span role="alert" style={{ fontSize: 14, fontWeight: 600, color: WM.warnInk }}>{msg}</span>}
       <span style={{ display: 'flex', gap: 8, paddingLeft: 48 }}>
         <WPill onClick={go} disabled={busy} style={{ minHeight: 44, fontSize: 15, padding: '0 16px' }}>{busy ? 'Joining…' : v.cta}</WPill>
-        {join && <WPill kind="ghost" onClick={() => onAnswer(n.id, 'no')} style={{ minHeight: 44, fontSize: 15, padding: '0 16px' }}>Not now</WPill>}
+        <WPill kind="ghost" onClick={() => onAnswer(n.id, 'no')} style={{ minHeight: 44, fontSize: 15, padding: '0 16px' }}>Not now</WPill>
       </span>
     </div>
   );
@@ -16291,7 +16290,7 @@ function SocialTab({ user, name, col, vs, intake, days, org, tables, refreshTabl
   const sharing = intakeShareScreens(screen, setScreen, intake, placesApi, 'Back to Social');
   if (sharing) return sharing;
 
-  const asks = notif && notif.items ? notif.items.filter(notifOpen).slice(0, 3) : [];
+  const asks = notif && notif.items ? notif.items.filter(n => n.kind === 'list_invite' && notifOpen(n)).slice(0, 3) : [];
   const mt = menu, own = mt && mt.created_by === user.id, run = (f) => dayTry(f);
   return (
     <div className="fl sans" style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--paper)', position: 'relative' }}>
@@ -19358,6 +19357,8 @@ function SignedApp({ user, dayLink, onDayLink }) {
   window.__flMe = greetName || (profile && profile.name) || '';
   if ((profile && profile.name || '') !== profileName) setTimeout(() => setProfileName((profile && profile.name) || ''), 0);
   // what a notification's button does
+  // the dot in the bar: on Social for what's in Social, on Home for "Did you eat at …?", which waits in the bell there
+  const unseen = (notif.items || []).filter(n => !n.read_at);
   const notifAct = async (what, n) => {
     if (what === 'visit') { setInvite(n); return; }
     if (what === 'join') { const r = await window.socialApi.joinTable(n.data.code); await refreshTables(); setInbox(false); openTable((r && r.id) || n.data.table_id); return; }
@@ -19420,7 +19421,7 @@ function SignedApp({ user, dayLink, onDayLink }) {
       {scoringPlace && <ScoreSheet key={scoring.id} visit={scoring} place={scoringPlace} ask={scoreAt.ask} onClose={() => setScoreAt(null)}
         onSave={(v) => saveJournalVisit((col.latest ? col.latest() : col.places).find(p => p.id === v.place_id) || scoringPlace, v, false, col, vs, org)}
         onOpen={() => { setScoreAt(null); openSlip({ placeId: scoring.place_id, visitId: scoring.id }); }} />}
-      {chrome && !logAt && <BottomTabs active={tab === 'lists' ? 'overview' : tab} onPick={goTab} onLog={() => flLog({})} alert={fresh.length > 0 || notif.count > 0 ? ['social'] : []} />}
+      {chrome && !logAt && <BottomTabs active={tab === 'lists' ? 'overview' : tab} onPick={goTab} onLog={() => flLog({})} alert={[fresh.length > 0 || unseen.some(n => n.kind !== 'visit_tag') ? 'social' : null, unseen.some(n => n.kind === 'visit_tag') ? 'overview' : null].filter(Boolean)} />}
       {dayAdd && <AddToDaySheet key={dayAdd.key} at={dayAdd} days={days} onClose={() => setDayAdd(null)} onOpenDay={openDay} />}
       {notif.ping && !inbox && !invite && <NotifPing n={notif.ping} who={notif.names[notif.ping.sender]} onClose={notif.clearPing} onOpen={() => { const p = notif.ping; notif.clearPing(); if (p.kind === 'visit_tag') { notif.markRead([p.id]); setInvite(p); } else setInbox(true); }} />}
       {inbox && <NotifInbox notif={notif} onClose={() => setInbox(false)} onAct={notifAct} />}

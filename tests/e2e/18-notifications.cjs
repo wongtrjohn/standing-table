@@ -68,7 +68,7 @@ const seedB = `(() => {
   };
   await W2(800);
   c2('R1 the bell shows how many need a look', await p2.getByRole('button', { name: 'Notifications, 3 new' }).count() === 1);
-  c2('R2 the Social tab shows a dot', await p2.getByRole('button', { name: 'Social (new activity)' }).count() === 1);
+  c2('R2 dots: Home for the question about a visit, Social for the list invite', await p2.getByRole('button', { name: 'Home (new activity)' }).count() === 1 && await p2.getByRole('button', { name: 'Social (new activity)' }).count() === 1);
   // a new one arriving while the app is open: a banner
   await p2.evaluate((T) => { window.__db.notifications.unshift({ id: 'n5', recipient: 'me', sender: 'f1', kind: 'goal_set', read_at: null, answer: null, created_at: new Date().toISOString(), data: { by: 'Alex', set_id: 'cut', name: 'Cutting' } }); window.dispatchEvent(new Event('focus')); }, T);
   await W2(1000);
@@ -84,7 +84,7 @@ const seedB = `(() => {
   await t2.shot('181-seen-not-answered');
   const red = await inbox.locator('div').filter({ has: p2.getByRole('button', { name: /See the visit: Did you eat at Shiok Kitchen/ }) }).evaluateAll(l => l.some(x => /1\.5px/.test(getComputedStyle(x).boxShadow) && /inset/.test(getComputedStyle(x).boxShadow)));
   await p2.getByRole('button', { name: 'Close notifications' }).click(); await W2(600);
-  c2('R5b seen but not answered: no number on the bell, no dot on Social, and the question keeps its red border', red && await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1 && await p2.getByRole('button', { name: 'Social (new activity)' }).count() === 0, red);
+  c2('R5b seen but not answered: no number on the bell, no dot on Home or Social, and the question keeps its red border', red && await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1 && await p2.getByRole('button', { name: /new activity/ }).count() === 0, red);
   await p2.evaluate(() => { window.dispatchEvent(new Event('focus')); }); await W2(800);
   c2('R5c …and the number doesn’t come back', await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1);
   await bell();

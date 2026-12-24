@@ -229,8 +229,8 @@ as any meal photo does; the photo of a label is thrown away. A logged food says 
 ## Social and Plan my day
 
 **Social** has a tab of its own, with everything between you and other people: your Days and theirs, shared lists,
-what people share with you of their food, goals and supplements (and **Share yours**), and anything waiting for your
-answer. Your own lists are on Home, under **Your lists**.
+invites to join one, and what people share with you of their food, goals and supplements (and **Share yours**).
+"Did you eat at …?" isn't there: it waits in the bell. Your own lists are on Home, under **Your lists**.
 
 A **Day** is a date, a name if you like ("Katong crawl"), and up to 40 places in order. Each place can have a time and a
 short note. Start one from Home or Social, or choose **Add to a Day** on a place's page, its map card, the Add to a list page or
