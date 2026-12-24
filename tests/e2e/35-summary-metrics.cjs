@@ -40,9 +40,8 @@ const day = async (pg, W) => { await pg.getByRole('button', { name: /: main goal
 Promise.all([
   run('A', async ({ pg }, W) => { await pg.locator('[data-tour=tab-intake]').click(); await W(1200); const h = pg.getByRole('button', { name: /^Daily Summary for/ }); await h.click(); await W(); return h.locator('xpath=ancestor::section[1]'); }, '350-mine'),
   run('B', async ({ pg }, W) => {
-    await pg.locator('[data-tour=tab-intake]').click(); await W(1200); const so = pg.getByRole('region', { name: 'Social' }); await so.getByRole('button', { name: /^Social:/ }).click(); await W();
-    const wy = so.getByRole('button', { name: /^Shared with You/ }); if (await wy.getAttribute('aria-expanded') !== 'true') { await wy.click(); await W(); }
-    await so.getByRole('listitem', { name: /^Open what/ }).click(); await W(900); return day(pg, W);
+    const so = await pg.social(1200);
+    await so.getByRole('button', { name: /^Open what/ }).click(); await W(900); return day(pg, W);
   }, '351-friend'),
   run('C', async ({ pg }, W) => { await pg.goto('http://app.test/f/' + TOKEN); await W(1500); return day(pg, W); }, '352-link'),
 ]).catch(x => { console.log(String(x.stack || x).slice(0, 900)); process.exit(1); });

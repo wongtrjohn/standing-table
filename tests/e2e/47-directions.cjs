@@ -60,7 +60,7 @@ const page = async (n, seed, name, address, waze, go) => {
 };
 const journal = async (pg, W) => { await pg.getByRole('button', { name: /Burnt Ends/ }).first().click(); await W(900); };
 const shared = async (pg, W) => {
-  await pg.locator('[data-tour=tab-tables]').click(); await W();
+  await pg.social();
   await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await W(800);
   await pg.getByRole('button', { name: /^Wishlist|^Want/ }).first().click().catch(() => {}); await W(300);
   await pg.getByRole('button', { name: /Lau Pa Sat/ }).first().click(); await W(700);

@@ -2,7 +2,7 @@ const { open } = require('./lib.cjs');
 (async () => {
   const t = await open(); const { pg, check } = t;
   const W = (ms) => pg.waitForTimeout(ms || 600);
-  for (const k of ['overview', 'tables', 'map', 'intake', 'account', 'overview']) {
+  for (const k of ['overview', 'social', 'map', 'intake', 'account', 'overview']) {
     await pg.locator('[data-tour=tab-' + k + ']').click(); await W();
     const txt = await pg.locator('body').innerText();
     check('T ' + k + ' tab renders', txt.length > 100);

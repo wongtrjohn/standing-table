@@ -45,13 +45,9 @@ const { open } = require('./lib.cjs');
   await pg.getByRole('button', { name: 'Not now' }).click(); await W(600);
 
   // ── Social, before anyone shares ─────────────────────────────────────────
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  const social = pg.getByRole('region', { name: 'Social' });
-  const card = social.getByRole('button', { name: /^Social:/ });
-  check('S Social shows with no one sharing', await card.count() === 1 && /Share your food, goals and supplements/.test(await social.innerText()));
-  await card.scrollIntoViewIfNeeded(); await card.click(); await W();
-  await social.getByRole('button', { name: /^Shared with You: no one yet/ }).click(); await W();
-  check('S it explains how sharing reaches you', /No one is sharing with you yet/.test(await pg.locator('body').innerText()));
+  const social = await pg.social(1200);
+  check('S Social shows with no one sharing', await social.getByRole('button', { name: /^Share: your daily summary, nutrition goals or supplements/ }).count() === 1);
+  check('S it explains how sharing reaches you', /When someone on a shared list with you shares their daily summary/.test(await social.innerText()));
   await t.shot('121-shared-empty');
   check('no app errors', !t.errs.length, t.errs);
   const fails = t.results.filter(r => !r.ok).length; console.log(fails ? fails + ' FAILED' : 'ALL ' + t.results.length + ' PASSED');

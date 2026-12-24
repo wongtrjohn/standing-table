@@ -25,10 +25,8 @@ const start = async () => {
     return !(await pg.evaluate(() => window.__same));
   };
   t.friend = async () => {
-    await pg.locator('[data-tour=tab-intake]').click(); await t.W(1000);
-    const so = pg.getByRole('region', { name: 'Social' }); await so.getByRole('button', { name: /^Social:/ }).click(); await t.W();
-    const wy = so.getByRole('button', { name: /^Shared with You/ }); if (await wy.getAttribute('aria-expanded') !== 'true') { await wy.click(); await t.W(); }
-    await so.getByRole('listitem', { name: /^Open what/ }).click(); await t.W(900);
+    const so = await pg.social(1000);
+    await so.getByRole('button', { name: /^Open what/ }).click(); await t.W(900);
   };
   t.banner = () => pg.getByText('A new version is ready').count();
   t.end = async (n) => { t.check('no app errors (' + n + ')', !t.errs.length, t.errs); await t.b.close(); };
@@ -81,7 +79,7 @@ const friend = async () => {
   check('E3 back after a minute: their new food and its picture, the day still open', !(await t.away(60, 1500)) && await pic('Food b').count() === 1);
   check('E4 …earlier days you’d opened are still there', days > 0 && await pg.getByRole('button', { name: /: main goal/ }).count() === days, days);
   t.v = NEW; await t.away(60); await pg.getByRole('button', { name: 'Refresh', exact: true }).click(); await t.W(3500);
-  check('E5 a new version, Refresh: Intake opens at them', await pg.getByRole('listitem', { name: /^Open what/ }).count() === 1);
+  check('E5 a new version, Refresh: Social opens at them', await pg.getByRole('button', { name: /^Open what/ }).count() === 1);
   await t.end('friend');
 };
 Promise.all([minimised(), opened(), account(), friend()]).catch(e => { console.log(String(e.stack || e).slice(0, 900)); process.exit(1); });

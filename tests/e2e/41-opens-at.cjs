@@ -30,7 +30,7 @@ const chosen = async () => {
   await pg.evaluate(() => { flRefreshNow(); }); await pg.waitForTimeout(3500);
   check('O9 refreshed by the app: still where you were', await at(pg) === 'tab-map', await at(pg));
   await reopen(pg, '?join=ABCD');
-  check('O10 an invite link still opens its list', await at(pg) === 'tab-tables', await at(pg));
+  check('O10 an invite link still opens its list', await at(pg) === 'tab-social', await at(pg));
   await reopen(pg); await tab('overview'); await pick(t, /^Food reviews/); await reopen(pg);
   check('O11 back to Food reviews: it opens at Home again', await at(pg) === 'tab-overview');
   check('O12 no page errors', !t.errs.length, t.errs); await t.b.close();

@@ -24,11 +24,8 @@ const seed = `(() => {
     { id: 's2', name: 'Low salt', icon: 'leaf', main: 'sodium', show: [], items: [it('sodium', 1500, 'max')] }] } }];
 })();`;
 const toFriend = async (pg, W) => {
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
-  const social = pg.getByRole('region', { name: 'Social' });
-  await social.getByRole('button', { name: /^Social:/ }).click(); await W();
-  const wy = social.getByRole('button', { name: /^Shared with You/ }); if (await wy.getAttribute('aria-expanded') !== 'true') { await wy.click(); await W(); }
-  await social.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W(1000);
+  const social = await pg.social(1200);
+  await social.getByRole('button', { name: 'Open what Alex shares with you' }).click(); await W(1000);
 };
 const goals = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
@@ -118,10 +115,8 @@ const spots = async () => {
 const sharing = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   const v = () => db(() => __db.intake_viewers.find(x => x.owner === 'me'));
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
-  const social = pg.getByRole('region', { name: 'Social' });
+  const social = await pg.social(1200);
   const share = async (what) => { await social.getByRole('button', { name: /^Share: / }).click(); await W(700); await pg.getByRole('radio', { name: what }).click(); await W(200); await pg.getByRole('radio', { name: /^Alex/ }).click(); await W(300); };
-  await social.getByRole('button', { name: /^Social:/ }).click(); await W();
   await share('My nutrition goals');
   check('C1 sharing my goals: choose which; the one in use always goes', await pg.getByRole('checkbox', { name: 'Mine, in use, always shared' }).isDisabled() && await pg.getByRole('checkbox', { name: 'Low salt' }).getAttribute('aria-checked') === 'true');
   await pg.getByRole('button', { name: 'Share my nutrition goals' }).click(); await W(800);
@@ -144,7 +139,7 @@ const sharing = async () => {
   const t2 = await open({ seed, pre: 'window.__noSummaryPlaces = true;' }); const p2 = t2.pg; const W2 = (ms) => p2.waitForTimeout(ms || 500);
   await toFriend(p2, W2); await p2.getByRole('button', { name: /: main goal/ }).first().click(); await W2(700);
   t2.check('C6 before the SQL: the summary as it was, no places', await p2.getByRole('group', { name: 'Places' }).count() === 0 && /Bak chor mee/.test(await p2.locator('body').innerText()));
-  await p2.getByRole('button', { name: 'Back to Intake' }).click(); await W2();
+  await p2.getByRole('button', { name: 'Back to Social' }).click(); await W2();
   await p2.getByRole('button', { name: /^Share: / }).click(); await W2(700); await p2.getByRole('radio', { name: 'Daily summary' }).click(); await W2(200); await p2.getByRole('radio', { name: /^Alex/ }).click(); await W2(300);
   t2.check('C7 …and no places switch', await p2.getByRole('switch', { name: 'Show places' }).count() === 0);
   await p2.getByRole('button', { name: 'Share my daily summary' }).click(); await W2(800);

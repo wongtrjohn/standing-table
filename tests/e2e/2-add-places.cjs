@@ -3,10 +3,10 @@ const { open } = require('./lib.cjs');
   const t = await open(); const { pg, check, db } = t;
   const tab = async (k) => { await pg.locator('[data-tour=tab-' + k + ']').click(); await pg.waitForTimeout(500); };
   check('A9 catch-up marked done (won\'t run again)', await pg.evaluate(() => !!localStorage.getItem('st7-links-caughtup-v2-me')));
-  await tab('tables');
+  await pg.yourLists();
   await t.shot('02-lists');
   let txt = await pg.locator('body').innerText();
-  check('B1 Lists tab shows the duplicate card', /1 place is in your journal twice/.test(txt), txt.slice(0, 300));
+  check('B1 Your lists shows the duplicate card', /1 place is in your journal twice/.test(txt), txt.slice(0, 300));
   // open the personal list
   await pg.getByRole('button', { name: /Date spots/ }).first().click(); await pg.waitForTimeout(500);
   await t.shot('03-list');

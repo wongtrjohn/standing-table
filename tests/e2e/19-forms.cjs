@@ -24,7 +24,7 @@ const { open } = require('./lib.cjs');
   await t.shot('190-new-place-wishlist');
 
   // ── a new place on a shared list: the same form ───────────────────────────────
-  await pg.locator('[data-tour=tab-tables]').click(); await W(800);
+  await pg.social();
   await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await W(900);
   await pg.getByRole('button', { name: /^Add a place|^Log a place|^Add$/ }).first().click(); await W(800); await byHand();
   txt = await body();

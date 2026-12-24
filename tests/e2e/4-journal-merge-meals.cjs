@@ -21,7 +21,7 @@ const { open } = require('./lib.cjs');
   await t.shot('20-journal-after-visit');
 
   // G — merge the duplicate Candlenut
-  await btn('Back').click(); await W(); await tab('tables');
+  await btn('Back').click(); await W(); await pg.yourLists();
   await btn(/in your journal twice/).click(); await W();
   await t.shot('21-merge');
   let txt = await body();
@@ -35,7 +35,7 @@ const { open } = require('./lib.cjs');
   check('G5 sheet then shows no duplicates left', /No duplicates left/.test(txt), txt.slice(0, 300));
   await btn('Done').click(); await W();
   txt = await body();
-  check('G6 duplicate card gone from Lists', !/in your journal twice/.test(txt));
+  check('G6 duplicate card gone from Your lists', !/in your journal twice/.test(txt));
 
   // D — Select → Remove inside a list only takes it off the list
   await btn(/Date spots/).click(); await W();
@@ -45,7 +45,7 @@ const { open } = require('./lib.cjs');
   s = await db(() => ({ list: __db.personal_list_places.filter(x => x.list_id === 'L1').length, inJournal: __db.places.some(p => p.id === 'j2b') }));
   check('D1 Remove takes Candlenut off the list', s.list === 0, s.list);
   check('D2 …but it stays in the journal', s.inJournal);
-  await btn(/My Lists/).click(); await W();
+  await btn(/Back to Your lists/).click(); await W();
 
   // H — meal shows its restaurant
   await tab('intake'); await W(800); await pg.meals();
@@ -84,7 +84,7 @@ const { open } = require('./lib.cjs');
   check('I5b expanded meal says "From Candlenut" (no dead link)', /From Candlenut/.test(txt) && !/From your Candlenut/.test(txt), (txt.match(/From[^\n]*/g) || []).slice(0, 3));
 
   // K — shared → journal from the place menu, other branch of a chain
-  await tab('tables');
+  await pg.social();
   await btn(/Friday Crew/).click(); await W(800);
   await pg.getByRole('button', { name: /Din Tai Fung/ }).first().click(); await W();
   await btn('More actions').click(); await W(300);
@@ -105,7 +105,7 @@ const { open } = require('./lib.cjs');
   check('K5 …and puts it on the list', newDtf && s.list.includes(newDtf[0]), s.list);
   await btn('Done').click(); await W();
   await btn('Back').click(); await W();
-  await btn(/All lists/).click(); await W();
+  await btn(/Back to Social/).click(); await W();
 
   // L — journal → shared copy is linked
   await tab('overview');

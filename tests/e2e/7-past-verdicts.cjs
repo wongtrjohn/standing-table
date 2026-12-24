@@ -30,7 +30,7 @@ const { open } = require('./lib.cjs');
   // what you see after the refresh
   const txt = await pg.locator('body').innerText();
   check('P12 Home shows Bennelong among your finest', /Bennelong/.test(txt), txt.slice(0, 500));
-  await pg.locator('[data-tour=tab-tables]').click(); await W();
+  await pg.social();
   await pg.getByRole('button', { name: /Sydney eats/ }).first().click(); await W(800);
   await pg.getByRole('button', { name: /Bennelong/ }).first().click(); await W();
   await t.shot('40-sydney-bennelong');
