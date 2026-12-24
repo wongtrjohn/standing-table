@@ -43,7 +43,7 @@ const seedB = `(() => {
   await t.save(1200);
   check('S4 saving again doesn’t ping again', (await db(() => window.__db.notifications.length)) === 1);
   // a shared list's Invite → Alex isn't on "Sydney round 2" yet
-  await pg.locator('[data-tour=tab-tables]').click(); await W(800);
+  await pg.social();
   await pg.getByRole('button', { name: /Sydney round 2/ }).first().click(); await W(1200);
   await pg.getByRole('button', { name: /^Invite/ }).first().click(); await W(1000);
   await pg.getByRole('button', { name: 'Invite Alex' }).click(); await W(600);
@@ -54,7 +54,9 @@ const seedB = `(() => {
   await t.b.close();
 
   // ── Sam gets pinged ──
-  const t2 = await open({ seed: seedB }); const p2 = t2.pg; const c2 = t2.check; const d2 = (f, a) => p2.evaluate(f, a);
+  // every shared list counts as seen here, so Social's dot can only be about notifications (test 50 has the lists' own)
+  const seen = "window.__db.intake_settings = [{ owner: 'me', settings: { setup: true, prefs: { tourSeen: true, tableSeen: { t1: '2027', t2: '2027', t3: '2027', t4: '2027', t5: '2027' } } } }];";
+  const t2 = await open({ seed: seedB + seen }); const p2 = t2.pg; const c2 = t2.check; const d2 = (f, a) => p2.evaluate(f, a);
   const W2 = (ms) => p2.waitForTimeout(ms || 600);
   const bell = async () => {   // the bell sits on Home: go back there first if a list or place is open
     for (let i = 0; i < 3 && !(await p2.getByRole('button', { name: /^Notifications/ }).count()); i++) {
@@ -66,7 +68,7 @@ const seedB = `(() => {
   };
   await W2(800);
   c2('R1 the bell shows how many need a look', await p2.getByRole('button', { name: 'Notifications, 3 new' }).count() === 1);
-  c2('R2 the Home tab shows a dot', await p2.getByRole('button', { name: 'Home (new activity)' }).count() === 1);
+  c2('R2 the Social tab shows a dot', await p2.getByRole('button', { name: 'Social (new activity)' }).count() === 1);
   // a new one arriving while the app is open: a banner
   await p2.evaluate((T) => { window.__db.notifications.unshift({ id: 'n5', recipient: 'me', sender: 'f1', kind: 'goal_set', read_at: null, answer: null, created_at: new Date().toISOString(), data: { by: 'Alex', set_id: 'cut', name: 'Cutting' } }); window.dispatchEvent(new Event('focus')); }, T);
   await W2(1000);
@@ -82,7 +84,7 @@ const seedB = `(() => {
   await t2.shot('181-seen-not-answered');
   const red = await inbox.locator('div').filter({ has: p2.getByRole('button', { name: /See the visit: Did you eat at Shiok Kitchen/ }) }).evaluateAll(l => l.some(x => /1\.5px/.test(getComputedStyle(x).boxShadow) && /inset/.test(getComputedStyle(x).boxShadow)));
   await p2.getByRole('button', { name: 'Close notifications' }).click(); await W2(600);
-  c2('R5b seen but not answered: no number on the bell, no dot on Home, and the question keeps its red border', red && await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1 && await p2.getByRole('button', { name: 'Home (new activity)' }).count() === 0, red);
+  c2('R5b seen but not answered: no number on the bell, no dot on Social, and the question keeps its red border', red && await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1 && await p2.getByRole('button', { name: 'Social (new activity)' }).count() === 0, red);
   await p2.evaluate(() => { window.dispatchEvent(new Event('focus')); }); await W2(800);
   c2('R5c …and the number doesn’t come back', await p2.getByRole('button', { name: 'Notifications', exact: true }).count() === 1);
   await bell();

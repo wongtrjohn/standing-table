@@ -71,7 +71,7 @@ const many = async () => {
 // a friend's list into my journal, on a slow connection
 const fromShared = async () => {
   const t = await open(); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
-  await pg.locator('[data-tour=tab-tables]').click(); await W(700); await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await W(900);
+  await pg.social(); await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await W(900);
   await pg.getByRole('button', { name: /^Wishlist|^Want/ }).first().click().catch(() => {}); await W(300);
   await pg.getByRole('button', { name: 'Select', exact: true }).click(); await W(300);
   await pg.getByText('Lau Pa Sat', { exact: true }).first().click(); await pg.getByRole('button', { name: 'Add to…' }).click(); await W(600);

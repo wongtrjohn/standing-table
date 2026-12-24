@@ -1,5 +1,5 @@
 const { open } = require('./lib.cjs');
-// Intake → Social (a warm card with two lines: Share, and Shared with You).
+// Social → Food and goals: who shares with you, and Share yours.
 // Share: pick what (your Daily summary or your Nutrition goals), who (people on a shared list with
 // you) and for how long (until you stop, a week, a month or a day you pick). Shared with You: the
 // people sharing with you; open one to switch between their Daily summary (with a picture of
@@ -26,19 +26,17 @@ const { open } = require('./lib.cjs');
   await pg.route(/photos\.test\//, r => r.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'image/gif' }, body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
   const W = (ms) => pg.waitForTimeout(ms || 600);
   const body = () => pg.locator('body').innerText();
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
 
-  // ── Social: two lines ──────────────────────────────────────────────────────
-  const social = pg.getByRole('region', { name: 'Social' });
-  const head = social.getByRole('button', { name: /^Social:/ });
-  check('S1 a Social card', await social.count() === 1 && /Social/.test(await social.innerText()));
-  await head.scrollIntoViewIfNeeded(); await head.click(); await W();
-  check('S2 opened, it has Share and Shared with You', await social.getByRole('button', { name: /^Share: / }).count() === 1 && await social.getByRole('button', { name: /^Shared with You: 1 person/ }).count() === 1);
-  await social.getByRole('button', { name: /^Shared with You/ }).click(); await W();
+  // ── Social has a tab of its own ────────────────────────────────────────────
+  const again = async () => { await pg.locator('[data-tour=tab-map]').click(); await W(500); await pg.social(); }; // coming back to Social looks again
+  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
+  check('S1 Intake is your own food: nothing between people on it', await pg.getByRole('region', { name: /^Social$|^Food and goals$/ }).count() === 0);
+  const social = await pg.social();
+  check('S2 Social lists who shares with you, and Share yours', await social.getByRole('button', { name: /^Share: / }).count() === 1 && await social.getByRole('listitem').count() === 1 && /Alex\s*Shares daily summary with you/.test(await social.innerText()), await social.innerText());
   await t.shot('100-social');
 
   // ── someone shares with me ─────────────────────────────────────────────────
-  await social.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W(1000);
+  await social.getByRole('button', { name: 'Open what Alex shares with you' }).click(); await W(1000);
   let txt = await body();
   check('F1 their page: Daily summary, all days, until Alex stops', /Daily summary · all days, until Alex stops/.test(txt), txt.slice(0, 300));
   check('F2 a switch between their Daily summary and their nutrition goals (not shared yet)', await pg.getByRole('tab', { name: 'Daily summary' }).getAttribute('aria-selected') === 'true' && await pg.getByRole('tab', { name: 'Alex’s nutrition goals' }).isDisabled());
@@ -86,16 +84,16 @@ const { open } = require('./lib.cjs');
 
   // they share their goals too, for a while
   await pg.evaluate(() => { Object.assign(window.__db.intake_viewers.find(x => x.owner === 'f1'), { goal: true, goal_until: '2026-12-31' }); });
-  await pg.getByRole('button', { name: 'Back to Intake' }).click(); await W();
-  await head.click(); await W(200); await head.click(); await W(800);   // closing and opening Social looks again
-  check('G0 Social stayed open after coming back', await social.getByRole('button', { name: /^Shared with You/ }).getAttribute('aria-expanded') === 'true');
-  await social.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W(1000);
+  await pg.getByRole('button', { name: 'Back to Social' }).click(); await W();
+  check('G0 Back returns to Social', await social.count() === 1);
+  await again();
+  await social.getByRole('button', { name: 'Open what Alex shares with you' }).click(); await W(1000);
   check('G1 both shown, with how long', /Nutrition goals · until 31 Dec 2026/.test(await body()));
   await pg.getByRole('tab', { name: 'Alex’s nutrition goals' }).click(); await W();
   txt = await body();
   check('G2 their goals: the main one and the rest', /Basics\s*In use\s*2 goals/.test(txt) && /Calories\s*Main/.test(txt) && /1,800 kcal/.test(txt) && /Protein/.test(txt) && /60 g/.test(txt), txt.slice(0, 600));
   await t.shot('102-friend-goals');
-  await pg.getByRole('button', { name: 'Back to Intake' }).click(); await W();
+  await pg.getByRole('button', { name: 'Back to Social' }).click(); await W();
 
   // ── I share my goals ─────────────────────────────────────────────────────────
   await social.getByRole('button', { name: /^Share: / }).click(); await W(800);
@@ -120,22 +118,22 @@ const { open } = require('./lib.cjs');
 
   // a share that has ended is gone
   await pg.evaluate(() => { Object.assign(window.__db.intake_viewers.find(x => x.owner === 'f1'), { until_day: '2026-12-18', goal_until: '2026-12-18' }); });
-  await head.click(); await W(200); await head.click(); await W(800);
-  check('E1 when it ends, they’re no longer under Shared with You', await social.getByRole('button', { name: /^Shared with You: no one yet/ }).count() === 1);
+  await again();
+  check('E1 when it ends, they’re no longer listed', await social.getByRole('listitem').count() === 0 && /When someone on a shared list with you shares/.test(await social.innerText()));
   check('no app errors', !t.errs.length, t.errs);
   await t.b.close();
 
-  // ── a notification that someone shared: Intake, Social open and glowing on them ──
+  // ── a notification that someone shared: Social, glowing on them ──
   const t2 = await open({ seed: seed + `window.__db.notifications = [{ id: 'n9', recipient: 'me', sender: 'f1', kind: 'food_share', read_at: null, answer: null, created_at: '2026-12-19T10:00:00Z', data: { by: 'Alex', summary: true, goal: false, from_day: null, until_day: null } }];` });
   const p2 = t2.pg;
   await p2.waitForTimeout(900);
   await p2.getByRole('button', { name: /^Notifications/ }).click(); await p2.waitForTimeout(800);
   t2.check('N1 it reads “Alex shared their daily summary with you”', /Alex shared their daily summary with you/.test(await p2.getByRole('dialog', { name: 'Notifications' }).innerText()));
   await p2.getByRole('button', { name: /^See it: Alex shared their daily summary/ }).click(); await p2.waitForTimeout(1500);
-  const s2 = p2.getByRole('region', { name: 'Social' });
-  t2.check('N2 it opens Intake with Social open', await s2.count() === 1 && await s2.getByRole('button', { name: /^Social:/ }).getAttribute('aria-expanded') === 'true' && await s2.getByRole('button', { name: /^Shared with You/ }).getAttribute('aria-expanded') === 'true');
-  const glow = await s2.evaluate(e => e.style.boxShadow);
-  t2.check('N3 …glowing, with Alex marked new', /2\.5px/.test(glow) && /New/.test(await s2.getByRole('listitem', { name: 'Open what Alex shares with you' }).innerText()), [glow, await s2.innerText()]);
+  const s2 = p2.getByRole('region', { name: 'Food and goals' });
+  t2.check('N2 it opens Social', await s2.count() === 1 && /Social/.test(await p2.locator('nav [aria-current=page]').textContent()));
+  const p9 = s2.getByRole('button', { name: 'Open what Alex shares with you' }), glow = await p9.evaluate(e => e.style.boxShadow);
+  t2.check('N3 …with Alex glowing, marked new', /2px/.test(glow) && /New/.test(await p9.innerText()), [glow, await s2.innerText()]);
   await t2.shot('104-social-from-notification');
   t2.check('no app errors (notification)', !t2.errs.length, t2.errs);
   await t2.b.close();
@@ -143,9 +141,7 @@ const { open } = require('./lib.cjs');
   // ── before social.sql: the daily summary as before; goals need the SQL ───────
   const t3 = await open({ seed, pre: 'window.__noSocial = true;' });
   const p3 = t3.pg;
-  await p3.locator('[data-tour=tab-intake]').click(); await p3.waitForTimeout(1200);
-  const s3 = p3.getByRole('region', { name: 'Social' });
-  await s3.getByRole('button', { name: /^Social:/ }).scrollIntoViewIfNeeded(); await s3.getByRole('button', { name: /^Social:/ }).click(); await p3.waitForTimeout(600);
+  const s3 = await p3.social(1200);
   await s3.getByRole('button', { name: /^Share: / }).click(); await p3.waitForTimeout(800);
   await p3.getByRole('radio', { name: 'My nutrition goals' }).click(); await p3.waitForTimeout(300);
   t3.check('O1 without social.sql, sharing goals asks for it', /run supabase\/social\.sql/.test(await p3.locator('body').innerText()) && await p3.getByRole('button', { name: 'Share my nutrition goals' }).isDisabled());

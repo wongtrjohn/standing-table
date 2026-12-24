@@ -29,7 +29,7 @@ const { open } = require('./lib.cjs');
   });
   const clean = async (name) => { const m = await measure(); check(name + ': text 14 px or more, taps 44 px or more, nothing off the side', !m.small.length && !m.text.length && !m.input.length && !m.side.length && !m.unnamed.length && !m.wide, m); };
 
-  await clean('E1 Home'); await tab('tables'); await clean('E2 Lists'); await tab('intake'); await clean('E3 Intake');
+  await clean('E1 Home'); await tab('social'); await clean('E2 Social'); await pg.yourLists(); await clean('E2b Your lists'); await tab('intake'); await clean('E3 Intake');
   await btn(/^(Your )?[Aa]ccount/).click(); await W(800); await clean('E4 Account');
   check('E5 the account page has a heading', await pg.locator('h1').count() === 1);
   await go('j4'); await clean('E6 a place');

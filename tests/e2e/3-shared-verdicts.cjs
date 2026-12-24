@@ -2,7 +2,7 @@ const { open } = require('./lib.cjs');
 (async () => {
   const t = await open(); const { pg, check, db } = t;
   const tab = async (k) => { await pg.locator('[data-tour=tab-' + k + ']').click(); await pg.waitForTimeout(500); };
-  await tab('tables');
+  await pg.social();
   await pg.getByRole('button', { name: /Friday Crew/ }).first().click(); await pg.waitForTimeout(800);
   await t.shot('10-table');
   // Lau Pa Sat is on the wishlist lane
@@ -43,7 +43,7 @@ const { open } = require('./lib.cjs');
   // the same restaurant on Date nights, linked → my verdict there follows
   await db(async () => {});
   await pg.getByRole('button', { name: 'Back' }).first().click(); await pg.waitForTimeout(400);
-  await pg.getByRole('button', { name: /All lists/ }).first().click(); await pg.waitForTimeout(500);
+  await pg.getByRole('button', { name: /Back to Social/ }).first().click(); await pg.waitForTimeout(500);
   await pg.getByRole('button', { name: /Date nights/ }).first().click(); await pg.waitForTimeout(800);
   await pg.getByRole('button', { name: /Lau Pa Sat/ }).first().click(); await pg.waitForTimeout(600);
   await t.shot('14-date-nights-lps');

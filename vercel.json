@@ -3,7 +3,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/g/:handle", "destination": "/index.html" },
-    { "source": "/f/:code", "destination": "/index.html" }
+    { "source": "/f/:code", "destination": "/index.html" },
+    { "source": "/d/:code", "destination": "/index.html" }
   ],
   "headers": [
     {

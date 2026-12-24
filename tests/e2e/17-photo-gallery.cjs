@@ -54,7 +54,7 @@ const seed = `(() => {
   await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Candlenut/.test(x.textContent || '') && /Peranakan|Dempsey/.test(x.textContent || '')); if (b) b.click(); });
   await W(900);
   let gal = pg.getByRole('region', { name: 'Photos of this place' });
-  if (!(await gal.count())) { await pg.locator('[data-tour=tab-tables]').click(); await W(700); await pg.getByText('Candlenut', { exact: true }).first().click(); await W(900); gal = pg.getByRole('region', { name: 'Photos of this place' }); }
+  if (!(await gal.count())) { await pg.yourLists(); await pg.getByText('Date spots', { exact: true }).click(); await W(700); await pg.getByText('Candlenut', { exact: true }).first().click(); await W(900); gal = pg.getByRole('region', { name: 'Photos of this place' }); }
   check('Q5 the place page shows a Photos section before any review is opened', await gal.count() === 1);
   const thumbs = gal.getByRole('button', { name: /^Open / });
   const names = await thumbs.evaluateAll(bs => bs.map(b => b.getAttribute('aria-label')));

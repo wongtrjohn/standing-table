@@ -32,11 +32,7 @@ const seed = `(() => { const db = window.__db; const g = { name: 'Basics', main:
 const people = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
   const mine = () => db(() => __db.intake_viewers.find(x => x.owner === 'me') || null);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  const social = pg.getByRole('region', { name: 'Social' });
-  await social.getByRole('button', { name: /^Social:/ }).click(); await W();
-  const alex = social.getByRole('listitem', { name: 'Open what Alex shares with you' });
-  if (!(await alex.count())) { await social.getByRole('button', { name: /^Shared with You/ }).click(); await W(); }
+  const social = await pg.social(1200), alex = social.getByRole('button', { name: 'Open what Alex shares with you' });
   await alex.click(); await W(900);
   await pg.getByRole('button', { name: 'Manage sharing with Alex' }).click(); await W();
   await t.shot('291-manage');
@@ -48,15 +44,14 @@ const people = async () => {
   await pg.getByRole('button', { name: 'Stop sharing your nutrition goals with Alex' }).click(); await pg.getByRole('button', { name: /^Tap again: Stop sharing your nutrition goals/ }).click(); await W();
   check('B3 stopping the last one ends it', await mine() === null && /You share with Alex\s*Nothing right now\./.test(await pg.getByRole('dialog').innerText()));
   await pg.getByRole('button', { name: 'Remove Alex from Shared with you' }).click(); await pg.getByRole('button', { name: /^Tap again: Remove Alex/ }).click(); await W(800);
-  check('B4 removed from Shared with You; what Alex shares isn’t touched', await alex.count() === 0 && /You removed Alex/.test(await social.innerText()) && await db(() => __db.intake_viewers.some(x => x.owner === 'f1' && x.active)));
+  check('B4 removed from Social; what Alex shares isn’t touched', await alex.count() === 0 && /You removed Alex/.test(await social.innerText()) && await db(() => __db.intake_viewers.some(x => x.owner === 'f1' && x.active)));
   await social.getByRole('button', { name: 'Show Alex again' }).click(); await W();
   check('B5 …and can be brought back', await alex.count() === 1);
   check('no app errors (people)', !t.errs.length, t.errs); await t.b.close();
 };
 const screen = async () => {
   const t = await open({ seed }); const { pg, check, db } = t; const W = (ms) => pg.waitForTimeout(ms || 500);
-  await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  const social = pg.getByRole('region', { name: 'Social' }); await social.getByRole('button', { name: /^Social:/ }).click(); await W();
+  const social = await pg.social(1200);
   await social.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(800); await t.shot('292-sharing');
   await pg.getByRole('button', { name: 'Stop sharing your nutrition goals with Alex' }).click(); await pg.getByRole('button', { name: /^Tap again: Stop sharing your nutrition goals/ }).click(); await W();
   const v = await db(() => __db.intake_viewers.find(x => x.owner === 'me'));

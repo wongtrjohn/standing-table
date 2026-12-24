@@ -45,9 +45,8 @@ const friends = async () => {
   await p3.getByRole('button', { name: 'Add to Breakfast' }).click(); await W3(600); await p3.getByRole('tab', { name: 'Items' }).click(); await W3();
   t3.check('F1 a friend’s supplement or medicine is never in Items', await p3.getByText(/Friend Iron|Friendipine/).count() === 0);
   await p3.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Close' }).click(); await W3(600);
-  const soc = p3.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W3(700);
-  await soc.getByRole('button', { name: /^Shared with You/ }).click(); await W3(500);
-  t3.check('F2 Social lists who shares supplements with you', /Alex\s*Supplements/.test(await soc.innerText()), await soc.innerText()); await soc.getByRole('listitem', { name: 'Open what Alex shares with you' }).click(); await W3(900);
+  const soc = await p3.social();
+  t3.check('F2 Social lists who shares supplements with you', /Alex\s*Shares supplements/.test(await soc.innerText()), await soc.innerText()); await soc.getByRole('button', { name: 'Open what Alex shares with you' }).click(); await W3(900);
   const pgT = await p3.locator('.fl').last().innerText();
   t3.check('F3 their page opens on their supplements, by kind', await p3.getByRole('tab', { name: 'Supplements' }).getAttribute('aria-selected') === 'true' && /Supplements\s*Friend Iron[\s\S]*Medicines[\s\S]*Prescribed for them, not for you[\s\S]*Friendipine 5 mg/.test(pgT), pgT); await t3.shot('351-friends');
   await p3.getByRole('button', { name: 'Save Friend Iron to my list, not taking it' }).click(); await W3(900); let my = await mine();
@@ -58,7 +57,7 @@ const friends = async () => {
   const sv = d3.getByRole('button').last(); t3.check('F5 a friend’s medicine needs your own doctor’s prescription', await sv.isDisabled() && /Confirm/.test(await sv.innerText())); await t3.shot('352-rx');
   await d3.getByRole('switch', { name: 'My own doctor prescribed this to me' }).click(); await sv.click(); await W3(900);
   my = await mine(); t3.check('F6 added as your own, with your dose and no nutrients', my.length === 2 && my[1].med && !my[1].by && !Object.keys(my[1].n).length && my[1].plans[0].every === 'day', my);
-  await p3.getByRole('button', { name: 'Back to Intake' }).first().click(); await W3(700);
+  await p3.getByRole('button', { name: 'Back to Social' }).first().click(); await W3(700); await p3.locator('[data-tour=tab-intake]').click(); await W3(900); await p3.meals();
   const slot = p3.getByRole('region', { name: 'Supplements', exact: true }); await slot.getByRole('button', { name: /^Supplements/ }).click(); await W3(600); const st = await slot.innerText();
   t3.check('F7 one saved, not taking, isn’t above Breakfast or in your goals', !/Friend Iron/.test(st) && /Friendipine/.test(st) && await t3.db(() => __db.intake_settings[0].settings.sets[0].items.length) === gl, st);
   await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W3(700);
@@ -83,7 +82,7 @@ const noTable = async () => {
   await pg.getByRole('button', { name: /^Share supplements in Social/ }).click(); await W(600);
   t4.check('N2 Share says which step lets you pick people', /run supabase\/social_supps.sql/.test(await pg.getByRole('alert').first().innerText()));
   await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(500); await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600);
-  const soc = pg.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W(600);
+  const soc = await pg.social();
   await soc.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(900);
   await pg.getByRole('button', { name: 'Stop sharing supplements with everyone on your lists' }).click(); await W(200); await pg.getByRole('button', { name: /^Tap again: Stop sharing supplements with everyone/ }).click(); await W(800);
   t4.check('N3 and they can be stopped there', !(await t4.db(() => __db.shared_supps.length)));

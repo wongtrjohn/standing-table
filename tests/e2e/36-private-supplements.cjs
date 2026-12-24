@@ -140,7 +140,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   await db(() => { const x = __db.intake_settings[0].settings.supps; x.items[0].note = 'from my tablet'; });
   await pg.getByRole('button', { name: 'Back', exact: true }).first().click(); await W(600); check('C4a back from Supplements, the list is still open', await fold.getAttribute('aria-expanded') === 'true'); await box('Testimide').click(); await W(700);
   s = (await stored()).supps; check('C5 a tick keeps what another device saved', s.items[0].note === 'from my tablet', s.items[0]);
-  const soc = pg.getByRole('region', { name: 'Social' }); await soc.scrollIntoViewIfNeeded(); await soc.getByRole('button').first().click(); await W(700);
+  const soc = await pg.social();
   await soc.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(900); const mng = await pg.locator('.fl').last().innerText();
   check('H10 Change or stop sharing lists them for Alex', /Supplements \(1\)/.test(mng) && /Supplements they see\s*Test Fish Oil/.test(mng), mng); await pg.getByText('Supplements they see').scrollIntoViewIfNeeded(); await t.shot('355-manage');
   await pg.getByRole('button', { name: 'Stop sharing', exact: true }).last().click(); await W(300); await pg.getByRole('button', { name: /^Tap again|Stop sharing\?|Sure/ }).first().click().catch(() => {}); await W(900);

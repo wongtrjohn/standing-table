@@ -18,7 +18,7 @@ create table if not exists public.notifications (
   id          uuid primary key default gen_random_uuid(),
   recipient   uuid not null references auth.users(id) on delete cascade,
   sender      uuid not null default auth.uid() references auth.users(id) on delete cascade,
-  kind        text not null check (kind in ('visit_tag', 'list_invite', 'food_share', 'goal_set')),
+  kind        text not null check (kind in ('visit_tag', 'list_invite', 'food_share', 'goal_set', 'day_plan')),
   data        jsonb not null default '{}'::jsonb
               check (jsonb_typeof(data) = 'object' and octet_length(data::text) <= 40000),
   read_at     timestamptz,

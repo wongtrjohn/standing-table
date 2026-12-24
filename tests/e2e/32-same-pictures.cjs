@@ -42,7 +42,7 @@ const run = async (name, flag, shot) => {
   // what the database hands the other person, drawn the way their app does
   const theirs = await db(() => { const v = __db.intake_viewers[0], pp = v.goals.pp || {}; return Object.fromEntries(__db.intake_entries.map(e => [e.name, (((e.photos || [])[0] || {}).t || pp[e.name.toLowerCase()] || '').replace(/^.*\/(\w+)-[tf]\..*$/, '$1') || null])); });
   check(name + '2 what they’re sent is the same', !diff(theirs, true).length, diff(theirs, true));
-  const social = pg.getByRole('region', { name: 'Social' }); await social.getByRole('button', { name: /^Social:/ }).click(); await W();
+  const social = await pg.social();
   await social.getByRole('button', { name: 'Change or stop sharing' }).click(); await W(700);
   await pg.getByRole('button', { name: 'See what they see' }).click(); await W(700);
   check(name + '3 “See what they see” counts them', /9 of 11 foods from the last weeks show a picture/.test(await pg.getByRole('note').innerText()), await pg.getByRole('note').innerText());

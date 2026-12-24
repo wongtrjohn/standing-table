@@ -4,7 +4,8 @@
   const tbl = (n) => (db[n] = db[n] || []);
   let n = 0; const uuid = () => 'id' + (++n);
   window.crypto.randomUUID = uuid;
-  const PK = { place_links: ['owner', 'shared_place_id'], shared_reviews: ['place_id', 'user_id'], personal_list_places: ['list_id', 'place_id'], shared_favourites: ['place_id', 'user_id'], intake_viewers: ['owner', 'viewer'] };
+  const PK = { place_links: ['owner', 'shared_place_id'], shared_reviews: ['place_id', 'user_id'], personal_list_places: ['list_id', 'place_id'], shared_favourites: ['place_id', 'user_id'], intake_viewers: ['owner', 'viewer'], day_viewers: ['owner', 'viewer'], day_closed: ['plan_id', 'user_id'] };
+  const DAY_TABLES = ['day_plans', 'day_stops', 'day_viewers', 'day_closed']; // supabase/day_plans.sql; window.__noDays: it hasn't run
   function Q(name) {
     this.name = name; this.filters = []; this.op = 'select'; this.payload = null; this.opts = {}; this.one = false; this.maybe = false; this.wantRows = false;
   }
@@ -29,13 +30,18 @@
   Q.prototype.run = function () {
     const t = tbl(this.name); const match = r => this.filters.every(f => f(r));
     let out = [];
-    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...(this.name === 'intake_shares' ? { token: 'tok' + uuid() + 'x'.repeat(40) } : {}), ...r });
+    const fill = r => ({ id: r.id || uuid(), created_at: r.created_at || new Date(Date.now() + n).toISOString(), ...(this.name === 'intake_shares' ? { token: 'tok' + uuid() + 'x'.repeat(40) } : {}),
+      ...(this.name === 'day_plans' ? { name: null, private: false, closed_at: null, token: 'day' + uuid() + 'y'.repeat(40), link_on: false, link_full: false, told: [] } : {}),
+      ...(this.name === 'day_stops' ? { added_by: 'me', pos: 0, at_time: null, note: null, place_id: null, shared_place_id: null } : {}),
+      ...(this.name === 'personal_lists' ? { owner: 'me', is_public: false } : {}),
+      ...(this.name === 'day_viewers' ? { told: false } : {}), ...r });
     if (this.op === 'select') {
       out = t.filter(match);
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noSocial && this.name === 'intake_viewers' && /summary/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.summary does not exist' } };
     if ((window.__noSocial || window.__noSummaryPlaces) && this.name === 'intake_viewers' && /places/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.places does not exist' } };
+    if (window.__noDays && DAY_TABLES.includes(this.name)) return { data: null, error: { code: '42P01', message: 'relation "public.' + this.name + '" does not exist' } };
     if (window.__noNotifications && this.name === 'notifications') return { data: null, error: { message: 'relation "public.notifications" does not exist' } };
     if (window.__noLinks && this.name === 'place_links') return { data: null, error: { message: 'relation "place_links" does not exist' } };
     if (window.__noSuppSocial && this.name === 'intake_viewers' && /supps/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.supps does not exist' } };
@@ -67,7 +73,9 @@
         db.place_links = tbl('place_links').filter(l => l.place_id !== p.id);
         db.visits = tbl('visits').filter(v => v.place_id !== p.id);
         db.personal_list_places = tbl('personal_list_places').filter(v => v.place_id !== p.id);
+        tbl('day_stops').forEach(x => { if (x.place_id === p.id) x.place_id = null; });
       });
+      if (this.name === 'day_plans') out.forEach(d => { db.day_stops = tbl('day_stops').filter(x => x.plan_id !== d.id); db.day_closed = tbl('day_closed').filter(x => x.plan_id !== d.id); });
       if (this.name === 'visits') out.forEach(v => tbl('intake_entries').forEach(e => { if (e.visit_id === v.id) e.visit_id = null; }));
     }
     const data = JSON.parse(JSON.stringify(out));
@@ -76,7 +84,8 @@
   };
   // window.__delay: every answer takes this many ms, like a slow connection
   const wait = () => window.__delay ? new Promise(r => setTimeout(r, window.__delay)) : Promise.resolve();
-  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
+  // window.__down: no connection at all; window.__failRead: reading that one table fails
+  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__down || (window.__failRead === this.name && this.op === 'select')) return { data: null, error: { message: 'Failed to fetch' } }; if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
     // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
@@ -92,6 +101,7 @@
       .map(f => ({ id: 'id-' + f.path, name: f.path.slice(f.path.lastIndexOf('/') + 1), metadata: { size: f.size, mimetype: f.type } })), error: null }), remove: async (p) => { (window.__removed = window.__removed || []).push(...p); return { error: null }; } }) },
     auth: { getSession: async () => ({ data: { session: { user: { id: 'me', email: 'sam@example.com' } } } }), getUser: async () => ({ data: { user: { id: 'me', email: 'sam@example.com' } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => {} },
     rpc: async (fn, args) => {
+      if (window.__down) return { data: null, error: { message: 'Failed to fetch' } };
       // photo reading (supabase/photo_reading.sql): window.__photoAi is what the database holds. Without it, it isn't set up.
       if (/^photo_ai_/.test(fn)) {
         (window.__photoCalls = window.__photoCalls || []).push([fn, args || null]);
@@ -145,6 +155,32 @@
         return { data: JSON.parse(JSON.stringify({ ...(window.__noSummaryPlaces ? {} : { places: spots }), name: me ? me.name : null, from: g.from_day, until: g.until_day || null, goals: g.goals, since: add(lo, 1),
           more: mine.some(e => e.day <= lo && (!g.from_day || e.day >= g.from_day)),
           entries: seen.map(e => ({ ...(keyOf(e) ? { place: keyOf(e) } : {}), day: e.day, slot: e.slot, name: e.name, qty: e.qty, n: e.n, ...(window.__noSocial ? {} : { photo: (e.photos && e.photos[0] && e.photos[0].t) || null }) })) })), error: null };
+      }
+      // Plan my day (supabase/day_plans.sql). window.__as: who is asking ('me' unless a test looks as a friend)
+      if (fn === 'shared_days' || fn === 'day_by_link') {
+        await wait();
+        if (window.__noDays) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + fn } };
+        if (window.__failDays) return { data: null, error: { message: 'No connection' } };
+        const me = window.__as || 'me', nameOf = (id) => (tbl('profiles').find(p => p.id === id) || {}).name || null, has = (v) => v != null && v !== '';
+        const pick = (o, ks) => Object.fromEntries(ks.filter(k => o && has(o[k])).map(k => [k, o[k]]));
+        const stops = (d, full, names) => tbl('day_stops').filter(x => x.plan_id === d.id).sort((a, b) => a.pos - b.pos).map(x => {
+          const p = x.added_by === d.owner ? tbl('places').find(q => q.id === x.place_id && q.owner === x.added_by) : null, r = tbl('shared_reviews').find(q => q.place_id === x.shared_place_id && q.user_id === x.added_by);
+          const v = pick(p && (has(p.overall) || !r) ? p : r, ['s', 'overall', 'again', 'dish', 'note', 'spent', 'people']); if (!has(v.overall)) { delete v.note; delete v.dish; }
+          return { id: x.id, pos: x.pos, time: x.at_time, note: x.note, place: { ...x.place, ...pick(p, ['name', 'cuisine', 'hood', 'address', 'price', 'lat', 'lng', 'website', 'hours', 'photos']) },
+            ...(names ? { mine: x.added_by === me, by: x.added_by === d.owner ? null : nameOf(x.added_by) } : {}), ...(full && x.added_by === d.owner && Object.keys(v).length ? { verdict: v } : {}) };
+        });
+        if (fn === 'day_by_link') {
+          const d = tbl('day_plans').find(x => x.token === (args || {}).p_token && x.link_on);
+          return { data: d ? JSON.parse(JSON.stringify({ id: d.id, by: nameOf(d.owner), day: d.day, name: d.name, closed: !!d.closed_at, full: d.link_full, stops: stops(d, d.link_full, false) })) : null, error: null };
+        }
+        const lists = (id) => tbl('shared_table_members').filter(m => m.user_id === id).map(m => m.table_id), mine = lists(me);
+        const who = tbl('day_viewers').filter(v => v.viewer === me && v.active && lists(v.owner).some(t => mine.includes(t)));
+        const days = [];
+        who.forEach(w => tbl('day_plans').filter(d => d.owner === w.owner && !d.private && d.day >= w.since).forEach(d => {
+          const st = stops(d, true, true); if (!st.length && !w.can_add) return;
+          days.push({ id: d.id, owner: d.owner, by: nameOf(d.owner), day: d.day, name: d.name, closed: !!d.closed_at, can_add: w.can_add, done: tbl('day_closed').some(c => c.plan_id === d.id && c.user_id === me), stops: st });
+        }));
+        return { data: JSON.parse(JSON.stringify({ people: who.map(w => ({ owner: w.owner, name: nameOf(w.owner), can_add: w.can_add })), days })), error: null };
       }
       // joining a shared list with its code (the database function the app calls)
       if (fn === 'join_table_by_code') {

@@ -49,6 +49,9 @@ exports.open = async function (opts = {}) {
   if (process.env.E2E_TIMEOUT) pg.setDefaultTimeout(+process.env.E2E_TIMEOUT); // shorter waits while working on a test
   pg.meals = () => steps(pg).meals(); // Intake's By Meals starts closed
   pg.addMeal = (m) => steps(pg).addMeal(m);
+  // Social: shared lists, Days, and (the region this gives back) people's food and goals
+  pg.social = async (ms) => { await pg.locator('[data-tour=tab-social]').click(); await pg.waitForTimeout(ms || 900); return pg.getByRole('region', { name: 'Food and goals' }); };
+  pg.yourLists = async (ms) => { await pg.locator('[data-tour=tab-overview]').click(); await pg.waitForTimeout(700); await pg.getByRole('button', { name: 'See all: Your lists' }).click(); await pg.waitForTimeout(ms || 700); };
   const errs = [];
   pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
   pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR|maps|fonts|favicon/i.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });
