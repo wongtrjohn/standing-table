@@ -11157,12 +11157,13 @@ function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
 // its goal, which are over or under time after time, and what you already eat that would help.
 // Only days with food logged count, and only up to yesterday: today joins in once it's over.
 const GL_RANGES = [['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
-const GL_NEED = { week: 4, month: 10, year: 6 }; // days logged (for a year: months) before anything is called often
+const GL_NEED = { week: 4, month: 7, year: 3 }; // days logged (for a year: months) before anything is called often
 const GL_TWO_YEARS = 800; // days to load for a year and the one before it
-const GL_TONE = { met: GOAL_C.met, over: GOAL_C.over, under: '#C2600F', mixed: WM.ctl, thin: WM.ctl, none: '#C9B8A2' };
-const GL_INK = { met: GOAL_C.metInk, over: GOAL_C.overInk, under: '#8A420A', mixed: WM.ink2, thin: WM.ink3, none: WM.ink3 };
+const GL_TONE = { met: GOAL_C.met, over: GOAL_C.over, under: '#C2600F', mixed: WM.ctl, near: WM.ctl, thin: WM.ctl, none: '#C9B8A2' };
+const GL_INK = { met: GOAL_C.metInk, over: GOAL_C.overInk, under: '#8A420A', mixed: WM.ink2, near: WM.ink2, thin: WM.ink3, none: WM.ink3 };
+const GL_TINT = { over: WM.roseT, under: '#FBE9D8' }, GL_EDGE = { over: '#DDB9B9', under: '#EBC6A2' }; // behind a flagged metric's name, and round its card
 // a shape for each, so colour is never the only sign: ● met, ▲ over, ▼ under, – neither
-const GL_MARK = { met: 'M6 1.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0-9.6z', over: 'M6 1.2L11.4 10.6H.6z', under: 'M6 10.8L.6 1.4h10.8z', mixed: 'M1 4.6h10v2.8H1z', thin: 'M1 4.6h10v2.8H1z', none: 'M3.5 5.2h5v1.6h-5z' };
+const GL_MARK = { met: 'M6 1.2a4.8 4.8 0 1 0 0 9.6a4.8 4.8 0 1 0 0-9.6z', over: 'M6 1.2L11.4 10.6H.6z', under: 'M6 10.8L.6 1.4h10.8z', mixed: 'M1 4.6h10v2.8H1z', near: 'M1 4.6h10v2.8H1z', thin: 'M1 4.6h10v2.8H1z', none: 'M3.5 5.2h5v1.6h-5z' };
 // A line for each metric that can be told from the others at a glance, colour-blind or not. A nutrient
 // keeps its own colour (NUT_TONE) unless it's too close to another one on the graph; GL_CLASH lists the
 // pairs that are (measured in OKLab, as seen with and without red-green colour blindness).
@@ -11185,6 +11186,7 @@ const glName = (k) => (k === 'kcal' ? 'Calories' : NUT[k].label);
 const glLow = (k) => { const l = glName(k); return /^[A-Z][a-z]/.test(l) ? l.charAt(0).toLowerCase() + l.slice(1) : l; };
 const glShort = (k) => (glName(k).length <= 11 ? glName(k) : NUT[k].short);
 const glMany = (ks) => ks.length > 1 || ['kcal', 'carbs', 'ceramide', 'mixtoc', 'exosome'].includes(ks[0]);
+const glCap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const glOne = (k) => (k === 'kcal' ? 'calorie' : k === 'carbs' ? 'carb' : glLow(k)); // before “goal” or “number”
 const glNames = (ks) => joinNames(ks.map((k, i) => (i ? glLow(k) : glName(k))));
 // an average, to the nearest whole one. g: with decimals where it would read as the goal but misses it (19.6 of 20 g)
@@ -11227,21 +11229,31 @@ function glSpan(range, back) {
 }
 function glMean(log, days, k) { let n = 0, t = 0; days.forEach(d => { const v = log[d] && log[d].t[k]; if (v != null) { n++; t += v; } }); return n ? t / n : null; }
 function glStatus(v, g) { return v == null ? 'none' : metGoal(v, g) ? 'met' : g.type === 'max' || (g.type === 'target' && v > g.goal) ? 'over' : 'under'; }
-// One metric over those days. flag: 'over' or 'under' when it misses its goal that way on at least 6 in 10
-// days (or months) and on average by more than 5%. kind: the flag, else 'track' (met on 6 in 10), 'near' (it
-// misses as often, but by less), 'mixed', or 'thin': too few days, or most of the food has no number for it, to
-// say it's low (numbers that are missing can't undo a goal that's met: a supplement's, say).
+// One metric over those days. flag: 'over' or 'under' when it misses its goal that way on more than half the days
+// logged (or months), and by more than 5% of it on those days (off: the average on them). It goes by how often, not
+// by the average: one light day doesn't hide four high ones. maybe: it's low going by the numbers there are, but
+// most of the food has none for it and they could make it up. kind: the flag, else 'near' (it misses as often, but
+// by less), 'track' (met on 6 in 10), 'mixed', or 'thin': too few days, or too few numbers to call it fine.
 function glRead(log, range, span, k, g) {
   const steps = span.steps.map(s => { const v = glMean(log, s.days, k); return { day: s.day, v, st: glStatus(v, g) }; });
   const has = steps.filter(s => s.v != null).length, over = steps.filter(s => s.st === 'over').length, under = steps.filter(s => s.st === 'under').length, met = has - over - under;
-  const a = glMean(log, span.days, k), was = glStatus(a, g);
+  const a = glMean(log, span.days, k), way = over > under ? 'over' : 'under', times = Math.max(over, under), missed = steps.filter(s => s.st === way), off = times ? missed.reduce((t, s) => t + s.v, 0) / times : null;
   let all = 0, known = 0, blank = 0;
   span.days.forEach(d => { if (log[d]) log[d].rows.forEach(r => { if (r.supp) return; const c = Number((r.n || {}).kcal) || 0, num = !!r.n && r.n[k] != null; all += c; if (num) known += c; else if (c > 0 || k === 'kcal') blank++; }); });
-  const sure = k === 'fluid' || k === 'kcal' || !all || known / all >= 0.5, enough = has >= GL_NEED[range];
-  const flag = enough && (was === 'over' || (was === 'under' && sure)) && Math.abs(a - g.goal) > g.goal * 0.05 && (was === 'over' ? over : under) / has >= 0.6 ? was : null;
-  return { k, g, steps, has, a, over, under, met, flag, enough, blank: k === 'fluid' ? 0 : blank, kind: flag || (!enough ? 'thin' : g.type === 'min' && met / has >= 0.6 ? 'track' : !sure ? 'thin' : met / has >= 0.6 ? 'track'
-    : Math.max(over, under) / has >= 0.6 && Math.abs(a - g.goal) <= g.goal * 0.05 ? 'near' : 'mixed') };
+  const part = k === 'fluid' || k === 'kcal' || !all ? 1 : known / all, enough = has >= GL_NEED[range]; // part: how much of what you ate has a number for it
+  const often = times / Math.max(1, has) > 0.5, far = off != null && Math.abs(off - g.goal) > g.goal * 0.05, flag = enough && often && far ? way : null;
+  return { k, g, steps, has, a, over, under, met, way, times, off, far, flag, enough, blank: k === 'fluid' ? 0 : blank, maybe: flag === 'under' && part < 0.5 && !(off / part < g.goal * 0.95),
+    kind: flag || (!enough || (part < 0.5 && g.type !== 'min') ? 'thin' : often ? 'near' : met / has >= 0.6 ? 'track' : 'mixed') };
 }
+// not on most days, but worth knowing: missed on at least 1 in 5 (and more than once), or often by a little
+const glSome = (reads, range) => reads.filter(x => !x.flag && x.enough && (x.times > 1 || (range === 'year' && x.times)) && (x.kind === 'near' || x.times / x.has >= 0.2)).sort((a, b) => b.times / b.has - a.times / a.has);
+// "Over on 3 of 7 days", "Under on 3 and over on 2 of 7 days"
+const glTimes = (x, range) => {
+  const at = range === 'year' ? ' in ' : ' on ', o = x.way === 'over' ? 'under' : 'over', n = x[o];
+  return (x.kind === 'near' ? 'Just ' + x.way : glCap(x.way)) + at + x.times + (n ? ' and ' + o + at + n : '') + ' of ' + x.has + (range === 'year' ? ' month' : ' day') + (x.has === 1 ? '' : 's');
+};
+// what to look at first: too high, then too low, then what may be low
+const glFlags = (reads) => reads.filter(x => x.flag === 'over').concat(reads.filter(x => x.flag === 'under' && !x.maybe), reads.filter(x => x.maybe));
 // what brings the most of a metric over those days, the biggest first
 function glSources(log, days, k) {
   const by = {}; let all = 0;
@@ -11271,7 +11283,7 @@ function glKnown(intake) {
 function glHelp(intake, reads, x, src, days) {
   const k = x.k, food = src.list.filter(s => !s.supp), known = glKnown(intake).filter(o => o.n[k] != null && (o.n.kcal != null || k === 'fluid'));
   const limits = reads.filter(r => r.k !== k && r.k !== 'kcal' && r.g.type === 'max');
-  if (x.flag === 'over') {
+  if (x.way === 'over') {
     const used = {}, out = [], n = days.length; let cut = 0; // cut: off the whole period, with the swaps so far
     food.slice(0, 3).forEach(s => { used[s.key] = 1; }); // never a food that is itself a main source
     food.slice(0, 5).forEach(s => {
@@ -11297,8 +11309,8 @@ function IntakeGlanceCard({ intake, onOpen }) {
     const G = intakeGoals(intake), span = glSpan('week', 0), log = glLog(intake, span.from), n = span.days.filter(d => log[d]).length;
     if (!n) return 'Your trends, what often runs high or low, and swaps that help.';
     if (n < GL_NEED.week) return 'Past week: ' + n + ' of 7 days logged. It says more from ' + GL_NEED.week + '.';
-    const reads = glKeys(G).map(k => glRead(log, 'week', span, k, G.goal(k))), f = reads.find(x => x.flag === 'over') || reads.find(x => x.flag), ok = reads.filter(x => x.kind === 'track').map(x => x.k);
-    return 'Past week: ' + (f ? glLow(f.k) + (f.flag === 'over' ? ' high on ' + f.over : ' low on ' + f.under) + ' of ' + f.has + ' days.' : ok.length ? joinNames(ok.slice(0, 3).map(glLow)) + ' on track.' : 'nothing stands out.');
+    const reads = glKeys(G).map(k => glRead(log, 'week', span, k, G.goal(k))), fs = glFlags(reads), f = fs[0], some = glSome(reads, 'week').find(x => x.kind !== 'track'), ok = reads.filter(x => x.kind === 'track').map(x => x.k);
+    return 'Past week: ' + (f ? glLow(f.k) + (f.flag === 'over' ? ' high on ' : ' low on ') + f.times + ' of ' + f.has + ' days.' + (fs.length > 1 ? ' ' + (fs.length - 1) + ' more worth a look.' : '') : some ? glLow(some.k) + (some.way === 'over' ? ' high on ' : ' low on ') + some.times + ' of ' + some.has + ' days.' : ok.length ? joinNames(ok.slice(0, 3).map(glLow)) + ' on track.' : 'nothing stands out.');
   }, [intake.entries, intake.settings, intake.weights, isoOf(new Date())]);
   return (
     <div style={{ padding: '14px 16px 0' }}>
@@ -11376,25 +11388,52 @@ function GlGraph({ range, log, span, reads, colors, pick, onPick, title }) {
     {!one && vals.some(v => v.some(q => q > max)) && <p style={{ margin: '4px 2px 8px', fontSize: 14, lineHeight: 1.4, color: WM.ink3 }}>{'Anything past ' + max + '% of its goal is drawn at the top.'}</p>}
   </React.Fragment>);
 }
-// one metric that's often over or under: how often, what you already eat that would help, and where it comes from
+// the days (or in a year, months) a goal was missed, the latest first: how much, by how much, and what brought the most
+function GlDays({ x, range, log }) {
+  const [all, setAll] = React.useState(false), k = x.k, list = x.steps.filter(s => s.st === 'over' || s.st === 'under').reverse(), yr = range === 'year';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <div role="list" aria-label={(yr ? 'Months ' : 'Days ') + glLow(k) + ' missed its goal'}>
+        {(all ? list : list.slice(0, 7)).map(s => {
+          const src = !yr && s.st === 'over' ? glSources(log, [s.day], k).list[0] : null, d = dateOf(s.day);
+          return (
+            <div key={s.day} role="listitem" style={{ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', padding: '8px 2px', borderTop: '1px solid ' + WM.line2, fontSize: 14, lineHeight: 1.35 }}>
+              <GlMark kind={s.st} size={12} /><span style={{ fontSize: 15, fontWeight: 600 }}>{yr ? MONTHS[d.getMonth()] + ' ' + d.getFullYear() : dayLabel(s.day)}</span><span className="num" style={{ fontSize: 15, fontWeight: 700, textAlign: 'right' }}>{glAmt(s.v, k, x.g)}</span>
+              <span /><span className="fl-2l" style={{ color: WM.ink3 }}>{src ? 'Most from ' + src.name : yr ? 'A day on average' : ''}</span><span style={{ textAlign: 'right', fontWeight: 600, color: GL_INK[s.st] }}>{glAmt(Math.abs(s.v - x.g.goal), k) + (s.st === 'over' ? ' over' : ' short')}</span>
+            </div>
+          );
+        })}
+      </div>
+      {list.length > 7 && <button onClick={() => setAll(o => !o)} style={{ ...wBtn, minHeight: 44, fontSize: 14, fontWeight: 700, color: WM.clay2 }}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
+    </div>
+  );
+}
+// One metric worth a look: how often, what you already eat that would help, which days, and where it comes from.
+// Missed on most days, it's all there; now and then, it's one line that opens.
 function GlFlag({ intake, x, reads, range, log, span, color, openSrc, added, onAdd }) {
-  const k = x.k, up = x.flag === 'over', unit = range === 'year' ? 'month' : 'day', [open, setOpen] = React.useState(openSrc);
+  const k = x.k, often = !!x.flag, up = x.way === 'over', unit = range === 'year' ? 'month' : 'day', [open, setOpen] = React.useState(openSrc), [days, setDays] = React.useState(!often), [shown, setShown] = React.useState(often);
   React.useEffect(() => { setOpen(openSrc); }, [openSrc]);
   const src = glSources(log, span.days, k), help = glHelp(intake, reads, x, src, span.days.filter(d => log[d] && log[d].t[k] != null));
-  const list = src.list.slice(0, 3), aft = help.after == null ? '' : up
+  const list = src.list.slice(0, 3), side = glStatus(x.a, x.g) === x.way, aft = help.after == null || !side ? '' : up
     ? (help.list.length > 1 ? 'With these swaps' : 'With this swap') + ' you’d have averaged ' + glAmt(help.after, k, x.g) + (glStatus(help.after, x.g) === 'over' ? ', closer to your goal.' : ', within your goal.')
     : help.list[0].to.name + ' once a day would bring you to about ' + glAmt(help.after, k, x.g) + (glStatus(help.after, x.g) === 'met' ? ', enough to meet your goal.' : '.');
-  return (
-    <article aria-label={glName(k)} style={{ background: WM.card, borderRadius: 22, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '16px 14px 6px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', gap: 12 }}>
-        <NutWell k={k} size={40} />
-        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <h3 style={{ margin: 0, fontFamily: WM_SANS, fontSize: 17, fontWeight: 700, lineHeight: 1.25 }}>{glName(k) + (glMany([k]) ? ' are ' : ' is ') + (up ? 'over' : 'under') + (range === 'year' ? ' in most months' : ' on most days')}</h3>
-          <span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink2 }}>{glAmt(x.a, k, x.g) + ' a day on average. Your goal is ' + glGoal(x.g, k) + '.'}</span>
-        </span>
-      </div>
-      <div role="img" aria-label={(up ? 'Over' : 'Under') + (range === 'year' ? ' in ' : ' on ') + (up ? x.over : x.under) + ' of ' + x.has + ' ' + unit + 's'} style={{ display: 'flex', justifyContent: 'space-between', gap: range === 'month' ? 1 : 4, padding: range === 'month' ? '10px 8px' : '10px 12px', borderRadius: 14, background: WM.bg }}>
+  const head = { display: 'flex', gap: 12, margin: '0 -14px', padding: 14, textAlign: 'left', color: WM.ink };
+  const badge = <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 20, background: often ? WM.card : GL_TINT[x.way], display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><GlMark kind={x.way} size={often ? 19 : 16} /></span>;
+  const fold = (on, set, label, body, inBox) => (
+    <div style={{ borderTop: '1px solid ' + WM.line2 }}>
+      <button onClick={() => set(o => !o)} aria-expanded={on} style={{ ...wBtn, width: '100%', minHeight: inBox ? 44 : 48, padding: '0 4px', fontSize: 15, fontWeight: 600, color: WM.ink, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>{label}<FlChev open={on} size={16} c={WM.ink2} sw={2.2} /></button>
+      <FlCollapse open={on}>{body}</FlCollapse>
+    </div>
+  );
+  const mean = glAmt(x.a, k, x.g) + ' a day on average; your goal is ' + glGoal(x.g, k) + '.';
+  const rest = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {x.maybe && <span style={{ fontSize: 14, lineHeight: 1.45, color: WM.ink2, padding: '0 2px' }}>{'It may be higher than this: ' + x.blank + (x.blank === 1 ? ' item' : ' items') + ' had no ' + glOne(k) + ' number.'}</span>}
+      <div style={{ borderRadius: 14, background: WM.bg, padding: '0 10px' }}>
+        <div role="img" aria-label={(up ? 'Over' : 'Under') + (range === 'year' ? ' in ' : ' on ') + x.times + ' of ' + x.has + ' ' + unit + 's'} style={{ display: 'flex', justifyContent: 'space-between', gap: range === 'month' ? 1 : 4, padding: range === 'month' ? '10px 0' : '10px 2px' }}>
         {x.steps.map((s, i) => { const d = dateOf(s.day); return <span key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 14, color: WM.ink2 }}><GlMark kind={s.st} size={range === 'month' ? 8 : 15} />{range !== 'month' && <span>{range === 'week' ? DOWS[(d.getDay() + 6) % 7][0] : MONTHS[d.getMonth()][0]}</span>}</span>; })}
+        </div>
+        {fold(days, setDays, range === 'year' ? 'Which months' : 'Which days', <GlDays x={x} range={range} log={log} />, true)}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {help.list.length > 0 && <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 700, color: WM.clay2 }}><Ic d={IP.bolt} size={14} c={WM.clay2} sw={1.9} />{up ? 'Swap for something you already eat' : 'From what you already eat'}</span>}
@@ -11414,9 +11453,8 @@ function GlFlag({ intake, x, reads, range, log, span, color, openSrc, added, onA
         {aft && <span style={{ display: 'flex', gap: 8, padding: '2px 4px 0', fontSize: 14, lineHeight: 1.45, fontWeight: 600, color: WM.olive2 }}><Ic d={IP.check} size={16} c={WM.olive} sw={2.4} style={{ marginTop: 2 }} />{aft}</span>}
         {!help.list.length && <span style={{ fontSize: 14, lineHeight: 1.45, color: WM.ink2, padding: '0 2px' }}>{up ? 'Nothing you’ve had lately is an easy swap that’s lower in ' + glLow(k) + '. See where it comes from below.' : 'Nothing you’ve had lately is high in ' + glLow(k) + ' without a lot of something else.'}</span>}
       </div>
-      <div style={{ borderTop: '1px solid ' + WM.line2 }}>
-        <button onClick={() => setOpen(o => !o)} aria-expanded={open} style={{ ...wBtn, width: '100%', minHeight: 48, padding: '0 4px', fontSize: 15, fontWeight: 600, color: WM.ink, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>{up ? 'Where it comes from' : 'Where you get it now'}<FlChev open={open} size={16} c={WM.ink2} sw={2.2} /></button>
-        <FlCollapse open={open}>
+      <div>
+        {fold(open, setOpen, up ? 'Where it comes from' : 'Where you get it now',
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 4px 12px' }}>
             {list.map(s => (
               <div key={s.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '5px 10px', fontSize: 14 }}>
@@ -11427,37 +11465,62 @@ function GlFlag({ intake, x, reads, range, log, span, color, openSrc, added, onA
             ))}
             {!list.length && <span style={{ fontSize: 14, color: WM.ink2 }}>{'Nothing logged with ' + glLow(k) + '.'}</span>}
             {x.blank > 0 && <span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink3 }}>{x.blank + (x.blank === 1 ? ' item had' : ' items had') + ' no ' + glOne(k) + ' number, so it may be higher.'}</span>}
-          </div>
-        </FlCollapse>
+          </div>)}
       </div>
+    </div>
+  );
+  if (!often) return (
+    <article aria-label={glName(k)} style={{ background: WM.card, borderRadius: 22, border: '1px solid ' + WM.line, overflow: 'hidden', padding: '0 14px' }}>
+      <h3 style={{ margin: 0 }}><button onClick={() => setShown(o => !o)} aria-expanded={shown} style={{ ...wBtn, ...head, width: 'calc(100% + 28px)', alignItems: 'center', fontFamily: WM_SANS }}>
+        {badge}<span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}><span style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{glName(k)}</span><span style={{ fontSize: 14, fontWeight: 400, lineHeight: 1.35, color: WM.ink2 }}>{glTimes(x, range)}</span></span><FlChev open={shown} size={16} c={WM.ink2} sw={2.2} />
+      </button></h3>
+      <FlCollapse open={shown}><div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 6 }}><span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink2, padding: '0 2px' }}>{mean}</span>{rest}</div></FlCollapse>
+    </article>
+  );
+  return (
+    <article aria-label={glName(k)} style={{ background: WM.card, borderRadius: 22, border: '1.5px solid ' + GL_EDGE[x.flag], overflow: 'hidden', padding: '0 14px 6px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* a tap on the heading opens the days too; the button under the marks is the one for keyboards and screen readers */}
+      <div onClick={() => setDays(o => !o)} style={{ ...head, background: GL_TINT[x.flag], cursor: 'pointer' }}>
+        {badge}
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <h3 style={{ margin: 0, fontFamily: WM_SANS, fontSize: 17, fontWeight: 700, lineHeight: 1.25, color: GL_INK[x.flag] }}>{glName(k) + (x.maybe ? (glMany([k]) ? ' look ' : ' looks ') : glMany([k]) ? ' are ' : ' is ') + x.flag + (range === 'year' ? ' in most months' : ' on most days')}</h3>
+          <span style={{ fontSize: 14, lineHeight: 1.4, color: WM.ink2 }}>{(range === 'year' ? 'In ' : 'On ') + x.times + ' of ' + x.has + ' ' + unit + 's' + (side ? '' : ', at about ' + glAmt(x.off, k, x.g)) + '. ' + mean}</span>
+        </span>
+      </div>
+      {rest}
     </article>
   );
 }
+
+// the page: how far back, the graph, what's worth a look, and patterns
 function IntakeGlance({ intake, onClose }) {
   const head = React.useRef(null); useTitleFocus(head);
   useBackStep(onClose, true, 1);
   const [range, setRange] = React.useState('week'), [back, setBack] = React.useState(0), [pick, setPick] = React.useState(null);
-  const [off, setOff] = React.useState({}); // metrics taken off the page
+  const [sel, setSel] = React.useState(null); // the metrics on the graph: just your main one until you pick more
+  const [daysOf, setDaysOf] = React.useState(null); // the metric whose missed days are open under the graph
   const [failed, setFailed] = React.useState(false), [mine, setMine] = React.useState({}), busy = React.useRef(false);
   // load these days and the ones before them (to compare with), and at least a year back or two
   const ask = () => { setFailed(false); intake.loadHistory(Math.max(range === 'year' ? GL_TWO_YEARS : INTAKE_HISTORY_DAYS, Math.ceil((Date.now() - dateOf(glSpan(range, back + 1).from)) / 86400000) + 1)).then(ok => { if (!ok) setFailed(true); }); };
   React.useEffect(ask, [range, back]);
-  const G = intakeGoals(intake), keys = glKeys(G), show = keys.filter(k => !off[k]).length ? keys.filter(k => !off[k]) : keys, colors = glColors(keys);
+  const G = intakeGoals(intake), keys = glKeys(G), picked = keys.filter(k => (sel || []).includes(k)), show = picked.length ? picked : [G.main], colors = glColors(keys);
   const log = React.useMemo(() => glLog(intake), [intake.entries, intake.older, intake.settings, isoOf(new Date())]);
   const span = glSpan(range, back), unit = range === 'year' ? 'month' : 'day', here = (from) => from >= intake.recentFrom || (!!intake.older && intake.older.from <= from), ready = here(span.from);
-  const reads = show.map(k => glRead(log, range, span, k, G.goal(k))), one = reads.length === 1;
+  // every: all your metrics here, for the headline and Worth a look; reads: the ones on the graph
+  const every = keys.map(k => glRead(log, range, span, k, G.goal(k))), reads = every.filter(x => show.includes(x.k)), one = reads.length === 1;
   const logged = span.days.filter(d => log[d]), n = span.steps.filter(s => s.days.some(d => log[d])).length, need = GL_NEED[range], enough = n >= need, first = Object.keys(log).sort()[0];
-  const flags = reads.filter(x => x.flag === 'over').concat(reads.filter(x => x.flag === 'under')), of = (kind) => reads.filter(x => x.kind === kind).map(x => x.k);
+  const flags = glFlags(every), of = (kind) => every.filter(x => x.kind === kind).map(x => x.k);
+  const some = glSome(every, range);
   const most = range === 'year' ? 'in most months' : 'on most days';
   const move = (b) => { setBack(b); setPick(null); };
   // the answer in words, before any graph
-  const hi = flags.filter(x => x.flag === 'over').map(x => x.k), lo = flags.filter(x => x.flag === 'under').map(x => x.k), track = of('track'), near = of('near'), mixed = of('mixed'), thin = of('thin');
+  const hi = flags.filter(x => x.flag === 'over').map(x => x.k), lo = flags.filter(x => x.flag === 'under' && !x.maybe).map(x => x.k), may = flags.filter(x => x.maybe).map(x => x.k), track = of('track'), near = of('near'), mixed = of('mixed'), thin = of('thin');
   const be = (ks) => (glMany(ks) ? ' are' : ' is');
   const title = !ready ? 'Summary at a glance' : !n ? (back ? 'Nothing logged then.' : 'Nothing here yet.') : !enough ? (back ? 'Too few ' + unit + 's to say.' : 'Too early to say.')
-    : hi.length ? glNames(hi) + be(hi) + ' running high' + (lo.length > 1 ? '. ' + glNames(lo) + ' are low.' : lo.length ? ', ' + glLow(lo[0]) + ' low.' : '.') : lo.length ? glNames(lo) + be(lo) + ' running low.' : track.length || near.length ? 'Steady going.' : mixed.length ? 'Some ' + unit + 's up, some down.' : 'Too few numbers to say.';
+    : hi.length ? glNames(hi) + be(hi) + ' running high' + (lo.length > 1 ? '. ' + glNames(lo) + ' are low.' : lo.length ? ', ' + glLow(lo[0]) + ' low.' : '.') : lo.length ? glNames(lo) + be(lo) + ' running low.' : may.length ? glNames(may) + ' may be low.' : track.length || near.length ? 'Steady going.' : mixed.length ? 'Some ' + unit + 's up, some down.' : 'Too few numbers to say.';
   const sub = !ready ? '' : !n ? (back ? 'No food was logged in these days.' : 'Log what you eat, and your trends show up here from ' + need + ' ' + unit + 's.')
     : !enough ? n + ' ' + unit + (n === 1 ? '' : 's') + ' logged' + (back ? '.' : ' so far.') + ' From ' + need + ' ' + unit + 's, this page can say what’s consistent.'
-    : [track.length && glNames(track) + be(track) + ' on track.', near.length && glNames(near) + be(near) + ' close to goal.', mixed.length && glNames(mixed) + (glMany(mixed) ? ' go' : ' goes') + ' up and down.', thin.length && 'Too few numbers to judge ' + joinNames(thin.map(glLow)) + '.'].filter(Boolean).join(' ');
+    : [may.length && hi.length + lo.length && glNames(may) + ' may be low too.', track.length && glNames(track) + be(track) + ' on track.', near.length && glNames(near) + be(near) + ' close to goal.', mixed.length && glNames(mixed) + (glMany(mixed) ? ' go' : ' goes') + ' up and down.', thin.length && 'Too few numbers to judge ' + joinNames(thin.map(glLow)) + '.'].filter(Boolean).join(' ');
   const sameYear = span.from.slice(0, 4) === span.to.slice(0, 4), thisYear = span.to.slice(0, 4) === isoOf(new Date()).slice(0, 4), mon = (iso) => MONTHS[dateOf(iso).getMonth()].slice(0, 3);
   const period = range === 'year' ? mon(span.from) + (sameYear ? '' : ' ' + span.from.slice(0, 4)) + ' – ' + mon(span.to) + ' ' + span.to.slice(0, 4)
     : (sameYear && span.from.slice(5, 7) === span.to.slice(5, 7) ? String(dateOf(span.from).getDate()) : glDay(span.from, !sameYear)) + ' – ' + glDay(span.to, !sameYear || !thisYear);
@@ -11477,7 +11540,7 @@ function IntakeGlance({ intake, onClose }) {
   // patterns, in the metric that stands out the most
   const tiles = (() => {
     if (!ready || !enough) return [];
-    const x = flags[0] || reads.find(r => r.kind !== 'thin') || reads[0], k = x.k, low = glLow(k), out = [];
+    const x = flags.find(f => show.includes(f.k)) || reads.find(r => r.kind !== 'thin') || reads[0], k = x.k, low = glLow(k), out = [];
     const known = logged.filter(d => log[d].t[k] != null), we = known.filter(d => [0, 6].includes(dateOf(d).getDay())), wd = known.filter(d => !we.includes(d));
     const diff = (a, b, same) => { const p = (a / b - 1) * 100; return Math.abs(p) < 3 ? same : (p > 0 ? '+' : '−') + Math.abs(Math.round(p)) + '%'; };
     const a = glMean(log, we, k), b = glMean(log, wd, k);
@@ -11516,9 +11579,9 @@ function IntakeGlance({ intake, onClose }) {
         </div>
         {keys.length > 1 && <div role="group" aria-label="Metrics to show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingBottom: 12 }}>
           {keys.map(k => {
-            const on = show.includes(k);
-            return <button key={k} aria-pressed={on} onClick={() => { if (on && one) return; setOff({ ...off, [k]: on }); setPick(null); }} style={{ ...wBtn, minHeight: 44, padding: '0 14px 0 12px', borderRadius: 22, display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: on ? 700 : 500, background: on ? WM.card : 'transparent', boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + colors[k] : '1.5px ' + WM.ctl), color: on ? WM.ink : WM.ink2 }}>
-              {on ? <span aria-hidden="true" style={{ width: 14, height: 4, borderRadius: 2, background: colors[k] }} /> : <Ic d={IP.plus} size={14} c={WM.ink2} sw={2} />}{glName(k)}
+            const on = show.includes(k), f = ready && enough && flags.find(x => x.k === k);
+            return <button key={k} aria-pressed={on} aria-label={glName(k) + (f ? ', often ' + f.flag : '')} onClick={() => { if (on && one) return; setSel(on ? show.filter(x => x !== k) : show.concat(k)); setPick(null); }} style={{ ...wBtn, minHeight: 44, padding: '0 14px 0 12px', borderRadius: 22, display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: on ? 700 : 500, background: on ? WM.card : 'transparent', boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + colors[k] : '1.5px ' + WM.ctl), color: on ? WM.ink : WM.ink2 }}>
+              {on ? <span aria-hidden="true" style={{ width: 14, height: 4, borderRadius: 2, background: colors[k] }} /> : <Ic d={IP.plus} size={14} c={WM.ink2} sw={2} />}{glName(k)}{f && <GlMark kind={f.flag} size={12} />}
             </button>;
           })}
         </div>}
@@ -11542,10 +11605,17 @@ function IntakeGlance({ intake, onClose }) {
             {reads.map(x => {
               const s = pick == null ? null : x.steps[pick], kind = s ? s.st : !enough ? 'mixed' : x.kind === 'track' ? 'met' : x.kind;
               const t = s ? { met: 'Met', over: 'Over', under: 'Under', none: span.steps[pick].days.some(d => log[d]) ? 'No number' : 'Not logged' }[s.st] : !x.has ? 'No numbers yet' : (x.flag === 'over' ? 'Over ' + x.over : x.flag === 'under' ? 'Under ' + x.under : 'Met ' + x.met) + ' of ' + x.has + ' ' + unit + (x.has === 1 ? '' : 's');
-              return (
-                <div key={x.k} role="listitem" data-metric={x.k} style={{ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', padding: '9px 2px', borderTop: '1px solid ' + WM.line2 }}>
+              const miss = !s && x.over + x.under > 0, open = miss && daysOf === x.k;
+              const line = (
+                <span style={{ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', padding: '9px 2px', textAlign: 'left' }}>
                   <span aria-hidden="true" style={{ width: 14, height: 4, borderRadius: 2, background: colors[x.k] }} /><span style={{ fontSize: 15, fontWeight: 600 }}>{glName(x.k)}</span><span className="num" style={{ fontSize: 17, fontWeight: 700, textAlign: 'right' }}>{glAmt(s ? s.v : x.a, x.k, x.g)}</span>
-                  <span /><span style={{ fontSize: 14, color: WM.ink3 }}>{glGoal(x.g, x.k)}</span><span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, fontSize: 14, fontWeight: 600, color: GL_INK[kind] }}><GlMark kind={kind} />{t}</span>
+                  <span /><span style={{ fontSize: 14, color: WM.ink3 }}>{glGoal(x.g, x.k)}</span><span style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, fontSize: 14, fontWeight: 600, color: GL_INK[kind] }}><GlMark kind={kind} />{t}{miss && <FlChev open={open} size={14} c={WM.ink2} sw={2.2} />}</span>
+                </span>
+              );
+              return (
+                <div key={x.k} role="listitem" data-metric={x.k} style={{ borderTop: '1px solid ' + WM.line2 }}>
+                  {miss ? <button onClick={() => setDaysOf(open ? null : x.k)} aria-expanded={open} style={{ ...wBtn, width: '100%', minHeight: 44, display: 'block' }}>{line}<span className="fl-sr">{open ? 'Hide' : 'Show'} which {unit}s it missed its goal</span></button> : line}
+                  {miss && <FlCollapse open={open}><div style={{ margin: '0 0 10px', padding: '2px 10px 4px', borderRadius: 14, background: WM.bg }}><GlDays x={x} range={range} log={log} /></div></FlCollapse>}
                 </div>
               );
             })}
@@ -11560,16 +11630,18 @@ function IntakeGlance({ intake, onClose }) {
           <WPill onClick={() => flLog({ day: isoOf(new Date()) })}><Ic d={IP.plus} size={18} c="#fff" sw={2.2} />Log food</WPill>
         </section>
       )}
-      {ready && enough && !flags.length && (
+      {ready && enough && !flags.length && !some.length && (
         <section aria-label="Nothing stands out" style={{ margin: '18px 16px 0', padding: 16, borderRadius: 22, background: WM.oliveT, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.olive, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={track.length === reads.length ? IP.check : IP.bars} size={20} c={WM.cream} sw={track.length === reads.length ? 2.4 : 2} /></span>
-          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{track.length === reads.length ? (one ? 'This goal is' : 'Every goal here is') + ' met ' + most + '. Keep going as you are.' : 'Nothing here stands out as often high or low.'}</span>
+          <span style={{ width: 40, height: 40, borderRadius: 20, background: WM.olive, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={track.length === every.length ? IP.check : IP.bars} size={20} c={WM.cream} sw={track.length === every.length ? 2.4 : 2} /></span>
+          <span style={{ fontSize: 15, lineHeight: 1.45 }}>{track.length === every.length ? (every.length === 1 ? 'Your goal is' : 'Every goal here is') + ' met ' + most + '. Keep going as you are.' : 'Nothing here stands out as often high or low.'}</span>
         </section>
       )}
-      {ready && enough && flags.length > 0 && (
+      {ready && enough && flags.length + some.length > 0 && (
         <section aria-label="Worth a look" style={{ padding: '22px 16px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h2 style={h2}>Worth a look</h2>
-          {flags.map(x => <GlFlag key={x.k} intake={intake} x={x} reads={reads} range={range} log={log} span={span} color={colors[x.k]} openSrc={one} added={added} onAdd={add} />)}
+          {flags.map(x => <GlFlag key={x.k} intake={intake} x={x} reads={every} range={range} log={log} span={span} color={colors[x.k]} openSrc={one && show[0] === x.k} added={added} onAdd={add} />)}
+          {some.length > 0 && <h3 style={{ margin: flags.length ? '6px 4px 0' : '0 4px', fontFamily: WM_SANS, fontSize: 15, fontWeight: 600, lineHeight: 1.35, color: WM.ink2 }}>{flags.length ? 'Now and then' : range === 'year' ? 'Not in most months, but now and then' : 'Not on most days, but now and then'}</h3>}
+          {some.map(x => <GlFlag key={x.k} intake={intake} x={x} reads={every} range={range} log={log} span={span} color={colors[x.k]} openSrc={false} added={added} onAdd={add} />)}
         </section>
       )}
       {tiles.length > 0 && (
