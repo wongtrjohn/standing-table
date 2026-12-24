@@ -7618,7 +7618,7 @@ function IntakeTab({ intake, visits, name, places, onOpenPlace, onOpenShared, sh
         <FlCollapse open={mealsOpen} style={{ padding: '0 16px' }}>
         <div style={{ paddingTop: 8, paddingBottom: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <button onClick={() => logFood({ tab: 'saved' })} style={{ ...wBtn, alignSelf: 'flex-end', minHeight: 44, padding: '0 4px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, color: WM.clay2, fontWeight: 700 }}><Ic d={IP.bookmark} size={16} c={WM.clay2} sw={2} />Saved meals</button>
-        <SuppSlot intake={intake} day={viewDay} onManage={() => setScreen({ kind: 'supps' })} onShare={() => shareSupps(null)()} />
+        <SuppSlot intake={intake} day={viewDay} open={openSlot === 'supps'} onToggle={() => setOpenSlot(o => o === 'supps' ? null : 'supps')} onManage={() => setScreen({ kind: 'supps' })} onShare={() => shareSupps(null)()} />
         {SLOTS.map(s => {
           const rows = slotRows(s.k);
           const tot = sumN(rows)[mk];
@@ -9171,9 +9171,8 @@ function SuppNutrients({ rows }) {
 }
 function suppOver(tot, k) { return HSA_MAX[k] != null && tot[k] > HSA_MAX[k] + 1e-6; }
 function hsaAmt(k) { return (HSA_MAX[k] % 1 ? String(HSA_MAX[k]) : fmtInt(HSA_MAX[k])) + ' ' + NUT[k].u; }
-// above Breakfast: what you take and how often, ticked for the day; open it for the nutrients
-function SuppSlot({ intake, day, onManage, onShare }) {
-  const [open, setOpen] = React.useState(false);
+// above Breakfast, closed like the meals: how many are taken; open it for the list to tick, and the nutrients
+function SuppSlot({ intake, day, open, onToggle, onManage, onShare }) {
   const sp = suppsOf(intake.settings), list = suppOn(sp, day), none = !suppNow(sp).length && !list.length;
   const due = list.filter(p => suppDue(p, day) > 0), done = due.filter(p => suppTaken(sp, p, day) > 0).length;
   const tick = (p) => { flHaptic(); const q = suppTaken(sp, p, day), full = suppDue(p, day) || (suppPlan(p, day) || {}).dose || 1; intake.saveSupps(x => suppSet(x, day, p, q > 0 ? 0 : full)); };
@@ -9188,11 +9187,12 @@ function SuppSlot({ intake, day, onManage, onShare }) {
   );
   return (
     <section aria-label="Supplements" style={{ position: 'relative', background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line), overflow: 'hidden' }}>
-      <button onClick={() => none ? onManage() : setOpen(o => !o)} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: 66, padding: none ? '10px 14px' : '10px 92px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+      <button onClick={() => none ? onManage() : onToggle()} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: 66, padding: none ? '10px 14px' : '10px 92px 10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
         {head}
         {none ? <span style={{ width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} /></span> : <FlChev open={open} size={14} c={WM.faint} />}
       </button>
       {!none && <button onClick={onManage} aria-label="Edit your supplements" title="Add or change" style={{ ...wBtn, position: 'absolute', top: 11, right: 42, width: 44, height: 44, borderRadius: 22, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={16} c={WM.clay2} sw={1.9} /></button>}
+      {!none && <FlCollapse open={open}>
       {list.length > 0 && (
         <div style={{ padding: '0 14px 8px', display: 'flex', flexDirection: 'column' }}>
           {list.filter(p => !p.med).concat(list.filter(p => p.med)).map((p, i, a) => {
@@ -9209,7 +9209,6 @@ function SuppSlot({ intake, day, onManage, onShare }) {
           })}
         </div>
       )}
-      {!none && <FlCollapse open={open}>
         <div style={{ padding: '10px 14px 14px', borderTop: '1px solid ' + WM.line2, display: 'flex', flexDirection: 'column', gap: 12 }}>
           {list.some(p => p.photo) && <div style={{ display: 'flex', gap: 8, overflowX: 'auto' }}>{list.filter(p => p.photo).map((p, i, a) => <PhotoPeek key={p.id} list={a.map(x => ({ ...x.photo, dish: x.name }))} index={i} p={{ ...p.photo, dish: p.name }} size={56} radius={12} label={'View the label of ' + p.name} />)}</div>}
           <SuppNutrients rows={suppRows(intake.settings, day)} />
