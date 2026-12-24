@@ -1,6 +1,6 @@
 const { open } = require('./lib.cjs');
 // The bar is Home, Social, Log, Map, Intake. Social has everything between people: Days, shared
-// lists, food and goals, and what's waiting for your answer. Your own lists open from Home. Both
+// lists and invites to them, food and goals. Your own lists open from Home. Both
 // survive a refresh, and "Pick up where you left off" knows them.
 const T = '2026-12-19';
 const seen = "window.__db.intake_settings = [{ owner: 'me', settings: { setup: true, prefs: { tourSeen: true, tableSeen: { t1: '2027', t2: '2027', t3: '2027', t4: '2027', t5: '2027' } } } }];";
@@ -44,6 +44,21 @@ const back = async () => {
   await pg.goBack(); await W(700); check('B5 the phone’s Back returns to Social', await at() === 'tab-social' && await pg.locator('[data-day]').count() === 0);
   check('B no errors', !t.errs.length, t.errs); await t.b.close();
 };
+// "Did you eat at …?" is a question for the bell, not for Social
+const bell = async () => {
+  const t = await open({ seed: seen + `window.__db.notifications = [{ id: 'v1', recipient: 'me', sender: 'f1', kind: 'visit_tag', read_at: null, answer: null, created_at: '${T}T01:00:00Z', data: { by: 'Alex', day: '${T}', slot: 'lunch', place: { name: 'Shiok Kitchen' }, people: [{ name: 'Alex', uid: 'f1' }, { name: 'Sam', uid: 'me' }], you: 1, dishes: [] } }];` });
+  const { pg, check } = t, { W, btn, body } = kit(t), q = /Did you eat at Shiok Kitchen/, social = () => pg.locator('[data-tour=tab-social]');
+  await btn('Dismiss').click().catch(() => {}); await W(300);
+  check('C1 its dot is on Home, not Social', await btn('Home (new activity)').count() === 1 && await btn('Social (new activity)').count() === 0);
+  await pg.social(); check('C2 Social doesn’t ask it', !q.test(await body()) && await pg.getByRole('region', { name: 'Waiting for you' }).count() === 0); await t.shot('503-no-question');
+  await btn('Notifications, 1 new').click(); await W(700); const inbox = pg.getByRole('dialog', { name: 'Notifications' });
+  check('C3 the bell does', q.test(await inbox.innerText()) && await btn(/^See the visit/, inbox).count() === 1);
+  await btn('Close notifications').click(); await W(500); check('C4 looked at but not answered: still not in Social', !q.test(await body()) && await social().getAttribute('aria-label') === 'Social');
+  await btn('Notifications').click(); await W(700); check('C5 and it stays in the bell until you answer', await btn(/^See the visit/, inbox).count() === 1 && await t.db(() => window.__db.notifications[0].answer) === null);
+  await btn(/^See the visit/, inbox).click(); await W(700); await btn(/^No$/, pg.getByRole('dialog', { name: 'Visit invite' })).click(); await W(700);
+  check('C6 answering from the bell works', await t.db(() => window.__db.notifications[0].answer) === 'no');
+  check('C no errors', !t.errs.length, t.errs); await t.b.close();
+};
 // smaller phone: nothing cut off or too small to tap, on every new screen
 const small = async () => {
   const t = await open({ seed: seen + day.replace("name: 'Odette' }", "name: 'A Very Long Restaurant Name That Goes On And On, Dempsey Hill', cuisine: 'Modern Australian', hood: 'Dempsey Hill' }").replace("place_id: 'j5'", 'place_id: null') + 'window.__db.notifications = [];' }), { pg, check } = t, { W, btn } = kit(t);
@@ -59,5 +74,5 @@ const small = async () => {
   await pg.evaluate(() => { [...document.querySelectorAll('button')].find(x => x.getAttribute('aria-label') === 'Back').click(); }); await W(700); await pg.yourLists(); await ok('your lists');
   check('S no errors', !t.errs.length, t.errs); await t.b.close();
 };
-const parts = { bar, back, small }, only = process.argv[2];
+const parts = { bar, back, bell, small }, only = process.argv[2];
 (async () => { for (const r of await Promise.allSettled(Object.keys(parts).filter(k => !only || k === only).map(k => parts[k]()))) if (r.status === 'rejected') { process.exitCode = 1; console.log('FAIL crashed: ' + r.reason.stack.slice(0, 600)); } process.exit(); })();
