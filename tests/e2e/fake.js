@@ -21,6 +21,7 @@
   Q.prototype.contains = function (k, v) { this.filters.push(r => within(r[k], v)); return this; };
   Q.prototype.order = function () { return this; };
   Q.prototype.limit = function () { return this; };
+  Q.prototype.range = function (a, b) { this.from = a; this.to = b; return this; };
   Q.prototype.maybeSingle = function () { this.one = true; this.maybe = true; return this; };
   Q.prototype.single = function () { this.one = true; return this; };
   Q.prototype.insert = function (rows) { this.op = 'insert'; this.payload = rows; return this; };
@@ -36,7 +37,7 @@
       ...(this.name === 'personal_lists' ? { owner: 'me', is_public: false } : {}),
       ...(this.name === 'day_viewers' ? { told: false } : {}), ...r });
     if (this.op === 'select') {
-      out = t.filter(match);
+      out = t.filter(match).slice(this.from || 0, (this.to == null ? Infinity : this.to) + 1).slice(0, 1000); // 1,000 rows at most per answer, as Supabase
       if (/personal_list_places\(/.test(this.cols || '')) out = out.map(l => ({ ...l, personal_list_places: tbl('personal_list_places').filter(x => x.list_id === l.id).map(x => ({ place_id: x.place_id })) }));
     }
     if (window.__noSocial && this.name === 'intake_viewers' && /summary/.test(this.cols || '')) return { data: null, error: { message: 'column intake_viewers.summary does not exist' } };
@@ -85,7 +86,7 @@
   // window.__delay: every answer takes this many ms, like a slow connection
   const wait = () => window.__delay ? new Promise(r => setTimeout(r, window.__delay)) : Promise.resolve();
   // window.__down: no connection at all; window.__failRead: reading that one table fails
-  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__down || (window.__failRead === this.name && this.op === 'select')) return { data: null, error: { message: 'Failed to fetch' } }; if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
+  Q.prototype.then = function (res, rej) { return wait().then(() => { if (window.__down || (window.__failRead === this.name && this.op === 'select')) return { data: null, error: { message: 'Failed to fetch' } }; if (window.__failOnce && this.op === 'insert' && this.name === window.__failOnce) { window.__failOnce = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failDelete && this.op === 'delete' && this.name === window.__failDelete) { window.__failDelete = null; return { data: null, error: { message: 'No connection' } }; } if (window.__failUpdate && this.op === 'update' && this.name === window.__failUpdate) { window.__failUpdate = null; return { data: null, error: { message: 'No connection' } }; } return this.run(); }).then(res, rej); };
   const client = {
     from: (name) => new Q(name),
     // stored files: window.__files [{ path, size, type }] (what list() sees), every upload in window.__uploads
