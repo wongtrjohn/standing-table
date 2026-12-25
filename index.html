@@ -5714,11 +5714,19 @@ const GOAL_WORD = { max: 'at most', min: 'at least', target: 'about' };
 // The colours of a goal, everywhere on Intake: green for met, dark red for over, orange for on the
 // way. A tick or "!" and words always say the same, so colour is never the only sign.
 const GOAL_C = { met: '#6E8040', metInk: '#4F5E25', over: '#8C4A4A', overInk: '#7E3B3B', short: '#D9895A', main: '#C9572E', past: '#A8401C' };
-// the main goal's own colour: orange until you're there, green when met, deep orange when over
-const mainTone = (left, type) => (left < 0 && type !== 'min' ? GOAL_C.past : left <= 0 ? GOAL_C.met : GOAL_C.main);
+// the main goal's own colour: orange until you're there, green when met, dark red when over
+const mainTone = (left, type) => (left < 0 && type !== 'min' ? GOAL_C.over : left <= 0 ? GOAL_C.met : GOAL_C.main);
+// "!" for over: a solid wedge with a round dot well clear of it, so it never reads as a 1 or an i
+function OverMark({ size = 24, ring, className, style }) {
+  return (
+    <span aria-hidden="true" data-badge="over" className={className} style={{ width: size, height: size, borderRadius: size / 2, background: GOAL_C.over, boxShadow: ring ? '0 0 0 2px ' + ring : undefined, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, ...(style || {}) }}>
+      <svg width={size} height={size} viewBox="0 0 24 24" style={{ display: 'block' }}><path d="M9.7 4.6h4.6a.8.8 0 0 1 .8.9l-1.1 7.6a.9.9 0 0 1-.9.8h-2.2a.9.9 0 0 1-.9-.8L8.9 5.5a.8.8 0 0 1 .8-.9z" fill={WM.cream} /><circle cx="12" cy="18" r="2.15" fill={WM.cream} /></svg>
+    </span>
+  );
+}
 function goalStatus(v, g) {
   const met = { state: 'met', color: GOAL_C.met, ink: GOAL_C.metInk, icon: IP.check };
-  const over = { state: 'over', color: GOAL_C.over, ink: GOAL_C.overInk, icon: 'M10 4.5v7M10 14.6v.4' };
+  const over = { state: 'over', color: GOAL_C.over, ink: GOAL_C.overInk, icon: null }; // drawn by OverMark
   const short = { state: 'short', color: GOAL_C.short, ink: WM.ink2, icon: 'M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12' };
   if (v == null) return { state: 'none', color: WM.faint, ink: WM.ink3, icon: 'M6.5 10h7' };
   if (g.type === 'max') return v <= g.goal ? met : over;
@@ -6224,7 +6232,7 @@ function useIntake(user) {
     return run;
   };
   saveRef.current = saveSettings;
-  const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null, photo: r.photo || null });
+  const prodShape = (r) => ({ id: r.id, name: r.name, brand: r.brand || '', serving: r.serving || '', barcode: r.barcode || '', note: r.note || '', n: r.n || {}, fromSample: r.from_sample || null, shared: !!r.shared, owner: r.owner, by: r.owner !== user.id ? (names[r.owner] || 'a friend') : null, photo: r.photo || null, made: r.created_at || null });
   const tableMode = prodRows !== null;
   // rows marked 'supp:' or 'med:' in from_sample are from a short-lived way of sharing supplements: never items
   const suppRow = (r) => /^(supp|med):/.test(r.from_sample || '');
@@ -6356,9 +6364,10 @@ function useIntake(user) {
     if (!tableMode) {
       const list = now.slice();
       const i = list.findIndex(x => x.id === prod.id);
-      if (i >= 0) list[i] = prod; else list.unshift(prod);
+      const kept = { ...prod, made: i >= 0 ? list[i].made || null : new Date().toISOString() };
+      if (i >= 0) list[i] = kept; else list.unshift(kept);
       saveSettings({ products: list });
-      return prod;
+      return kept;
     }
     const row = { name: prod.name, brand: prod.brand || null, serving: prod.serving || null, barcode: prod.barcode || null, note: prod.note || null, n: prod.n || {}, from_sample: prod.fromSample || null, shared: !!prod.shared, updated_at: new Date().toISOString(),
       ...(prodPhotoCol ? { photo: prod.photo ? cleanMealPhotos([prod.photo])[0] || null : null } : {}) };
@@ -7339,7 +7348,7 @@ function useBoxWidth(first) {
 }
 // The day on a round table. The rim fills as you go towards your goal; what you've eaten sits on
 // it in the order of the day, with an empty seat for a meal still to come.
-function DayTable({ foods, seats, frac, color, track, icon, iconColor, big, unit, small, label, open, onCenter, onSeat, onFood }) {
+function DayTable({ foods, seats, frac, color, track, icon, iconColor, over, big, unit, small, label, open, onCenter, onSeat, onFood }) {
   const [ref, w] = useBoxWidth(358);
   const S = Math.max(240, Math.min(318, w)), z = S / 318;
   // up to eight things fit around the table: every seat, then the foods, spread over the meals
@@ -7361,9 +7370,9 @@ function DayTable({ foods, seats, frac, color, track, icon, iconColor, big, unit
   const c = Math.round(130 * Math.max(.92, z));
   const [probe, fits] = useFits(c - 6, c - 10);
   const words = <React.Fragment>
-    <span aria-hidden="true" style={fits ? { position: 'absolute', top: z < .95 ? 4 : 8, left: 0, right: 0, display: 'flex', justifyContent: 'center' } : { display: 'flex' }}><Ic d={icon} size={17} c={iconColor} sw={1.9} /></span>
-    <span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.node}</span>
-    <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{unit}</span>
+    <span aria-hidden="true" style={fits ? { position: 'absolute', top: over ? 5 : z < .95 ? 4 : 8, left: 0, right: 0, display: 'flex', justifyContent: 'center' } : { display: 'flex' }}>{over ? <OverMark size={26} className="fl-pop" /> : <Ic d={icon} size={17} c={iconColor} sw={1.9} />}</span>
+    <span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05, color: over ? GOAL_C.overInk : undefined }}>{big.node}</span>
+    <span style={{ fontSize: 15, fontWeight: over ? 700 : 600, lineHeight: 1.2, color: over ? GOAL_C.overInk : undefined }}>{unit}</span>
     <span className="num" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.3 }}>{small}</span>
   </React.Fragment>;
   const mid = { ...wBtn, position: 'relative', background: WM.card, boxShadow: open ? 'inset 0 0 0 2.5px ' + WM.ink : '0 1px 5px rgba(42,27,16,.16)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: WM.ink, fontFamily: WM_SANS, textAlign: 'center' };
@@ -7371,7 +7380,7 @@ function DayTable({ foods, seats, frac, color, track, icon, iconColor, big, unit
     <div ref={ref} style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '2px 0 12px' }}>
       <span ref={probe} aria-hidden="true" style={FIT_PROBE}><span style={{ display: 'flex', flexDirection: 'column', fontFamily: WM_SANS, gap: 1 }}><span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.text}</span><span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{String(unit).split(' ')[0] + ' to'}</span><span style={{ fontSize: 14, lineHeight: 1.3 }}>0</span></span></span>
       <RoundTable size={S} rim={17} frac={frac} color={color} track={track} plates={plates}>
-        {fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: c, height: c, borderRadius: '50%', padding: 4 }}>{words}</button>}
+        {fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: c, height: c, borderRadius: '50%', padding: over ? '26px 4px 4px' : 4 }}>{words}</button>}
       </RoundTable>
       {!fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: '100%', borderRadius: 18, padding: '10px 14px' }}>{words}</button>}
     </div>
@@ -7392,7 +7401,7 @@ function GoalTile({ k, v, g, color, on, onClick, label }) {
     <button type="button" onClick={onClick} aria-expanded={on} aria-label={label} style={{ ...wBtn, position: 'relative', minHeight: 132, padding: '11px 3px 10px', borderRadius: 20, background: on ? WM.card : WM.cream, boxShadow: on ? 'inset 0 0 0 2.5px ' + col + ', 0 6px 14px -10px rgba(90,60,30,.45)' : 'inset 0 0 0 1px ' + WM.line2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center', color: WM.ink, fontFamily: WM_SANS, minWidth: 0, transition: 'box-shadow .25s ease, background-color .25s ease' }}>
       <span style={{ position: 'relative', display: 'block', marginBottom: 4 }}>
         <WRing size={50} r={21} stroke={5} frac={x / g.goal} color={col} track={WM.peach2}><Ic d={IP[NUT[k].icon] || IP.leaf} size={18} c={gs.color} sw={1.9} /></WRing>
-        {told && <span aria-hidden="true" data-badge={gs.state} className="fl-pop" style={{ position: 'absolute', top: -4, right: -7, width: 20, height: 20, borderRadius: 10, background: gs.color, boxShadow: '0 0 0 2px ' + WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={gs.icon} size={12} c={WM.cream} sw={3} /></span>}
+        {gs.state === 'over' ? <OverMark size={24} ring={WM.cream} className="fl-pop" style={{ position: 'absolute', top: -6, right: -10 }} /> : told && <span aria-hidden="true" data-badge={gs.state} className="fl-pop" style={{ position: 'absolute', top: -4, right: -7, width: 20, height: 20, borderRadius: 10, background: gs.color, boxShadow: '0 0 0 2px ' + WM.cream, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={gs.icon} size={12} c={WM.cream} sw={3} /></span>}
       </span>
       <span style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.2, color: WM.ink2 }}>{NUT[k].short === 'kcal' ? 'Calories' : NUT[k].short}</span>
       <span className="num" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap', lineHeight: 1.25, color: gs.state === 'over' ? gs.ink : WM.ink }}>{big ? (Math.round(x / 100) / 10) + ' g' : fmtAmt(x, k) + (NUT[k].u === 'kcal' ? '' : ' ' + NUT[k].u)}</span>
@@ -7476,6 +7485,8 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
   React.useEffect(() => { if (calOpen && intake.loadHistory) intake.loadHistory(); }, [calOpen]);
   const [metric, setMetric] = React.useState(null); // the display metric opened under the ring
   const [mealsOpen, setMealsOpen] = React.useState(false); // By Meals: supplements and each meal
+  const [food, setFood] = React.useState({ open: false, tab: 'items' }); // Your Food: shut until it's tapped
+  const foodBack = React.useRef(false); // back from its full list: return to it
   const [metricAdding, setMetricAdding] = React.useState(null);
   const [hideUsual, hiddenNote] = useHideUsual();
   const [openSlot, setOpenSlot] = React.useState(slotForNow());
@@ -7518,15 +7529,17 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
     return own.length || !pp ? own : [pp];
   };
   const logUsual = async (slotK, u) => {
-    if (adding) return;
+    if (adding) return false;
+    let ok = true;
     setAdding(u.key + slotK);
     try {
       const ids = await intake.addItems(viewDay, slotK, u.items);
       intakeBumpUsage([u.key]);
-      setUndo({ ids, label: 'Added to ' + SLOT[slotK].label.toLowerCase() });
+      setUndo({ ids, label: u.name + ' is in your ' + SLOT[slotK].label.toLowerCase() });
       setOpenSlot(slotK); setTapOpen(null); flash(slotK); flHaptic('success');
-    } catch (e) {}
+    } catch (e) { ok = false; }
     setAdding(null);
+    return ok;
   };
   const undoRemove = async (u) => {
     if (u.ids) { intake.removeEntries(u.ids); return; } // a one-tap add
@@ -7547,6 +7560,7 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
   if (screen && screen.kind === 'supps') return <SuppScreen intake={intake} onClose={() => setScreen(null)} onShare={shareSupps('supps')} onFriend={(p) => setScreen({ kind: 'friend', person: p, view: 'supps', from: 'supps' })} />;
   if (screen && screen.kind === 'glance') return <IntakeGlance intake={intake} onClose={() => setScreen(null)} />;
   if (screen && screen.kind === 'weight') return <IntakeWeight intake={intake} onClose={() => setScreen(null)} />;
+  if (screen && screen.kind === 'foods') return <FoodsScreen intake={intake} day={viewDay} isToday={viewDay === today} tab={food.tab} onTab={(tab) => setFood(f => ({ ...f, tab }))} onAdd={logUsual} adding={adding} onClose={() => { foodBack.current = true; setScreen(null); }} />;
   if (screen && screen.kind === 'trackers') return <IntakeGoalsScreen intake={intake} name={name} onClose={() => setScreen(null)} onShare={(id) => setScreen({ kind: 'share', init: { what: 'goal', setIds: [id] } })} />;
   const sharing = intakeShareScreens(screen, setScreen, intake, placesApi, 'Back to Intake');
   if (sharing) return sharing;
@@ -7625,7 +7639,7 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
       </section>
 
       <section aria-label={isToday ? 'Today so far' : 'That day'} style={{ margin: '12px 12px 0', padding: '14px 10px 12px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-        <DayTable foods={tableFoods} seats={tableSeats} frac={target ? eaten / target : 0} color={mainTone(left, mg.type)} track={mk === 'fluid' ? WM.skyTrack : WM.track} icon={IP[NUT[mk].icon] || IP.leaf} iconColor={mk === 'fluid' ? WM.sky2 : GOAL_C.past} open={metric === mk}
+        <DayTable foods={tableFoods} seats={tableSeats} frac={target ? eaten / target : 0} color={mainTone(left, mg.type)} track={mk === 'fluid' ? WM.skyTrack : WM.track} icon={IP[NUT[mk].icon] || IP.leaf} iconColor={mk === 'fluid' ? WM.sky2 : GOAL_C.past} open={metric === mk} over={overBad}
           big={{ text: fmtAmt(Math.abs(left), mk), node: <FlNum value={Math.abs(left)} format={v => fmtAmt(v, mk)} /> }}
           unit={left >= 0 ? mu + ' to go' : mu + (mg.type === 'min' ? ' past goal' : ' over')}
           small={<React.Fragment><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)}</React.Fragment>}
@@ -7797,9 +7811,7 @@ function IntakeTab({ intake, visits, name, places, placesApi, onOpenPlace, onOpe
       {isToday && <ScoreNudge visits={visits} places={places} today={today} />}
       <VersionsNew intake={intake} />
       <FillGaps intake={intake} />
-      <div style={{ paddingTop: 18 }}>
-        <IntakeYourMeals intake={intake} onAdd={logUsual} adding={adding} isToday={isToday} />
-      </div>
+      <IntakeYourFood intake={intake} state={food} onState={setFood} back={foodBack} onAll={() => setScreen({ kind: 'foods' })} onAdd={logUsual} adding={adding} isToday={isToday} />
       {intake.error && <div role="alert" style={{ margin: '14px 16px 0', padding: '10px 12px', borderRadius: 14, background: WM.roseT, color: WM.rose, fontSize: 14, display: 'flex', gap: 8, alignItems: 'center' }}><span style={{ flex: 1 }}>{intake.error}</span><button onClick={intake.clearError} style={{ ...wBtn, fontWeight: 600 }}>OK</button></div>}
       {invite && <IntakeSetInvite intake={intake} invite={invite} onDone={doneInvite} />}
       {!invite && suppAdd && <SuppSetup intake={intake} items={suppAdd} onDone={() => { try { localStorage.removeItem(SUPP_PENDING); } catch (e) {} setSuppAdd(null); }} />}
@@ -8719,35 +8731,63 @@ function intakeUsuals(intake, slot, opts) {
     .filter((x, i, all) => !hidden[x.key])
     .slice(0, o.max || 3);
 }
-// ── most eaten: the meals you've had most often, whatever the slot ──
-// Each day's meal (e.g. Ensure Plus + Water at breakfast) is one combination;
-// combinations you've had at least twice, most often first.
-function intakeMostEaten(intake, max) {
-  const rows = intake.entries || [];
-  const groups = {};
-  rows.forEach(r => { const k = String(r.day).slice(0, 10) + '|' + r.slot; (groups[k] = groups[k] || []).push(r); });
-  const cand = {};
-  Object.keys(groups).forEach(k => {
-    const day = k.slice(0, 10), sl = k.slice(11);
-    const rs = groups[k].slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
-    const sig = rs.map(intakeItemSig).sort().join('+');
-    if (!sig) return;
-    const c = cand[sig] || (cand[sig] = { sig, count: 0, slots: {}, last: '', rows: rs });
-    c.count += 1; c.slots[sl] = (c.slots[sl] || 0) + 1;
-    if (day >= c.last) { c.last = day; c.rows = rs; }
+// ── the order of your items, and the ones you eat most ──
+// when a logged food was eaten: the moment it was logged, or noon of its day when it was added later
+function intakeHadAt(r) {
+  const day = String(r.day).slice(0, 10), t = Date.parse(r.created_at || '');
+  return t && isoOf(new Date(t)) === day ? t : dateOf(day).getTime() + 12 * 3600000;
+}
+// Your items as 'recent' (when you last had or made each, the latest first; a built-in or a friend's
+// counts only once you've had it) or 'az' (by name).
+function intakeItemsBy(intake, how) {
+  const list = intakeProducts(intake);
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base', numeric: true }) || String(a.brand || '').localeCompare(String(b.brand || ''));
+  if (how === 'az') return list.sort(byName);
+  const at = {}, find = intakeItemFinder(intake);
+  list.forEach(p => { at[p.id] = p.by ? 0 : Date.parse(p.made || '') || 0; });
+  (intake.entries || []).forEach(r => { const p = find(r); if (p) at[p.id] = Math.max(at[p.id] || 0, intakeHadAt(r)); });
+  return list.sort((a, b) => at[b.id] - at[a.id]);
+}
+// foods you've logged two times or more lately, the most often first, whichever meal they were in
+function intakeMostEatenItems(intake) {
+  const by = {}, find = intakeItemFinder(intake);
+  (intake.entries || []).forEach(r => {
+    const p = find(r), key = p ? 'p:' + p.id : 'h:f:' + foodKey(r.name), at = intakeHadAt(r);
+    const c = by[key] || (by[key] = { key, p, count: 0, at: 0, r });
+    c.count += 1; if (at >= c.at) { c.at = at; c.r = r; }
   });
-  const savedBySig = {};
-  (intake.saved || []).forEach(m => { const sig = (m.items || []).map(intakeItemSig).sort().join('+'); if (sig) savedBySig[sig] = m; });
-  return Object.values(cand)
-    .filter(c => c.count >= 2)
-    .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
-    .slice(0, max || 10)
-    .map(c => {
-      const items = c.rows.map(r => ({ name: r.name, qty: Number(r.qty) || 1, base: intakeRowBase(r), src: r.src || null, ...(srcName(r.src) === 'Item' && r.photos && r.photos.length ? { photos: r.photos.slice(0, 1) } : {}) }));
-      const m = savedBySig[c.sig];
-      const top = Object.keys(c.slots).sort((a, b) => c.slots[b] - c.slots[a])[0];
-      return { key: m ? 'm:' + m.id : 'h:' + c.sig, kind: m ? 'meal' : 'usual', name: m ? m.name : intakeComboName(items), items, count: c.count, slot: top, last: c.last };
-    });
+  return Object.values(by).filter(c => c.count >= 2).sort((a, b) => b.count - a.count || b.at - a.at)
+    .map(({ key, p, count, r }) => (p ? { key, count, ...intakeItemFood(p) } : { key, count, name: r.name, base: intakeRowBase(r), src: plainSrc(r.src) || 'Yours' }));
+}
+// a saved item as a food to log
+function intakeItemFood(p) { return { name: p.name, base: p.n || {}, src: 'Item', item: p.id, photo: p.photo || null }; }
+// Lists where a tap logs a food keep their order while you tap: what you just added would jump to the
+// top and move the next one from under your finger. make: the list, each with an id or key; `key`: what
+// puts it in order afresh. hold(what the add gives back) goes round each add.
+function useSteady(intake, make, key) {
+  const s = React.useRef({ held: 0 }).current, e = intake.entries || [];
+  const log = e.length + ':' + (e.length ? e[e.length - 1].id : ''), id = (x) => x.key || x.id, now = make();
+  if (s.key !== key || (s.log !== log && !s.held)) s.order = now.map(id);
+  if (s.log !== log) s.held = 0;
+  s.key = key; s.log = log;
+  const at = {}; s.order.forEach((k, i) => { at[k] = i; });
+  const hold = (add) => { s.held += 1; Promise.resolve(add).then(ok => { if (ok === false && s.held) s.held -= 1; }, () => {}); };
+  return [now.sort((a, b) => (at[id(a)] == null ? 1e6 : at[id(a)]) - (at[id(b)] == null ? 1e6 : at[id(b)])), hold];
+}
+// your items in the order you chose, and that choice: it starts at Recent and follows your account
+function useItemList(intake, more) {
+  const [how0, setHow] = usePref('itemSort', 'recent'), how = how0 === 'az' ? 'az' : 'recent';
+  const [list, hold] = useSteady(intake, () => intakeItemsBy(intake, how), how + '|' + (more || '') + '|' + intakeProducts(intake).map(p => p.id).join());
+  return { list, hold, how, setHow };
+}
+function ItemSort({ how, onChange }) {
+  return (
+    <div role="radiogroup" aria-label="Sort items" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(76px, auto))', gap: 3, padding: 3, background: WM.peach2, borderRadius: 14, flexShrink: 0 }}>
+      {[['recent', 'Recent'], ['az', 'A to Z']].map(([k, l]) => (
+        <button key={k} type="button" role="radio" aria-checked={how === k} onClick={() => { flHaptic('light'); onChange(k); }} style={{ ...wBtn, minHeight: 44, borderRadius: 11, padding: '0 12px', background: how === k ? WM.card : 'transparent', color: how === k ? WM.ink : WM.ink2, fontSize: 14, fontWeight: how === k ? 700 : 600, boxShadow: how === k ? '0 1px 5px rgba(42,27,16,.14)' : 'none' }}>{l}</button>
+      ))}
+    </div>
+  );
 }
 // the main metric in force on screen (set by Intake and Log food), for lists that don't get intake
 let INTAKE_MK = 'kcal';
@@ -9600,7 +9640,7 @@ function SuppDay({ intake, day, foodT, onShare }) {
 // ── the product editor ───────────────────────────────────────────────────
 // adding: the same page for a food you're logging now: { to: 'lunch', withPhoto, onAdd({ out, qty, keep }) }.
 // A pasted label fills the numbers as you paste, and "Save as an item" at the bottom starts on.
-function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, photosOk, noAdd, supp, adding }) {
+function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, photosOk, noAdd, supp, adding, back }) {
   const dlg = React.useRef(null);
   useDialog(dlg, onClose, 4);
   const p0 = product || {};
@@ -9836,7 +9876,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   const formCard = <div style={card}>{basics}{numbers}</div>;
   return (
     <div ref={dlg} tabIndex={-1} role="dialog" aria-modal="true" aria-label={adding ? 'Add a food' : supp ? 'Supplement or medicine' : p0.id || p0.name ? 'Item: ' + (p0.name || '') : 'New item'} className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
-      <WTop onBack={onClose} title={adding ? 'Add to ' + adding.to : supp ? (p0.id ? 'Edit' : 'New supplement or medicine') : p0.by ? 'Shared item' : p0.id && !p0.sample ? 'Edit item' : p0.sample ? (p0.core ? 'Built-in item' : 'Sample item') : 'New item'} backLabel={supp ? 'Back to supplements' : 'Back to log'} />
+      <WTop onBack={onClose} title={adding ? 'Add to ' + adding.to : supp ? (p0.id ? 'Edit' : 'New supplement or medicine') : p0.by ? 'Shared item' : p0.id && !p0.sample ? 'Edit item' : p0.sample ? (p0.core ? 'Built-in item' : 'Sample item') : 'New item'} backLabel={back || (supp ? 'Back to supplements' : 'Back to log')} />
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {p0.sample && <div style={{ fontSize: 14, color: WM.honey2, background: WM.honeyT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{p0.core ? 'Built in. Saving it makes it yours' : 'A sample. Saving it makes it yours'}, so you can correct it from your own pack.</div>}
         {p0.by && <div style={{ fontSize: 14, color: WM.olive2, background: WM.oliveT, borderRadius: 14, padding: '9px 12px', lineHeight: 1.45 }}>{'Shared by ' + p0.by + '. Saving makes your own copy; theirs stays as it is.'}</div>}
@@ -9864,7 +9904,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
 // ── the Products tab inside Log food ─────────────────────────────────────
 function ProductsList({ intake, onAdd, onEdit, onNew, added, foot }) {
   const [q, setQ] = React.useState('');
-  const all = intakeProducts(intake);
+  const { list: all, hold, how, setHow } = useItemList(intake);
   const t = q.trim().toLowerCase();
   const list = t ? all.filter(p => (p.name + ' ' + (p.brand || '')).toLowerCase().includes(t)) : all;
   return (
@@ -9874,10 +9914,16 @@ function ProductsList({ intake, onAdd, onEdit, onNew, added, foot }) {
         {all.length > 5 ? <WInput value={q} onChange={setQ} placeholder="Find an item" label="Find an item" /> : <span style={{ flex: 1 }} />}
         {onNew && <WPill onClick={onNew} style={{ flex: '0 0 auto', minHeight: 44, fontSize: 14, padding: '0 16px' }}><Ic d={IP.plus} size={15} c={WM.cream} sw={2.2} />New</WPill>}
       </div>
+      {all.length > 1 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <span role="status" style={{ minWidth: 0, fontSize: 14, color: WM.ink2 }}>{list.length + (list.length === 1 ? ' item' : ' items')}</span>
+          <ItemSort how={how} onChange={setHow} />
+        </div>
+      )}
       {list.map(p => (
         <div key={p.id} style={{ display: 'flex', alignItems: 'stretch', gap: 6, position: 'relative' }}>
           {p.photo && (p.photo.t || p.photo.f) && <span style={{ position: 'absolute', left: 8, top: 0, bottom: 0, display: 'flex', alignItems: 'center', zIndex: 1 }}><PhotoPeek p={{ ...p.photo, caption: p.name }} size={40} radius={10} label={'View picture of ' + p.name} /></span>}
-          <button onClick={() => onAdd({ name: p.name, base: p.n, src: 'Item', origin: 'p:' + p.id, item: p.id, photo: p.photo || null })} aria-label={added ? (added.includes(p.name) ? p.name + ', added' : 'Add ' + p.name) : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+          <button onClick={() => hold(onAdd({ ...intakeItemFood(p), origin: 'p:' + p.id }))} aria-label={added ? (added.includes(p.name) ? p.name + ', added' : 'Add ' + p.name) : undefined} style={{ ...wBtn, flex: 1, minWidth: 0, minHeight: 56, padding: '8px 10px 8px ' + (p.photo ? '58px' : '14px'), borderRadius: 16, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span className="fl-3l" style={{ fontSize: 16, fontWeight: 600, color: WM.ink, lineHeight: 1.25 }}>{p.name}{p.sample && !p.core && <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 600, color: WM.honey2, background: WM.honeyT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>sample</span>}{p.by && <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>{'from ' + p.by}</span>}{p.shared && !p.by && <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 600, color: WM.olive2, background: WM.oliveT, borderRadius: 8, padding: '1px 6px', verticalAlign: 2 }}>shared</span>}</span>
               <span className="fl-wrap" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}><IntakeAmt base={p.n} />{productSub(p) ? ' · ' + productSub(p) : ''}</span>
@@ -10081,9 +10127,9 @@ function FillGaps({ intake }) {
   );
 }
 // opens: a tap opens the food's page rather than adding it. onEdit: a pencil, to change it first
-function FoodRow({ f, onAdd, sub, pic, opens, onEdit }) {
+function FoodRow({ f, onAdd, sub, pic, opens, onEdit, label, disabled }) {
   const row = (
-    <button type="button" onClick={onAdd} style={{ ...wBtn, ...(onEdit ? { flex: 1, minWidth: 0 } : {}), minHeight: 62, padding: '8px 8px 8px 10px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
+    <button type="button" onClick={onAdd} aria-label={label} disabled={disabled} style={{ ...wBtn, ...(onEdit ? { flex: 1, minWidth: 0 } : {}), minHeight: 62, padding: '8px 8px 8px 10px', borderRadius: 14, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink }}>
       <DishPic name={f.name} photo={pic && pic.t ? pic : null} size={40} />
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span className="fl-3l" style={{ fontSize: 16, fontWeight: 600, lineHeight: 1.25 }}>{f.name}</span>
@@ -11083,46 +11129,83 @@ function IntakeSetEditor({ intake, set, onClose, onShare }) {
   );
 }
 
-// ── Your Meals: saved meals and what you eat most, each one opens to its items ──
-function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
-  const saved = (intake.saved || []).map(m => ({ key: 'm:' + m.id, kind: 'meal', name: m.name, slot: m.slot, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
-  const most = intakeMostEaten(intake, 10);
-  const [tab, setTab] = React.useState(saved.length || !most.length ? 'saved' : 'most');
-  const [open, setOpen] = React.useState(null);
-  const [all, setAll] = React.useState(false);
-  if (!saved.length && !most.length) return null;
-  const list = tab === 'saved' ? saved : most;
-  const shown = all ? list : list.slice(0, 4);
-  const pick = (k) => { setTab(k); setOpen(null); setAll(false); };
-  const slotFor = (m) => SLOT[m.slot] ? m.slot : slotForNow();
+// ── Your Food: saved items, what you eat most, and saved meals ──
+// A card on Intake, shut until it's tapped, with the first five of each. Its arrow opens the full lists.
+const FOOD_TABS = [['items', 'Saved Items'], ['most', 'Most Eaten Items'], ['meals', 'Saved Meals']];
+function FoodTabs({ tab, onTab }) {
   return (
-    <section style={{ margin: '0 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-        <span style={{ fontFamily: WM_SANS, fontSize: 17, fontWeight: 700 }}>Your Meals</span>
-        <span style={{ fontSize: 14, color: WM.ink3 }}>{tab === 'saved' ? saved.length + ' saved' : 'from your log'}</span>
+    <div role="tablist" aria-label="Your Food" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr)', gap: 3, padding: 4, background: WM.peach2, borderRadius: 16 }}>
+      {FOOD_TABS.map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => onTab(k)} style={{ ...wBtn, minWidth: 0, minHeight: 48, borderRadius: 13, padding: '4px 2px', background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.ink : WM.ink2, fontSize: 14, lineHeight: 1.2, fontWeight: tab === k ? 700 : 600, textAlign: 'center', boxShadow: tab === k ? '0 1px 5px rgba(42,27,16,.14)' : 'none' }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+const foodNote = (text) => <div style={{ padding: '12px 4px', fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{text}</div>;
+// what you eat most, one tap each. onAdd(food) gives back a promise: false if it wasn't added
+function MostEatenList({ intake, max, to, onAdd, disabled }) {
+  const [list, hold] = useSteady(intake, () => intakeMostEatenItems(intake), '');
+  const picOf = intakePicFinder(intake);
+  if (!list.length) return foodNote('Nothing yet. Foods you log two times or more show up here.');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {list.slice(0, max || 100).map(f => <FoodRow key={f.key} f={f} pic={f.photo || picOf(f)} disabled={disabled} label={'Add ' + f.name + ' to ' + to + '. Had ' + f.count + ' times lately'} sub={'Had ' + f.count + ' times lately' + (srcShort(f.src) ? ' · ' + srcShort(f.src) : '')} onAdd={() => hold(onAdd(f))} />)}
+    </div>
+  );
+}
+function IntakeYourFood({ intake, state, onState, back, onAll, onAdd, adding, isToday }) {
+  const { open, tab } = state, box = React.useRef(null), arrow = React.useRef(null);
+  const [meal, setMeal] = React.useState(null); // the saved meal opened to its foods
+  const { list: items, hold, how, setHow } = useItemList(intake, open);
+  React.useEffect(() => { if (!back.current) return; back.current = false; if (arrow.current) arrow.current.focus({ preventScroll: true }); if (box.current) box.current.scrollIntoView({ block: open ? 'start' : 'center' }); }, []);
+  const saved = (intake.saved || []).map(m => ({ key: 'm:' + m.id, kind: 'meal', name: m.name, slot: m.slot, items: (m.items || []).map(it => ({ name: it.name, qty: Number(it.qty) || 1, base: it.base || {}, src: it.src || null })) }));
+  const meals = saved.slice(0, 5), most = tab === 'most' ? intakeMostEatenItems(intake).length : 0;
+  const now = isToday ? slotForNow() : 'lunch', to = SLOT[now].label.toLowerCase() + (isToday ? '' : ' that day');
+  const slotFor = (m) => SLOT[m.slot] ? m.slot : slotForNow();
+  const addFood = (f) => onAdd(now, { key: f.key || 'p:' + f.item, name: f.name, items: [{ name: f.name, qty: 1, base: f.base, src: f.src, ...(f.item ? { item: f.item, photo: f.photo } : {}) }] });
+  const line = items.length + (items.length === 1 ? ' item' : ' items') + ', ' + (saved.length ? saved.length + (saved.length === 1 ? ' saved meal' : ' saved meals') : 'no saved meals yet');
+  const total = tab === 'items' ? items.length : tab === 'most' ? most : saved.length;
+  return (
+    <section ref={box} aria-label="Your Food" style={{ margin: '14px 16px 18px', background: WM.card, borderRadius: 24, boxShadow: 'inset 0 0 0 1px ' + WM.line, color: WM.ink, fontFamily: WM_SANS }}>
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <h2 style={{ margin: 0, flex: 1, minWidth: 0 }}>
+          <button type="button" onClick={() => onState(f => ({ ...f, open: !f.open }))} aria-expanded={open} aria-label={'Your Food: ' + line + '. ' + (open ? 'Hide' : 'Show')} style={{ ...wBtn, width: '100%', minHeight: 96, padding: '14px 8px 14px 16px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
+            <span style={{ width: 'clamp(40px, 15vw, 60px)', aspectRatio: '1', borderRadius: '50%', background: WM.oliveT, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.box} size={25} c={WM.olive2} sw={1.7} /></span>
+            <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={{ fontFamily: WM_SERIF, fontSize: 'clamp(24px, 6.9vw, 29px)', fontWeight: 700, lineHeight: 1.05 }}>Your Food</span>
+              <span className="fl-2l" style={{ fontSize: 15, fontWeight: 400, lineHeight: 1.35, color: WM.ink2 }}>{line}</span>
+            </span>
+            <span style={{ width: 36, height: 36, borderRadius: 18, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><FlChev open={open} size={16} c={WM.clay2} sw={2.2} /></span>
+          </button>
+        </h2>
+        <button ref={arrow} type="button" onClick={onAll} aria-label="Open the full list of your food" style={{ ...wBtn, width: 44, height: 44, marginRight: 12, borderRadius: 22, background: WM.clay, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d="M4 10h12M11 5l5 5-5 5" size={19} c={WM.cream} sw={2.2} /></button>
       </div>
-      <div role="tablist" aria-label="Your Meals" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4, padding: 4, background: WM.peach2, borderRadius: 999 }}>
-        {[['saved', 'Saved Meals', IP.bookmark], ['most', 'Most Eaten', IP.star]].map(([k, l, ic]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => pick(k)} style={{ ...wBtn, minHeight: 44, borderRadius: 999, background: tab === k ? WM.card : 'transparent', color: tab === k ? WM.clay2 : WM.ink2, fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}><Ic d={ic} size={14} c={tab === k ? WM.clay2 : WM.ink2} />{l}</button>
-        ))}
-      </div>
-      {!list.length && (
-        <div style={{ padding: '12px 4px', fontSize: 14, color: WM.ink2, lineHeight: 1.5 }}>{tab === 'saved'
-          ? 'No saved meals yet. Open a meal above and tap Save as a meal.'
-          : 'Nothing yet. Meals you have on two or more days show up here.'}</div>
-      )}
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {shown.map((m, i) => {
+      <FlCollapse open={open}><div style={{ padding: '0 14px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <FoodTabs tab={tab} onTab={(k) => { onState(f => ({ ...f, tab: k })); setMeal(null); }} />
+        {tab === 'items' && <React.Fragment>
+          {items.length > 1 && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span style={{ minWidth: 0, fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>{how === 'az' ? 'By name' : 'Last had or saved'}</span>
+            <ItemSort how={how} onChange={setHow} />
+          </div>}
+          {!items.length && foodNote('No saved items yet. Tap the arrow above, then New, to add one.')}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {items.slice(0, 5).map(p => <FoodRow key={p.id} f={intakeItemFood(p)} pic={p.photo} sub={productSub(p) || 'Saved item'} disabled={!!adding} label={'Add ' + p.name + ' to ' + to} onAdd={() => hold(addFood(intakeItemFood(p)))} />)}
+          </div>
+        </React.Fragment>}
+        {tab === 'most' && <MostEatenList intake={intake} max={5} to={to} disabled={!!adding} onAdd={addFood} />}
+        {tab === 'meals' && !meals.length && foodNote('No saved meals yet. Open a meal above and tap Save as a meal.')}
+        {tab === 'meals' && <div style={{ display: 'flex', flexDirection: 'column' }}>
+        {meals.map((m, i) => {
           const s = SLOT[m.slot] || SLOT.lunch;
-          const on = open === m.key;
+          const on = meal === m.key;
           const tot = intakeMealBase(m.items);
           const sl = slotFor(m);
           const busy = adding === m.key + sl;
-          const sub = m.items.length + ' item' + (m.items.length === 1 ? '' : 's') + ' · ' + (tot[INTAKE_MK] != null ? intakeMainAmt(tot[INTAKE_MK], INTAKE_MK) : fmtInt(tot.kcal || 0) + ' kcal') + (tab === 'most' ? ' · had ' + m.count + ' times' : (SLOT[m.slot] ? ' · usually ' + s.label.toLowerCase() : ''));
+          const sub = m.items.length + ' item' + (m.items.length === 1 ? '' : 's') + ' · ' + (tot[INTAKE_MK] != null ? intakeMainAmt(tot[INTAKE_MK], INTAKE_MK) : fmtInt(tot.kcal || 0) + ' kcal') + (SLOT[m.slot] ? ' · usually ' + s.label.toLowerCase() : '');
           return (
             <div key={m.key} style={{ borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
-              <button onClick={() => setOpen(on ? null : m.key)} aria-expanded={on} style={{ ...wBtn, width: '100%', minHeight: 56, padding: '6px 2px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
-                <span style={{ width: 36, height: 36, borderRadius: 18, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={tab === 'saved' ? IP.bookmark : IP[s.icon]} size={16} c={s.ink} /></span>
+              <button onClick={() => setMeal(on ? null : m.key)} aria-expanded={on} style={{ ...wBtn, width: '100%', minHeight: 56, padding: '6px 2px', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}>
+                <span style={{ width: 36, height: 36, borderRadius: 18, background: s.tint, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Ic d={IP.bookmark} size={16} c={s.ink} /></span>
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span className="fl-2l" style={{ fontSize: 14, fontWeight: 600, color: WM.ink, lineHeight: 1.3 }}>{m.name}</span>
                   <span className="fl-2l" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>{sub}</span>
@@ -11146,9 +11229,49 @@ function IntakeYourMeals({ intake, onAdd, adding, isToday }) {
             </div>
           );
         })}
-      </div>
-      {list.length > 4 && <button onClick={() => setAll(a => !a)} style={{ ...wBtn, minHeight: 44, fontSize: 14, fontWeight: 600, color: WM.clay2 }}>{all ? 'Show fewer' : 'Show all ' + list.length}</button>}
+      </div>}
+        {total > 0 && tab !== 'meals' && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}>{'A tap adds one serving to ' + to + '.'}</span>}
+        {total > 5 && <button type="button" onClick={onAll} style={{ ...wBtn, minHeight: 44, fontSize: 15, fontWeight: 700, color: WM.clay2 }}>{'See all ' + total + (tab === 'meals' ? ' meals' : ' items')}</button>}
+      </div></FlCollapse>
     </section>
+  );
+}
+// The full lists, as Log has them: pick the meal, then tap a food. Items can be made, changed and removed here.
+function FoodsScreen({ intake, day, isToday, tab, onTab, onAdd, adding, onClose }) {
+  useBackStep(onClose, true, 1);
+  const [slot, setSlot] = React.useState(isToday ? slotForNow() : 'lunch');
+  const [sheet, setSheet] = React.useState(null); // { p }: an item being made or changed
+  const [msg, setMsg] = React.useState(null), body = React.useRef(null);
+  const say = (m) => { setMsg(m); if (body.current) body.current.scrollTop = 0; };
+  const add = async (u) => {
+    if (adding) return false;
+    setMsg(null); flHaptic('light');
+    const ok = await onAdd(slot, u);
+    if (!ok) { if (intake.clearError) intake.clearError(); say({ bad: true, t: u.name + ' wasn’t added. Check your connection and try again.' }); }
+    return ok;
+  };
+  const addFood = (f) => add({ key: f.key || 'p:' + f.item, name: f.name, items: [{ name: f.name, qty: 1, base: f.base, src: f.src, ...(f.item ? { item: f.item, photo: f.photo } : {}) }] });
+  const saveItem = async (prod, andAdd) => {
+    const p = await intake.saveProduct(prod);
+    setSheet(null);
+    if (!p) { if (intake.clearError) intake.clearError(); say({ bad: true, t: 'Not saved. Check your connection. You can keep up to ' + INTAKE_MAX_PRODUCTS + ' items, so you may need to remove a few you no longer use.' }); return; }
+    if (andAdd && await addFood(intakeItemFood(p))) return;
+    if (!andAdd) say({ t: '“' + p.name + '” is saved under Items.' });
+  };
+  return (
+    <div className="fl" style={{ height: '100%', position: 'relative', display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+      {sheet && <ProductEditor product={sheet.p} back="Back to your food" uid={intake.uid} photosOk={intake.productPhotosOk} canShare={intake.productsShared} onClose={() => setSheet(null)} onSave={saveItem} onDelete={sheet.p && sheet.p.id && !sheet.p.by ? async (p) => { setSheet(null); await intake.deleteProduct(p); } : null} />}
+      <WTop onBack={onClose} title="Your Food" backLabel="Back to Intake" />
+      <div ref={body} style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 96px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <span style={{ fontSize: 15, fontWeight: 600, color: WM.ink2 }}>{'Add to' + (isToday ? '' : ' ' + dayLabel(day))}</span>
+        <MealPick value={slot} onChange={setSlot} label="Meal to add to" />
+        {msg && (msg.bad ? <AlertBox>{msg.t}</AlertBox> : <div role="status" style={{ padding: '11px 14px', borderRadius: 12, background: WM.okT, color: WM.okInk, fontSize: 15, fontWeight: 600, lineHeight: 1.4 }}>{msg.t}</div>)}
+        <FoodTabs tab={tab} onTab={(k) => { setMsg(null); onTab(k); }} />
+        {tab === 'items' && <ProductsList intake={intake} onAdd={addFood} onEdit={(p) => setSheet({ p })} onNew={() => setSheet({ p: null })} />}
+        {tab === 'most' && <MostEatenList intake={intake} to={SLOT[slot].label.toLowerCase()} onAdd={addFood} />}
+        {tab === 'meals' && <SavedMealsList intake={intake} onUse={(m) => add({ key: 'm:' + m.id, name: m.name, items: (m.items || []).map(it => ({ ...it, qty: Number(it.qty) || 1 })) })} />}
+      </div>
+    </div>
   );
 }
 
@@ -11976,7 +12099,7 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
           <Ic d={IP[NUT[x.k].icon] || IP.leaf} size={16} c={x.st.color} sw={1.8} />
           <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: on ? 600 : 400, color: WM.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}{fromSupp > 1e-6 && <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 14, fontWeight: 600, color: WM.olive2 }}><Ic d={IP.capsule} size={11} c={WM.olive2} sw={2} />{alone ? 'Supplements only' : fmtAmt(fromSupp, x.k) + u + ' from supplements'}</span>}{fromSupp > 0 && suppOver({ [x.k]: fromSupp }, x.k) && <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: WM.rose }}>{'Over Singapore’s ' + hsaAmt(x.k) + ' limit'}</span>}</span>
           <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 14, color: x.st.ink }}>{(x.st.state === 'met' || x.st.state === 'over') && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{amt}</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontFamily: WM_MONO, fontSize: 14, color: x.st.ink }}>{x.st.state === 'over' ? <OverMark size={18} /> : x.st.state === 'met' && <Ic d={x.st.icon} size={12} c={x.st.color} sw={2.6} />}{amt}</span>
             <span style={{ fontSize: 14, color: WM.ink3 }}>{goal}</span>
           </span>
           <FlChev open={on} size={11} c={WM.ink3} sw={2} />
@@ -13007,7 +13130,10 @@ function IntakeHomeCard({ intake, onOpen, onGoals, nudge, inSection, noTap }) {
     <div style={{ padding: inSection ? '16px 0 0' : '22px 22px 0' }}>
       <div className={flashK === 'card' ? 'fl-glow' : undefined} style={{ background: fluidMain ? WM.sky : WM.peach, borderRadius: 24, overflow: 'hidden', color: WM.ink, fontFamily: WM_SANS }}>
         <button onClick={onOpen} style={{ ...wBtn, width: '100%', display: 'flex', alignItems: 'center', gap: 14, padding: 14, textAlign: 'left', color: WM.ink }}>
-          <WRing size={60} r={25} stroke={5} frac={eaten / target} color={ringColor} track={fluidMain ? WM.skyTrack : WM.track}><Ic d={fluidMain ? IP.drop : IP.bowl} size={22} c={ringColor} sw={1.6} /></WRing>
+          <span style={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
+            <WRing size={60} r={25} stroke={5} frac={eaten / target} color={ringColor} track={fluidMain ? WM.skyTrack : WM.track}><Ic d={fluidMain ? IP.drop : IP.bowl} size={22} c={ringColor} sw={1.6} /></WRing>
+            {left < 0 && mg.type !== 'min' && <OverMark size={24} ring={fluidMain ? WM.sky : WM.peach} className="fl-pop" style={{ position: 'absolute', top: -5, right: -7 }} />}
+          </span>
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {intakeKicker('Today’s intake', WM.clay2)}
             <span style={{ fontFamily: WM_SANS, fontSize: 18, fontWeight: 700, lineHeight: 1.05 }}>{left >= 0 ? <React.Fragment><FlNum value={left} format={v => fmtAmt(v, mk)} />{' ' + mu + ' to go'}</React.Fragment> : mg.type === 'min' ? NUT[mk].label + ' goal met' : fmtAmt(-left, mk) + ' ' + mu + ' over'}</span>
@@ -15047,7 +15173,7 @@ function DishNumbers({ intake, initial, current, onPick, onEdit, shareNote }) {
   );
 }
 
-Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourMeals, intakeMostEaten, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeGlance, IntakeGlanceCard, intakeBumpUsage, intakeFavourites, intakeUsage, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, QtyStep, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
+Object.assign(window, { AddMeal, takeSuppLink, useNotifications, NotifBell, NotifPing, NotifInbox, VisitInviteScreen, visitInviteData, ListInvitePicker, fetchListMates, PlaceGallery, placeGalleryPhotos, MealPhotoViewer, PhotoViewerHost, viewPhotos, urlPhoto, PhotoPeek, MealPhotoThumb, cleanMealPhotos, IntakeYourFood, FoodsScreen, intakeMostEatenItems, IntakeSetInvite, intakeCleanSet, setForShare, goalSetLink, decodeGoalSet, shareGoalSet, friendPreset, goalSetSummary, INTAKE_PENDING_SET, intakeFillFluid, IntakeSearchResults, IntakeGlance, IntakeGlanceCard, intakeBumpUsage, intakeFavourites, intakeUsage, offSearchSG, usdaSearchCached, INTAKE_HISTORY_DAYS, INTAKE_MAX_PRODUCTS, INTAKE_RECENT_DAYS, BarcodeCam, LABEL_SYN, OFF_MAP, PRODUCT_SAMPLES, ProductEditor, ProductsList, intakeProducts, labelColumn, labelUnitFactor, offLookup, offNutrients, parseLabelText, productLabel, productSub, DOWS, DishSearch, dishMatches, BarcodeSheet, draftsOf, draftsSweep, flGo, visitLogged, DishNumbers, FoodRow, FoodSearch, INTAKE_DEFAULTS, IP, Ic, IntakeCalendar, IntakeHomeCard, LogScreen, flLog, sameAgain, IntakePanelHead, IntakeProteinTip, IntakeSetupNeeded, IntakeTab, IntakeGoalsScreen, IntakeSetEditor, NUT_INFO, nutRec, NutWhy, recSummary, goalCtx, applyPreset, goalFromItem, intakeGoals, intakeBodyKg, metGoal, IntakeWeight, MONTHS, NUT, NUTS, PlaceVisits, HadHere, hadHere, TableHero, ScoreSheet, flScore, QuickAdd, RecentFoods, SLOT, SLOTS, SavedMealsList, TRACK_SETS, USDA_MAP, VisitScreen, WAvatar, WBar, WInput, QtyStep, WM, WM_AV, WM_MONO, WM_SANS, WM_SERIF, WPill, WRing, WRound, WSheet, WTop, WeightSpark, addDays, chipSt, dateOf, dayLabel, dayStatus, fmtAmt, fmtInt, fracLabel, intakeDayTotals, intakeKicker, intakeMissingTable, intakeMyFoods, intakeSetKeys, intakeSetName, intakeTarget, isoOf, niceFoodName, placePatchFromVisits, scaleN, slotForNow, sumN, usdaNutrients, usdaSearch, useIntake, useVisits, visitOverall, visitsFor, wBtn, weightChange, weightTrend });
 </script>
 <script type="text/babel">
 // ── photo reading: a photo of your food, or of a label, read by an AI ─────
