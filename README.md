@@ -129,6 +129,12 @@ In By Meals, an open meal with two or more foods has a small Reorder button: dra
 handle, or tap ↑ to move it to the top. The highest food with a photo gives the meal its photo. The
 order is kept per day and meal in your Intake settings (`itemOrder`, the latest 150), so no SQL is needed.
 
+**Your Food**, at the bottom of Intake, starts closed. It has three tabs, five of each: **Saved Items** (the last you had
+or saved first), **Most Eaten Items** (single foods logged two times or more in the days loaded, about the last 45) and
+**Saved Meals**. A tap adds one serving to the meal it is now. The arrow beside its name opens the full lists on a page
+of their own, where you pick the meal, and make, change or remove items. Items sort by **Recent** or **A to Z** there, in
+Log and on a visit; the choice follows your account (`prefs.itemSort`). A list keeps its order while you tap foods in it.
+
 On screen, saved products are called **Items** and kept apart from **Meals**: an item is one food (a
 drink, a bar, a scoop, a dish) logged by the serving, olive with a box icon; a meal is a few foods saved
 together, peach with a bookmark. Log food's tabs include Meals and Items, each with a line saying which is
@@ -332,6 +338,7 @@ them off. The answer and Worth a look always check all of them, on the graph or 
 - Cormorant is for headings of 26 px or more; Hanken Grotesk is for everything else.
 - Terracotta is for actions. On Intake, green is a goal met, dark red is over, orange is on the way, and the
   panel turns blue when fluid is the main goal. A tick or "!" and words always say the same as the colour.
+  The "!" is `OverMark`, on every goal that's over, the main one included.
 - Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
   (`srcShort`). The stored source names haven't changed.
 
@@ -385,7 +392,7 @@ npm run test:e2e
 `tests/e2e/` runs the built app in headless Chromium (Playwright), signed in, against an in-memory
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
-hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), Plan my day (making, ordering, sharing, the link, a friend's copy and Close), the Social tab, notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), Plan my day (making, ordering, sharing, the link, a friend's copy and Close), the Social tab, notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, Your Food and sorting items, the mark for a goal that's over, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.
