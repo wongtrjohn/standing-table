@@ -300,6 +300,7 @@ Promise.all([
   check('N7 then their nutrition, one food a page', seen.every(x => x[0] === 1) && new Set(seen.map(x => x[1])).size === 3 && /Food 3 of 3/.test(await page.innerText()), seen);
   const n = (await mine()).length; await addBtn.click(); await W(1500); const now = (await mine()).slice(n);
   check('N8 all three go in, with what you changed on one only on that one', now.length === 3 && now.map(r => r.name).join() === seen.map(x => x[1]).join() && now[1].n.kcal === 321 && now.filter(r => r.src === 'Yours').length === 1, now.map(r => [r.name, r.src, r.n.kcal]));
+  check('N8b the photo is on the first, and the others say they have none', now[0].photos.length === 1 && now.slice(1).every(r => Array.isArray(r.photos) && !r.photos.length), now.map(r => r.photos));
   const k = await db(() => window.__photoAi.kept.map(({ image, ...x }) => x)[0]);
   check('N9 it learns which one was its own, and what wasn’t there', k.dishes.length === 3 && k.dishes.filter(d => d.said).length === 1 && k.dishes.find(d => d.said).said === 'Chicken rice' && k.wrong.join() === 'Popiah,Kopi', k);
   }),
