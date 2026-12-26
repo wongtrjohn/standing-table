@@ -225,6 +225,10 @@ switching a friend off deletes theirs. Claude has no “look”, so it gets the 
 is a little under what Google's free plan gives. The day starts again when Google's does: 4 pm in Singapore, 3 pm from
 mid-March to early November. A photo the AI couldn't take isn't counted.
 
+**How long it takes:** the function gives the AI 40 seconds in all. For a photo of food, if Google hasn't answered after 20, it's
+asked again to look more quickly. The app stops waiting after 55 seconds and offers Try again; it tries again by itself only
+when the AI said at once that it was busy.
+
 **Changing the AI:** the same page switches between Google (free) and Claude (paid; needs `ANTHROPIC_API_KEY` in the
 same Secrets). `photo_ai.model` names another model of the same company, for when one is retired.
 

@@ -161,6 +161,18 @@ Promise.all([
   check('E7 while it looks, you can type it instead', /Looking at your plate/.test(await shot.innerText()));
   await shot.getByRole('button', { name: 'Type it instead' }).click(); await W(500);
   check('E8 …and you’re in the search box', await pg.evaluate(() => document.activeElement.getAttribute('aria-label')) === 'A dish, a drink or a place' && await shot.count() === 0);
+  // never an answer, or a slow one that came to nothing: it stops, and doesn't start over by itself
+  const asked = async () => (await sent()).length;
+  await db(() => { PHOTO_WAIT.most = 1200; window.__photoReply = () => new Promise(() => {}); }); const a0 = await asked();
+  await snap(again); await W(2600);
+  check('E8a no answer: it stops waiting and says so, with the photo kept', /took too long/.test(await shot.innerText()) && await shot.getByRole('button', { name: 'Try again' }).count() === 1 && await asked() === a0 + 1, await shot.innerText());
+  await say({ ok: false, why: 'busy', wait: 3, slow: true }); await shot.getByRole('button', { name: 'Try again' }).click(); await W(4200);
+  check('E8b the AI was too slow: said at once, and not started over', /took too long/.test(await shot.innerText()) && await asked() === a0 + 2, await shot.innerText());
+  await db(() => { PHOTO_WAIT.most = 55e3; PHOTO_WAIT.slow = 300; window.__photoReply = () => new Promise(r => setTimeout(() => r({ ok: false, why: 'busy', wait: 3 }), 600)); });
+  await shot.getByRole('button', { name: 'Try again' }).click(); await W(4500);
+  check('E8c …the same from a reader that doesn’t say it was slow', /took too long/.test(await shot.innerText()) && await asked() === a0 + 3, await shot.innerText());
+  await db(() => { PHOTO_WAIT.slow = 25e3; }); await say(meal(D('Laksa'))); await shot.getByRole('button', { name: 'Try again' }).click(); await W(1200);
+  check('E8d trying again works', await page.count() === 1); await page.getByRole('button', { name: 'Close' }).click(); await W(400);
   await db(() => { window.__photoAi.running = false; window.__photoAi.owner = false; window.__photoReply = () => ({ ok: false, why: 'off' }); });
   await snap(again); await W(900);
   check('E9 paused while you were at it: said, and gone', /isn’t switched on for you now/.test(await shot.innerText()));

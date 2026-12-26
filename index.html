@@ -15296,19 +15296,27 @@ async function photoRemember(file, dishes, wrong, look) {
     await sb.rpc('photo_ai_remember', { p_photo: url.slice(url.indexOf(',') + 1), p_dishes: dishes, p_wrong: wrong, p_look: look || null });
   } catch (e) {}
 }
+// ms. most: the longest it waits for one answer. slow: one that took longer than this and still came to nothing
+// isn't tried again by itself. again: nor is any once this long has gone by, the wait before it included.
+const PHOTO_WAIT = { most: 55e3, slow: 25e3, again: 65e3 };
 async function photoCall(body) {
+  let t;
   try {
-    const { data, error } = await sb.functions.invoke('read-photo', { body });
+    const late = new Promise(r => { t = setTimeout(() => r(null), PHOTO_WAIT.most); });
+    const got = await Promise.race([sb.functions.invoke('read-photo', { body }), late]);
+    if (!got) return { ok: false, why: 'slow' };
+    const { data, error } = got;
     if (!error) return data && typeof data === 'object' ? data : { ok: false, why: 'failed' };
     const st = error.context && error.context.status;
     return { ok: false, why: st === 404 ? 'setup' : st === 401 ? 'signin' : st ? 'failed' : 'net' };
-  } catch (e) { return { ok: false, why: 'net' }; }
+  } catch (e) { return { ok: false, why: 'net' }; } finally { clearTimeout(t); }
 }
 function photoWhy(r, me, kind) {
   const w = r.why, own = me && me.owner;
   if (w === 'person') return 'You’ve used your ' + ((r.per_person || (me && me.per_person)) || 15) + ' photos. More from ' + photoResets(r.resets || (me && me.resets)) + '.';
   if (w === 'app') return 'Today’s free photos are all used, for everyone. More from ' + photoResets(r.resets || (me && me.resets)) + '.';
   if (w === 'net') return 'It couldn’t be sent. The photo is still here: check your connection, then try again.';
+  if (w === 'slow') return 'The AI took too long, so it was stopped. The photo is still here: try again.';
   if (w === 'nothing') return kind === 'label' ? 'No nutrition table found in that photo. Go closer, hold the pack flat, and keep glare off it.' : 'No food found in that photo. Try one from closer, in better light.';
   if (w === 'blocked') return 'The AI wouldn’t read that photo. Try another one.';
   if (w === 'photo') return 'That photo can’t be used. Try another one.';
@@ -15319,24 +15327,25 @@ function photoWhy(r, me, kind) {
   if (w === 'key' || w === 'model' || w === 'setup') return own ? 'It isn’t set up right yet. See your account → Photo reading → Check it’s working.' : 'Photo reading isn’t working right now. It isn’t your photo.';
   return 'That didn’t work. Try again.';
 }
-const PHOTO_AGAIN = ['net', 'busy', 'failed', 'key', 'model', 'setup'];
+const PHOTO_AGAIN = ['net', 'slow', 'busy', 'failed', 'key', 'model', 'setup'];
 // one photo at a time: st.p is idle, reading, wait (busy; it tries again by itself), bad or done
 function usePhotoRead(kind, uid, onDone, more) {
   const [st, setSt] = React.useState({ p: 'idle' });
   const turn = React.useRef(0), shot = React.useRef(null), timer = React.useRef(null), done = React.useRef(onDone); done.current = onDone;
   const quiet = () => { turn.current++; clearTimeout(timer.current); };
   React.useEffect(() => quiet, []);
-  const go = async (tries) => {
+  const go = async (tries, from) => {
     quiet();
-    const mine = turn.current;
+    const mine = turn.current, at = Date.now(), since = from || at;
     setSt({ p: 'reading' });
     const r = await photoAsk(kind, shot.current, uid, more && more());
     if (turn.current !== mine) return;
     if (r.ok && r[kind]) { flHaptic('success'); setSt({ p: 'done' }); done.current(r[kind], r); return; }
-    if (r.why === 'busy' && tries < 2) {
-      const s = Math.min(70, Math.max(3, Number(r.wait) || 20));
+    if (r.why === 'busy' && (r.slow || Date.now() - at > PHOTO_WAIT.slow)) { setSt({ p: 'bad', r: { ...r, why: 'slow' } }); return; }
+    const s = Math.min(70, Math.max(3, Number(r.wait) || 20));
+    if (r.why === 'busy' && tries < 2 && Date.now() - since + s * 1000 <= PHOTO_WAIT.again) {
       setSt({ p: 'wait', until: Date.now() + s * 1000 });
-      timer.current = setTimeout(() => go(tries + 1), s * 1000);
+      timer.current = setTimeout(() => go(tries + 1, since), s * 1000);
       return;
     }
     setSt({ p: 'bad', r });
@@ -15381,7 +15390,7 @@ function PhotoBusy({ st, kind }) {
       <span aria-hidden="true" className="fl-photo-dots" style={{ display: 'flex', gap: 5, flexShrink: 0 }}>{[0, 1, 2].map(i => <span key={i} style={{ width: 9, height: 9, borderRadius: 5, background: WM.clay, animationDelay: i * 0.18 + 's' }} />)}</span>
       <span style={{ flex: 1, minWidth: 0, fontSize: 16, lineHeight: 1.4 }}>
         <strong role="status" style={{ display: 'block' }}>{wait ? 'The AI is busy.' : kind === 'label' ? 'Reading the label…' : 'Looking at your plate…'}</strong>
-        {(wait || long) && <span style={{ color: WM.ink2, fontSize: 15 }}>{wait ? 'Trying again in ' + left + (left === 1 ? ' second…' : ' seconds…') : 'Still going. It can take up to 40 seconds.'}</span>}
+        {(wait || long) && <span style={{ color: WM.ink2, fontSize: 15 }}>{wait ? 'Trying again in ' + left + (left === 1 ? ' second…' : ' seconds…') : 'Still going. If there’s no answer within a minute, it stops.'}</span>}
       </span>
     </div>
   );

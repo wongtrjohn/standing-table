@@ -26,17 +26,20 @@
 //        dishes?: 'one name a line', usual?: 'foods they often log, one a line', at?: 'Breakfast' }
 //      { kind: 'check' } for the owner: is the key there, and does the AI's service accept it?
 // Out: { ok: true, left, resets, meal | label, learns?, look? } or { ok: false, why, … }, why being one of
-//      signin no off agree person app busy  (from the database; busy has wait, in seconds)
+//      signin no off agree person app busy  (from the database; busy has wait, in seconds, and
+//      slow: true if the AI never answered, so the app doesn't just start over)
 //      key model blocked nothing failed photo setup
 
 const MODELS = { google: "gemini-3.5-flash-lite", claude: "claude-haiku-5-5" }; // unless photo_ai.model names another
 // Changing LOOK makes old looks useless: run  update photo_ai_memory set look = null;  in the SQL editor too.
 const LOOK = "gemini-embedding-2", LOOK_SIZE = 768;
 const MAX_IMAGE = 4_000_000; // base64 letters: about 3 MB of photo; the app sends well under 1
-const PATIENCE = 40_000; // ms to wait for the AI
+const PATIENCE = 40_000; // ms to wait for the AI, in all
+const FIRST_LOOK = 20_000; // for food, how much of that it may spend thinking it over; then a quicker look gets the rest
 
 type Json = Record<string, unknown>;
-type Answer = { got: Json } | { why: string; wait?: number };
+type Answer = { got: Json } | { why: string; wait?: number; slow?: boolean };
+const SLOW: Answer = { why: "busy", wait: 20, slow: true };
 type Dish = { name: string; said?: string };
 type Memory = { learns: boolean; photos: { image: string; dishes: Dish[]; wrong: string[] }[]; fixes: { said: string; name: string; times: number }[] };
 type Ask = { kind: "meal" | "label"; type: string; image: string; dishes: string; usual: string; at: string; model: string; memory: Memory };
@@ -118,20 +121,32 @@ function pieces(a: Ask): Piece[] {
 // ── Google (Gemini) ──────────────────────────────────────────────────────
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/models/";
 async function google(a: Ask, key: string): Promise<Answer> {
-  // how it should look and think; left out if this model doesn't take them
-  const extras = [{ mediaResolution: "MEDIA_RESOLUTION_HIGH", thinkingConfig: { thinkingLevel: a.kind === "label" ? "LOW" : "MEDIUM" } }, {}];
-  for (const extra of extras) {
-    const r = await fetch(GOOGLE + encodeURIComponent(a.model) + ":generateContent", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.timeout(PATIENCE),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: RULES[a.kind] }] },
-        contents: [{ role: "user", parts: pieces(a).map((p) => ("image" in p ? { inlineData: { mimeType: p.type, data: p.image } } : p)) }],
-        generationConfig: { responseMimeType: "application/json", responseJsonSchema: SHAPES[a.kind], maxOutputTokens: 16384, ...extra },
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
+  // how it should look and think, and for how long; how is left out if this model doesn't take it
+  const till = Date.now() + PATIENCE, think = (thinkingLevel: string) => ({ mediaResolution: "MEDIA_RESOLUTION_HIGH", thinkingConfig: { thinkingLevel } });
+  const looks: { extra: Json; ms: number }[] = [...(a.kind === "meal" ? [{ extra: think("MEDIUM"), ms: FIRST_LOOK }] : []), { extra: think("LOW"), ms: PATIENCE }, { extra: {}, ms: PATIENCE }];
+  let slow = false;
+  for (const { extra, ms } of looks) {
+    const left = Math.min(ms, till - Date.now());
+    if (left < 1000) break;
+    let r: Response, j;
+    try {
+      r = await fetch(GOOGLE + encodeURIComponent(a.model) + ":generateContent", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        signal: AbortSignal.timeout(left),
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: RULES[a.kind] }] },
+          contents: [{ role: "user", parts: pieces(a).map((p) => ("image" in p ? { inlineData: { mimeType: p.type, data: p.image } } : p)) }],
+          generationConfig: { responseMimeType: "application/json", responseJsonSchema: SHAPES[a.kind], maxOutputTokens: 16384, ...extra },
+        }),
+      });
+      j = await r.json().catch((e) => { if (e?.name === "TimeoutError") throw e; return {}; });
+    } catch (e) {
+      if ((e as Error)?.name !== "TimeoutError") throw e;
+      console.error("google took over", Math.round(left / 1000), "s");
+      slow = true;
+      continue;
+    }
     if (r.ok) {
       const c = j.candidates?.[0];
       const text = (c?.content?.parts ?? []).filter((p: Json) => !p.thought && typeof p.text === "string").map((p: Json) => p.text).join("");
@@ -151,7 +166,7 @@ async function google(a: Ask, key: string): Promise<Answer> {
     if (r.status >= 500) return { why: "busy", wait: 20 };
     if (r.status !== 400) return { why: "failed" };
   }
-  return { why: "failed" };
+  return slow ? SLOW : { why: "failed" };
 }
 
 // The photo's look, for finding ones like it. It takes JPEG and PNG. Without it the photo is read all the same.
@@ -161,7 +176,7 @@ async function lookOf(type: string, image: string, key: string): Promise<number[
     const r = await fetch(GOOGLE + LOOK + ":embedContent", {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key },
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(4_000),
       body: JSON.stringify({ content: { parts: [{ inlineData: { mimeType: type, data: image } }] }, outputDimensionality: LOOK_SIZE }),
     });
     const j = await r.json().catch(() => ({})), v = j.embedding?.values;
@@ -200,7 +215,7 @@ async function claude(a: Ask, key: string): Promise<Answer> {
     }
     return parsed(m.content.map((b) => (b.type === "text" ? b.text : "")).join(""));
   } catch (e) {
-    if (e instanceof Anthropic.APIConnectionTimeoutError) return { why: "busy", wait: 20 };
+    if (e instanceof Anthropic.APIConnectionTimeoutError) return SLOW;
     if (e instanceof Anthropic.APIError) {
       console.error("claude", e.status, String(e.message).slice(0, 300));
       if (e.status === 401 || e.status === 402 || e.status === 403) return { why: "key" };
@@ -353,7 +368,7 @@ async function handle(req: Request): Promise<Json> {
   } catch (e) {
     const slow = e instanceof DOMException && e.name === "TimeoutError";
     console.error(engine, slow ? "took too long" : "couldn't be reached", slow ? "" : String((e as Error)?.name));
-    a = { why: "busy", wait: 20 };
+    a = slow ? SLOW : { why: "busy", wait: 20 };
   }
   if ("got" in a) {
     const out = b.kind === "meal" ? tidyMeal(a.got, memory.fixes) : tidyLabel(a.got);
