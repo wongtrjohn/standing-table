@@ -56,7 +56,7 @@ const RULES = {
     "Laksa gravy is orange and creamy with thick bee hoon; mee siam thin bee hoon in a thin, reddish gravy; mee rebus yellow mee in thick brown gravy; curry noodles have potato or chicken pieces. " +
     "Hokkien mee is pale and wet with prawns; char kway teow dark and dry. Fish soup is clear or milky with slices or fried chunks of fish; fishball noodles have round, white, smooth balls. " +
     "If one of the names in the list you're given is clearly that dish, use that name exactly, the version that matches (dry or soup, which meat). If none is, use the dish's own plain name; never stretch to a name on the list that is only close. " +
-    "others: up to 3 other dishes it could well be, likeliest first, from the list where possible, such as the version with soup or the one with another meat. " +
+    "others: 6 more names for the person to tick from, likeliest first, from the list where possible. For a plate or table with several foods on it, first the separate foods you can see that aren't in dishes already (each meat, vegetable, egg, side). Then other dishes it could well be, such as the version with soup or the one with another meat. Fewer if there's nothing else likely. " +
     "drink: true for a drink. You can't see sugar, so name the usual sweetened one. " +
     "portion: how much of one usual serving is in the photo: 0.5, 1, 1.5, 2 or 3. " +
     "pieces: how many, for food counted in pieces (sticks of satay, dumplings, slices of toast, eggs), else 0. " +
@@ -239,7 +239,7 @@ function tidyMeal(g: Json, fixes: Memory["fixes"]) {
     const name = line(d?.name, 100);
     return {
       name,
-      others: [...new Set(fixes.filter((f) => same(f.said, name)).map((f) => f.name).slice(0, 2).concat(list(d?.others).map((x) => line(x, 100))).filter((x) => x && !same(x, name)))].slice(0, 4),
+      others: [...new Set(fixes.filter((f) => same(f.said, name)).map((f) => f.name).slice(0, 2).concat(list(d?.others).map((x) => line(x, 100))).filter((x) => x && !same(x, name)))].slice(0, 6),
       drink: d?.drink === true,
       portion: Math.round(between(d?.portion, 0.25, 6, 1) * 4) / 4,
       pieces: Math.round(between(d?.pieces, 0, 60, 0)),

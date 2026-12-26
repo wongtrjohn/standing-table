@@ -30,8 +30,8 @@ const steps = exports.steps = (pg) => {
     addMeal: async (m) => { const a = pg.getByRole('region', { name: 'Add a meal' }), b = a.getByRole('button', { name: 'Add a meal' }); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } if (m) { await a.getByRole('radio', { name: new RegExp('^' + m) }).click(); await W(500); } },
     done: async (ms) => { await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(ms || 600); },
     find: () => pg.getByLabel('A dish, a drink or a place'),
-    // a food that isn't yours yet opens its page first: add it, saving it as an item (as it starts) or not
-    addPage: async (keep) => { const d = pg.getByRole('dialog', { name: 'Add a food' }); if (keep === false) await d.getByRole('switch', { name: 'Save as an item' }).click(); await d.getByRole('button', { name: /^Add to / }).click(); await W(900); },
+    // a food that isn't yours yet opens its page first: add it, saving it as an item or not when it asks (it doesn't for one with no numbers)
+    addPage: async (keep) => { const d = pg.getByRole('dialog', { name: 'Add a food' }); await d.getByRole('button', { name: /^Add to / }).click(); await W(400); const a = pg.getByRole('dialog', { name: 'Save it as an item too?' }); if (await a.count()) await a.getByRole('button', { name: keep === false ? 'Just add it this once' : 'Add and save as an item' }).click(); await W(900); },
   };
   return s;
 };
