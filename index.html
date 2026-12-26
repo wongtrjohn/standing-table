@@ -8181,8 +8181,8 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
   };
   const addOne = (it) => add(it, { name: it.name });
   const useSaved = (m) => add((m.items || []).map(it => ({ ...it })), { name: m.name, origin: 'm:' + m.id });
-  // Something that isn't yours yet opens its own page first: its name, numbers and pack label, and
-  // "Save as an item" at the bottom, on. What's already yours still goes in with one tap.
+  // Something that isn't yours yet opens its own page first: its name, numbers and pack label. Its Add
+  // asks whether to save it as an item too. What's already yours still goes in with one tap.
   const openAdd = (it, more) => {
     window.dispatchEvent(new CustomEvent('fl-say', { detail: null })); // an Undo from before would sit over its button
     const d = it.origin && /^sg:/.test(it.origin) ? SG_ALL.find(x => 'sg:' + x.id === it.origin) : null;
@@ -9645,7 +9645,7 @@ function SuppDay({ intake, day, foodT, onShare }) {
 
 // ── the product editor ───────────────────────────────────────────────────
 // adding: the same page for a food you're logging now: { to: 'lunch', withPhoto, onAdd({ out, qty, keep }) }.
-// A pasted label fills the numbers as you paste, and "Save as an item" at the bottom starts on.
+// A pasted label fills the numbers as you paste, and Add asks whether to save it as an item too.
 function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, photosOk, noAdd, supp, adding, back }) {
   const dlg = React.useRef(null);
   useDialog(dlg, onClose, 4);
@@ -9678,7 +9678,7 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   const nFound = parsed ? Object.keys(parsed.rows).length : 0;
   const useCol = col != null ? col : (parsed && parsed.cols === 2 ? 1 : 0);
   const preview = parsed ? labelColumn(parsed, useCol) : {};
-  const [qty, setQty] = React.useState(1), [keep, setKeep] = React.useState(true);
+  const [qty, setQty] = React.useState(1), [ask, setAsk] = React.useState(false);
   const beforePaste = React.useRef(null); // the numbers before this label, so a second paste doesn't leave bits of the first
   React.useEffect(() => {
     if (!adding) return;
@@ -9735,14 +9735,15 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
   Object.keys(vals).forEach(k => { const v = parseFloat(vals[k]); if (NUT[k] && isFinite(v) && v >= 0 && v <= 100000) n[k] = v; });
   const hasNums = Object.keys(n).some(k => n[k] != null);
   const ok = name.trim() && (supp || adding || hasNums) && !photoBusy; // a supplement may list no calories, a medicine nothing; a food can be logged by name alone
-  const save = (andAdd) => {
+  // keep: adding only, whether it's saved as an item too
+  const save = (andAdd, keep) => {
     if (!ok) return;
     savedRef.current = true;
     const out = { shared: canShare ? shared : false, id: copy || !p0.id ? 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : p0.id, name: name.trim().slice(0, 120), brand: brand.trim().slice(0, 80), serving: serving.trim().slice(0, 80), barcode: barcode.replace(/\D/g, '').slice(0, 14), note: note.trim().slice(0, 1000), n };
     if (p0.sample) out.fromSample = p0.id; else if (p0.fromSample && !p0.by) out.fromSample = p0.fromSample;
     if (supp) { out.med = med; if (med) out.n = {}; }
     out.photo = photo && photo.t ? { id: photo.id, t: photo.t, f: photo.f } : null;
-    if (adding) { adding.onAdd({ out, qty, keep: keep && hasNums, ai: !!(seen && !seen.none) }); return; }
+    if (adding) { adding.onAdd({ out, qty, keep: !!keep && hasNums, ai: !!(seen && !seen.none) }); return; }
     onSave(out, andAdd);
   };
   const card = { background: WM.card, borderRadius: 20, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 };
@@ -9891,11 +9892,8 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
       </div>
       {adding ? (
         <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '6px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button type="button" role="switch" aria-checked={keep} aria-label="Save as an item" onClick={() => setKeep(v => !v)} style={{ ...wBtn, display: 'flex', alignItems: 'center', gap: 12, minHeight: 52, padding: '4px 0', textAlign: 'left', color: WM.ink }}>
-            <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'block', fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>Save as an item</span><span style={{ display: 'block', fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}>{!keep ? 'Logged this once only.' : hasNums ? 'Next time it’s one tap.' : 'Saved once it has at least one number.'}</span></span>
-            <span aria-hidden="true" style={{ width: 48, height: 28, borderRadius: 14, background: keep ? WM.olive : WM.ctl, position: 'relative', flexShrink: 0, transition: 'background .15s' }}><span style={{ position: 'absolute', top: 3, left: keep ? 23 : 3, width: 22, height: 22, borderRadius: 11, background: WM.cream, transition: 'left .15s' }} /></span>
-          </button>
-          <WPill onClick={() => save(true)} disabled={!ok} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.3} />{photoBusy ? 'Getting the photo ready…' : 'Add to ' + adding.to + (n[INTAKE_MK] != null ? ' · ' + intakeMainAmt(n[INTAKE_MK] * qty, INTAKE_MK) : '')}</WPill>
+          {ok && !hasNums && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.4 }}>With no numbers it’s logged this once. Fill in at least one to save it as an item.</span>}
+          <WPill onClick={() => (hasNums ? setAsk(true) : save(true))} disabled={!ok} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.3} />{photoBusy ? 'Getting the photo ready…' : 'Add to ' + adding.to + (n[INTAKE_MK] != null ? ' · ' + intakeMainAmt(n[INTAKE_MK] * qty, INTAKE_MK) : '')}</WPill>
         </div>
       ) : <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))', display: 'flex', gap: 8, alignItems: 'center' }}>
         {onDelete && (p0.id) && <button onClick={() => { if (confirmDel) onDelete(p0); else setConfirmDel(true); }} aria-label={confirmDel ? 'Tap again to remove this item' : 'Remove this item'} style={{ ...wBtn, minHeight: 46, minWidth: 46, padding: '0 8px', borderRadius: 23, fontSize: 14, fontWeight: 600, color: WM.clay2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{confirmDel ? 'Remove?' : <Ic d={IP.trash} size={17} c={WM.ink3} />}</button>}
@@ -9903,6 +9901,15 @@ function ProductEditor({ product, onSave, onDelete, onClose, canShare, uid, phot
         {noAdd ? <WPill onClick={() => save(false)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={supp ? IP.lock : IP.box} size={16} c={WM.cream} sw={2} />{supp ? 'Save' : 'Save item'}</WPill>
           : <WPill onClick={() => save(true)} disabled={!ok} style={{ flex: 1, fontSize: 14.5 }}><Ic d={IP.plus} size={16} c={WM.cream} sw={2.2} />Save & add 1</WPill>}
       </div>}
+      {ask && (
+        <WSheet title="Save it as an item too?" onClose={() => setAsk(false)} fixed>
+          <p style={{ margin: '0 0 16px', fontSize: 16, lineHeight: 1.5, color: WM.ink2 }}><strong className="fl-wrap" style={{ color: WM.ink }}>{name.trim()}</strong>{' goes in your ' + adding.to + ' either way. Saved, it’s also under Items, so next time it’s one tap.'}</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <WPill onClick={() => save(true, true)} style={{ width: '100%' }}><Ic d={IP.box} size={17} c={WM.cream} sw={2} />Add and save as an item</WPill>
+            <WPill kind="ghost" onClick={() => save(true, false)} style={{ width: '100%' }}>Just add it this once</WPill>
+          </div>
+        </WSheet>
+      )}
     </div>
   );
 }
@@ -15435,24 +15442,27 @@ function PhotoNotice({ uid, me, onAgreed, onClose }) {
 
 // ── from the AI's words to foods with numbers ─────────────────────────────
 const plateWords = (s) => sgNorm(s).trim().split(' ').filter(w => w && !/^(with|and|the|of|in|a|or|style|fresh|homemade)$/.test(w)).map(w => (w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w));
-// the dish on the Health Promotion Board's list that shares most of its words, if enough of them
-function closestDish(name) {
-  const a = Array.from(new Set(plateWords(name)));
-  let best = null, top = 0;
+// the dishes on the Health Promotion Board's list that share most of its words, the closest first.
+// least: how alike, from 0 to 1
+function closestDishes(name, least) {
+  const a = Array.from(new Set(plateWords(name))), out = [];
   if (a.length) SG_ALL.forEach(d => {
     const b = new Set(plateWords(d.name)), also = plateWords(d.a || '');
     const same = a.filter(w => b.has(w) || also.includes(w)).length;
     if (same < Math.min(2, a.length)) return;
     const s = same / (b.size + a.filter(w => !b.has(w) && !also.includes(w)).length) + (SG_POP_RANK[d.name] != null ? 0.05 : 0);
-    if (s >= 0.5 && s > top) { top = s; best = d; }
+    if (s >= least) out.push({ d, s });
   });
-  return best;
+  return out.sort((x, y) => y.s - x.s).map(x => x.d);
 }
 const plateDish = (d, near) => ({ ...sgDishItem(d), key: 'sg:' + d.id, unit: unitOf(d.p), sub: ['HPB', d.p, near ? 'closest to “' + near + '”' : ''].filter(Boolean).join(' · ') });
 const plateFood = (m, near) => (/^sg:/.test(m.origin || '') ? plateDish(SG_ALL.find(d => 'sg:' + d.id === m.origin), near) : { ...m, key: 'my:' + (m.item || foodKey(m.name)) });
 const AI_EST = 'AI estimate', AI_LABEL = 'Label, read by AI';
-// up to four foods it could be, the likeliest first, and the AI's own guess when none has its exact name
-function plateOptions(ai, intake) {
+const PLATE_MOST = 7;
+// up to seven foods to tick, the likeliest first, the AI's own guess among them when none has its exact name.
+// Fewer when nothing else on the lists is like it: a stranger is no use as a suggestion.
+// skip: keys to leave out, as they're on another dish's list
+function plateOptions(ai, intake, skip) {
   const exact = templateOf(ai.name);
   const lists = [ai.name].concat(ai.others || []).map(nm => {
     const d = templateOf(nm), l = d ? [plateDish(d)] : [];
@@ -15461,14 +15471,17 @@ function plateOptions(ai, intake) {
     const words = plateWords(nm), all = dishMatches(nm, { intake, max: 14 }).filter(m => !/ only\)/.test(m.name) || / only/.test(nm));
     const has = (m) => { const d = /^sg:/.test(m.origin || '') && SG_ALL.find(x => 'sg:' + x.id === m.origin), b = plateWords(m.name + ' ' + ((d && d.a) || '')); return words.every(w => b.includes(w)); };
     const full = all.filter(has), run = (m) => (' ' + plateWords(m.name).join(' ') + ' ').includes(' ' + words.join(' ') + ' ');
-    (full.length ? full.filter(run).concat(full.filter(m => !run(m))) : all).slice(0, 3).forEach(m => l.push(plateFood(m, words.every(w => plateWords(m.name).includes(w)) ? null : nm)));
-    if (!l.length) { const c = closestDish(nm); if (c) l.push(plateDish(c, nm)); }
+    (full.length ? full.filter(run).concat(full.filter(m => !run(m))) : all).slice(0, PLATE_MOST).forEach(m => l.push(plateFood(m, words.every(w => plateWords(m.name).includes(w)) ? null : nm)));
+    if (!l.length) closestDishes(nm, 0.5).slice(0, 1).forEach(c => l.push(plateDish(c, nm)));
     return l;
   });
-  const out = [], put = (o) => { if (o && out.length < 4 && !out.some(x => x.key === o.key)) out.push(o); };
+  const guess = !exact && ai.kcal, most = PLATE_MOST - (guess ? 1 : 0);
+  const out = [], put = (o) => { if (o && out.length < most && !(skip && skip.includes(o.key)) && !out.some(x => x.key === o.key)) out.push(o); };
+  // the best of each name first, then the next best of each, then others that share its words
   lists.forEach(l => put(l[0]));
-  lists[0].slice(1).forEach(put);
-  if (!exact && ai.kcal) {
+  for (let i = 1; i < PLATE_MOST; i++) lists.forEach(l => put(l[i]));
+  if (out.length && out.length < most) closestDishes(ai.name, 0.3).forEach(c => put(plateDish(c, ai.name)));
+  if (guess) {
     const [lo, hi] = ai.kcal, n = { kcal: Math.round((lo + hi) / 2), protein: ai.protein, carbs: ai.carbs, fat: ai.fat };
     out.push({ key: 'est', est: true, name: ai.name, base: n, src: AI_EST, unit: '', sub: 'AI’s own guess for what’s in the photo: ' + (lo === hi ? fmtInt(lo) : fmtInt(lo) + ' to ' + fmtInt(hi)) + ' kcal' });
   }
@@ -15489,50 +15502,70 @@ function sweetKin(o) {
 }
 
 // ── a photo of your food ──────────────────────────────────────────────────
-// Read, then two steps: which dish each one is, then how much and its numbers, which can be changed.
+// Read, then two steps: tick what's there (each dish it saw has a list, and any number of it can be ticked),
+// then each ticked food on its own page, one after the other: how much, and its numbers, which can be changed.
 // onShot(file): the photo is also kept for the meal. onType: leave, and the photo goes with the food you type.
 function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose }) {
   const dlg = React.useRef(null);
-  const [nums, setNums] = React.useState(false); // on the second step
-  const back = () => (nums ? setNums(false) : onClose());
+  const [at, setAt] = React.useState(null); // which ticked food's numbers are showing; null: still ticking
+  const nums = at != null, back = () => (at > 0 ? setAt(at - 1) : nums ? setAt(null) : onClose());
   useDialog(dlg, back, 4);
   const me = usePhotoAI(intake.uid), sg = useSgFoods(), mk = intakeGoals(intake).main;
   const [file, setFile] = React.useState(null), [plate, setPlate] = React.useState(null), [rows, setRows] = React.useState(null);
   const [find, setFind] = React.useState(null); // the row it's for, or 'new'
   const url = usePhotoUrl(file), learn = React.useRef(null);
   const read = usePhotoRead('meal', intake.uid, (m, r) => { learn.current = r.learns ? { look: r.look, said: m.dishes.map(d => d.name) } : null; setRows(null); setPlate(m.dishes); }, () => ({ usual: photoUsual(intake), at: lbl })), p = read.st.p;
-  const take = (f) => { setPlate(null); setRows(null); setNums(false); setFile(f); onShot(f); read.start(f); };
+  const take = (f) => { setPlate(null); setRows(null); setAt(null); setFile(f); onShot(f); read.start(f); };
   React.useEffect(() => { if (file0 && photoAiReady(PHOTO_AI.me)) take(file0); }, []);
-  const n = React.useRef(0), row = (ai, opts, mine) => ({ id: ++n.current, ai, opts, pick: opts[0].key, qty: plateQty(ai, opts[0]), mine });
-  React.useEffect(() => { if (plate && !rows && (sg.ready || sg.err)) setRows(plate.map(ai => row(ai, plateOptions(ai, intake)))); }, [plate, sg.ready, sg.err]);
+  // a row: one dish it saw, its options, the ones ticked (on), and what you've set for each (set: { key: { qty, own } }).
+  // own: the numbers for one, once you've changed any
+  const n = React.useRef(0), row = (ai, opts, mine) => ({ id: ++n.current, ai, opts, on: [opts[0].key], set: {}, mine });
+  React.useEffect(() => {
+    if (!plate || rows || !(sg.ready || sg.err)) return;
+    // what one dish starts as isn't offered again under another, so it can't be ticked twice by mistake
+    const first = plate.map(ai => plateOptions(ai, intake)[0].key);
+    setRows(plate.map((ai, i) => row(ai, plateOptions(ai, intake, first.filter(k => k !== first[i] && k !== 'est' && k !== 'bare')))));
+  }, [plate, sg.ready, sg.err]);
   const put = (id, f) => setRows(rs => rs.map(r => (r.id === id ? { ...r, ...f(r) } : r)));
-  const chosen = (r) => r.opts.find(o => o.key === r.pick) || r.opts[0];
-  const choose = (r, o) => { flHaptic('light'); if (o.key !== chosen(r).key) put(r.id, x => ({ pick: o.key, own: null, qty: plateQty(x.ai, o) === plateQty(x.ai, chosen(x)) ? x.qty : plateQty(x.ai, o) })); };
-  // the same drink, sweeter or not, takes the place of the one picked
-  const sweeten = (r, d) => { flHaptic('light'); const o = { ...plateDish(d), mine: chosen(r).mine }; put(r.id, x => ({ opts: x.opts.filter(y => y.key !== o.key || y.key === x.pick).map(y => (y.key === x.pick ? o : y)), pick: o.key, own: null })); };
+  const ticked = (r) => r.opts.filter(o => r.on.includes(o.key));
+  const foods = (rows || []).flatMap(r => ticked(r).map(o => ({ id: r.id + ':' + o.key, r, o, qty: plateQty(r.ai, o), own: null, ...(r.set[o.key] || {}) })));
+  const tick = (r, o) => { flHaptic('light'); put(r.id, x => ({ on: x.on.includes(o.key) ? x.on.filter(k => k !== o.key) : x.on.concat(o.key), touched: true })); };
+  const change = (f, more) => put(f.r.id, x => ({ set: { ...x.set, [f.o.key]: { ...(x.set[f.o.key] || {}), ...more } } }));
+  // the same drink, sweeter or not, takes the place of the one ticked
+  const sweeten = (r, was, d) => { flHaptic('light'); const o = { ...plateDish(d), mine: was.mine }; if (o.key !== was.key) put(r.id, x => ({ opts: x.opts.filter(y => y.key !== o.key || y.key === was.key).map(y => (y.key === was.key ? o : y)), on: x.on.filter(k => k !== was.key && k !== o.key).concat(o.key), set: x.set[was.key] ? { ...x.set, [o.key]: { qty: x.set[was.key].qty } } : x.set, touched: true })); };
+  // found by name: in place of its first guess if you've ticked nothing yourself, else ticked as well
   const found = (m) => {
     const o = { ...plateFood(m), mine: true }, to = find; setFind(null);
     if (to === 'new') setRows(rs => (rs || []).concat([row(null, [o], true)]));
-    else put(to, x => ({ opts: [o].concat(x.opts.filter(y => y.key !== o.key)).slice(0, 5), pick: o.key, own: null, qty: plateQty(x.ai, o) }));
+    else put(to, x => ({ opts: [o].concat(x.opts.filter(y => y.key !== o.key)), on: (x.touched ? x.on.filter(k => k !== o.key) : []).concat(o.key), touched: true }));
   };
   // paused, or the AI changed, with the dishes already read: you can still check and add them
   if (!rows && !photoAiOn(me)) return <PhotoGone onClose={onClose} dlg={dlg} />;
   const amt = (o, q) => (o.base && o.base[mk] != null ? intakeMainAmt(o.base[mk] * q, mk) : null);
-  // own: the numbers for one, once you've changed any
-  const baseOf = (r) => r.own || chosen(r).base || {};
-  const sum = (rows || []).reduce((t, r) => { const v = baseOf(r)[mk]; return v == null ? t : (t || 0) + v * r.qty; }, null);
+  const baseOf = (f) => f.own || f.o.base || {};
+  const sum = foods.reduce((t, f) => { const v = baseOf(f)[mk]; return v == null ? t : (t || 0) + v * f.qty; }, null);
   const add = () => {
     const l = learn.current; learn.current = null;
-    if (l && file) photoRemember(file, rows.map(r => ({ name: chosen(r).name, ...(r.ai ? { said: r.ai.name } : {}) })), l.said.filter(x => !rows.some(r => r.ai && r.ai.name === x)), l.look);
-    onAdd(rows.map(r => { const o = chosen(r); return { name: o.name, base: baseOf(r), src: r.own && !o.item ? 'Yours' : o.src || 'Yours', qty: r.qty, ...(o.origin ? { origin: o.origin } : {}), ...(o.item ? { item: o.item, origin: 'p:' + o.item, photo: o.photo || null } : {}), ...(o.mine ? {} : { ai: true }) }; }));
+    // what it said goes with the food it became: the one with its name or its first guess, or the only one ticked
+    const said = (f) => { const t = ticked(f.r), one = t.find(o => foodKey(o.name) === foodKey(f.r.ai.name)) || t.find(o => o.key === f.r.opts[0].key) || (t.length === 1 && t[0]); return one === f.o; };
+    const kept = foods.map(f => ({ name: f.o.name, ...(f.r.ai && said(f) ? { said: f.r.ai.name } : {}) }));
+    if (l && file) photoRemember(file, kept, l.said.filter(x => !kept.some(k => k.said === x)), l.look);
+    onAdd(foods.map(f => { const o = f.o; return { name: o.name, base: baseOf(f), src: f.own && !o.item ? 'Yours' : o.src || 'Yours', qty: f.qty, ...(o.origin ? { origin: o.origin } : {}), ...(o.item ? { item: o.item, origin: 'p:' + o.item, photo: o.photo || null } : {}), ...(o.mine ? {} : { ai: true }) }; }));
   };
+  const cur = nums ? foods[at] : null, last = at === foods.length - 1;
   const typeIt = <WPill kind="ghost" onClick={onType} style={{ width: '100%' }}><Ic d={IP.pencil} size={17} c={WM.ink} sw={1.9} />Type it instead</WPill>;
   return (
-    <div ref={dlg} tabIndex={-1} role="dialog" aria-modal="true" aria-label={!rows ? 'Photo of the food' : nums ? 'Nutrition of your ' + lbl : 'Check your ' + lbl} className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
+    <div ref={dlg} tabIndex={-1} role="dialog" aria-modal="true" aria-label={!rows ? 'Photo of the food' : cur ? 'Nutrition of your ' + lbl : 'Check your ' + lbl} className="fl" style={{ position: 'absolute', inset: 0, zIndex: 25, display: 'flex', flexDirection: 'column', background: WM.bg, color: WM.ink, fontFamily: WM_SANS }}>
       {!rows && !photoAiReady(me) && <PhotoNotice uid={intake.uid} me={me} onClose={onClose} onAgreed={() => { if (file) read.again(); }} />}
-      <WTop key={!rows ? 'photo' : nums ? 'nums' : 'check'} onBack={back} title={!rows ? 'Photo of the food' : nums ? 'Nutrition' : 'Check your ' + lbl} backLabel={nums ? 'Back' : 'Close'} />
-      <div key={nums ? 'body2' : 'body1'} style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {rows && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}><strong style={{ color: WM.ink }}>{'Step ' + (nums ? 2 : 1) + ' of 2.'}</strong>{nums ? ' Set how much you had, and change any number that’s off.' : ' Pick the right name for each dish. Its nutrition is next.' + (learn.current ? ' It learns from what you pick.' : '')}</p>}
+      <WTop key={!rows ? 'photo' : nums ? 'nums' + at : 'check'} onBack={back} title={!rows ? 'Photo of the food' : nums ? 'Nutrition' : 'Check your ' + lbl} backLabel={nums ? 'Back' : 'Close'} />
+      <div key={'body' + (nums ? at : '')} style={{ flex: 1, overflowY: 'auto', padding: '6px 16px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {rows && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: WM.ink2 }}><strong style={{ color: WM.ink }}>{'Step ' + (nums ? 2 : 1) + ' of 2.'}</strong>{nums ? ' Set how much you had, and change any number that’s off.' : ' Tick everything you’re having, and untick what’s wrong. The nutrition of each is next.' + (learn.current ? ' It learns from what you pick.' : '')}</p>}
+        {cur && foods.length > 1 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <strong style={{ fontSize: 16, flexShrink: 0 }}>{'Food ' + (at + 1) + ' of ' + foods.length}</strong>
+            <span aria-hidden="true" style={{ flex: 1, display: 'flex', gap: 4 }}>{foods.map((f, i) => <span key={f.id} style={{ flex: 1, height: 6, borderRadius: 3, background: i <= at ? WM.clay : WM.track }} />)}</span>
+          </div>
+        )}
         {url && !nums && <img src={url} alt="Your photo" style={{ width: '100%', height: rows ? 170 : 300, objectFit: 'cover', borderRadius: 18, display: 'block', flexShrink: 0, background: WM.peach2 }} />}
         {p === 'idle' && <>
           <p style={{ margin: 0, fontSize: 16, lineHeight: 1.5, color: WM.ink2 }}>Get everything you’re having in the picture, from above, in good light. Keep out faces, names and anything private.</p>
@@ -15546,27 +15579,27 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
           {['nothing', 'blocked', 'photo'].includes(read.st.r.why) && <PhotoPick onPick={take} style={{ width: '100%' }}><Ic d={IP.camera} size={19} c="#fff" sw={1.9} />Take another photo</PhotoPick>}
           {typeIt}
         </>}
-        {rows && nums && <>
-          {rows.map((r, i) => { const o = chosen(r); return <PlateNums key={r.id + o.key} i={i} o={o} r={r} base={baseOf(r)} mk={mk} onOwn={(own) => put(r.id, () => ({ own }))} onQty={(q) => put(r.id, () => ({ qty: q }))} />; })}
+        {cur && <>
+          <PlateNums key={cur.id} i={at} o={cur.o} r={cur} base={baseOf(cur)} mk={mk} onOwn={(own) => change(cur, { own })} onQty={(qty) => change(cur, { qty })} />
           <PhotoCareNote me={me} />
         </>}
         {rows && !nums && <>
           <PhotoCareNote me={me} />
           {sg.err && <AlertBox>The Health Promotion Board’s list didn’t load, so some dishes may be missing. <button type="button" onClick={sg.retry} style={{ ...wBtn, minHeight: 44, color: WM.warnInk, fontWeight: 700, fontSize: 15, textDecoration: 'underline' }}>Try again</button></AlertBox>}
           {rows.map((r, i) => {
-            const o = chosen(r), kin = sweetKin(o), is = kin && sweetOf(o.name);
+            const on = ticked(r), o = on[0] || r.opts[0], drinks = on.map(d => ({ d, kin: sweetKin(d) })).filter(x => x.kin);
             return (
               <section key={r.id} aria-label={'Dish ' + (i + 1) + ': ' + o.name} style={{ background: WM.card, borderRadius: 18, boxShadow: 'inset 0 0 0 1px ' + WM.line, padding: '10px 12px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
                   <h2 style={{ flex: 1, minWidth: 0, margin: 0, fontSize: 15, fontWeight: 700, color: WM.ink2, lineHeight: 1.3 }}>{r.mine ? 'You added' : 'Looks like'}{r.ai && !r.ai.sure && <span style={{ marginLeft: 8, padding: '3px 9px', borderRadius: 10, background: WM.warnT, color: WM.warnInk, fontSize: 14 }}>Not sure</span>}</h2>
                   <button type="button" onClick={() => setRows(rs => rs.filter(x => x.id !== r.id))} aria-label={'Leave out ' + o.name} style={{ ...wBtn, width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.x} size={17} c={WM.ink2} sw={2} /></button>
                 </div>
-                <div role="radiogroup" aria-label="Which one is it?" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div role="group" aria-label="Tick all that you’re having" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {r.opts.map(x => {
-                    const on = x.key === o.key;
+                    const on = r.on.includes(x.key);
                     return (
-                      <button key={x.key} type="button" role="radio" aria-checked={on} aria-label={x.name + '. ' + x.sub + (amt(x, 1) ? '. ' + amt(x, 1) : '')} onClick={() => choose(r, x)} style={{ ...wBtn, width: '100%', minHeight: 58, padding: '8px 12px', borderRadius: 13, background: x.est ? WM.warnT : on ? WM.peach4 : WM.bg, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.ink : '1px ' + (x.est ? WM.honeyTrack : WM.line)), display: 'flex', alignItems: 'center', gap: 11, textAlign: 'left', color: WM.ink }}>
-                        <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: 11, boxShadow: 'inset 0 0 0 2px ' + (on ? WM.ink : WM.ctl), background: on ? WM.ink : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={13} c={WM.cream} sw={2.6} />}</span>
+                      <button key={x.key} type="button" role="checkbox" aria-checked={on} aria-label={x.name + '. ' + x.sub + (amt(x, 1) ? '. ' + amt(x, 1) : '')} onClick={() => tick(r, x)} style={{ ...wBtn, width: '100%', minHeight: 58, padding: '8px 12px', borderRadius: 13, background: x.est ? WM.warnT : on ? WM.peach4 : WM.bg, boxShadow: 'inset 0 0 0 ' + (on ? '2px ' + WM.ink : '1px ' + (x.est ? WM.honeyTrack : WM.line)), display: 'flex', alignItems: 'center', gap: 11, textAlign: 'left', color: WM.ink }}>
+                        <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, boxShadow: 'inset 0 0 0 2px ' + (on ? WM.ink : WM.ctl), background: on ? WM.ink : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{on && <Ic d={IP.check} size={14} c={WM.cream} sw={2.6} />}</span>
                         <span style={{ flex: 1, minWidth: 0 }}><span className="fl-wrap" style={{ display: 'block', fontSize: 16, fontWeight: 600, lineHeight: 1.25 }}>{x.name}</span><span className="fl-wrap" style={{ display: 'block', fontSize: 14, color: x.est ? WM.warnInk : WM.ink2, lineHeight: 1.35 }}>{x.sub}</span></span>
                         <span className="num" style={{ fontSize: 15, fontWeight: 700, flexShrink: 0 }}>{(x.est ? '~' : '') + (amt(x, 1) || '—')}</span>
                       </button>
@@ -15574,14 +15607,14 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
                   })}
                 </div>
                 <button type="button" onClick={() => setFind(r.id)} style={{ ...wBtn, minHeight: 44, display: 'flex', alignItems: 'center', gap: 9, padding: '0 4px', color: WM.clay2, fontSize: 16, fontWeight: 600, textAlign: 'left' }}><Ic d={IP.search} size={17} c={WM.clay2} sw={2} />Something else</button>
-                {kin && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <span style={{ fontSize: 15, fontWeight: 600 }}>How sweet?</span>
-                    <div role="radiogroup" aria-label={'How sweet is the ' + o.name} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {[['full', 'Usual'], ['less', 'Less'], ['none', 'No sugar']].filter(([k]) => kin[k]).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={is === k} onClick={() => sweeten(r, kin[k])} style={{ ...wBtn, minHeight: 44, padding: '0 15px', borderRadius: 22, fontSize: 15, fontWeight: 600, background: is === k ? WM.ink : WM.peach2, color: is === k ? WM.cream : WM.ink }}>{l + (k === 'less' && /siu dai/i.test(kin[k].name) ? ' (siu dai)' : k === 'none' && /kosong/i.test(kin[k].name) ? ' (kosong)' : '')}</button>)}
+                {drinks.map(({ d, kin }) => (
+                  <div key={d.key} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <span style={{ fontSize: 15, fontWeight: 600 }}>{drinks.length > 1 ? 'How sweet is the ' + d.name + '?' : 'How sweet?'}</span>
+                    <div role="radiogroup" aria-label={'How sweet is the ' + d.name} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {[['full', 'Usual'], ['less', 'Less'], ['none', 'No sugar']].filter(([k]) => kin[k]).map(([k, l]) => { const is = sweetOf(d.name) === k; return <button key={k} type="button" role="radio" aria-checked={is} onClick={() => sweeten(r, d, kin[k])} style={{ ...wBtn, minHeight: 44, padding: '0 15px', borderRadius: 22, fontSize: 15, fontWeight: 600, background: is ? WM.ink : WM.peach2, color: is ? WM.cream : WM.ink }}>{l + (k === 'less' && /siu dai/i.test(kin[k].name) ? ' (siu dai)' : k === 'none' && /kosong/i.test(kin[k].name) ? ' (kosong)' : '')}</button>; })}
                     </div>
                   </div>
-                )}
+                ))}
               </section>
             );
           })}
@@ -15589,7 +15622,7 @@ function PhotoMeal({ intake, lbl, file: file0, onShot, onType, onAdd, onClose })
         </>}
       </div>
       {rows && <div style={{ flexShrink: 0, background: WM.card, borderTop: '1px solid ' + WM.line, padding: '12px 16px calc(14px + env(safe-area-inset-bottom))' }}>
-        {!nums || !rows.length ? <WPill onClick={() => setNums(true)} disabled={!rows.length} style={{ width: '100%' }}>{!rows.length ? 'Nothing to add yet' : 'Next: nutrition'}</WPill> : <WPill onClick={add} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.3} />{'Add' + (rows.length > 1 ? ' ' + rows.length : '') + ' to ' + lbl + (sum != null ? ' · ' + intakeMainAmt(sum, mk) : '')}</WPill>}
+        {!cur || !last ? <WPill onClick={() => setAt(cur ? at + 1 : 0)} disabled={!foods.length} style={{ width: '100%' }}>{!foods.length ? 'Tick what you’re having' : cur ? 'Next: ' + foods[at + 1].o.name : 'Next: nutrition' + (foods.length > 1 ? ' of ' + foods.length + ' foods' : '')}</WPill> : <WPill onClick={add} style={{ width: '100%' }}><Ic d={IP.plus} size={17} c={WM.cream} sw={2.3} />{'Add' + (foods.length > 1 ? ' ' + foods.length : '') + ' to ' + lbl + (sum != null ? ' · ' + intakeMainAmt(sum, mk) : '')}</WPill>}
       </div>}
       {find != null && <PlateFind intake={intake} onPick={found} onClose={() => setFind(null)} />}
     </div>

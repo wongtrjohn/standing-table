@@ -1,6 +1,6 @@
 const { open } = require('./lib.cjs');
 // "Add a meal" on Home (nutrition first) and Intake, and the page a new food opens on: a pasted label fills it
-// in, "Save as an item" starts on, and next time that food is one tap.
+// in, Add asks whether to save it as an item too, and next time that food is one tap.
 (async () => {
   const t = await open({ seed: `__db.intake_entries.push({ id: 'y1', owner: 'me', day: '2026-12-18', slot: 'breakfast', name: 'Kaya toast', qty: 2, base: { kcal: 190, protein: 4 }, n: { kcal: 380, protein: 8 }, src: 'Yours', created_at: '2026-12-18T08:00:00Z' },
     { id: 'y2', owner: 'me', day: '2026-12-18', slot: 'breakfast', name: 'Kopi', qty: 1, base: { kcal: 110 }, n: { kcal: 110 }, src: 'Yours', created_at: '2026-12-18T08:01:00Z' });` });
@@ -8,7 +8,7 @@ const { open } = require('./lib.cjs');
   const btn = (n) => pg.getByRole('button', { name: n }).first();
   const mine = () => db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19'));
   const items = () => db(() => (__db.products || []).filter(p => p.owner === 'me'));
-  const add = pg.getByRole('region', { name: 'Add a meal' }), page = pg.getByRole('dialog', { name: 'Add a food' }), keep = page.getByRole('switch', { name: 'Save as an item' });
+  const add = pg.getByRole('region', { name: 'Add a meal' }), page = pg.getByRole('dialog', { name: 'Add a food' }), ask = pg.getByRole('dialog', { name: 'Save it as an item too?' });
 
   check('A1 Home with reviews first has no “Add a meal”', await add.count() === 0);
   await btn('Home layout').click(); await W(300); await pg.getByText('Your nutrition', { exact: true }).last().click(); await W(900);
@@ -39,7 +39,7 @@ const { open } = require('./lib.cjs');
   const tops = await pg.evaluate(() => ['Add a meal', 'Today so far'].map(l => document.querySelector('section[aria-label="' + l + '"]').getBoundingClientRect().top));
   check('B1 on Intake it’s above the day’s summary', tops[0] < tops[1], tops);
   check('B1a closed there too', await head.getAttribute('aria-expanded') === 'false'); await pg.addMeal('Lunch'); await btn('Type or paste a new food for lunch').click(); await W(900);
-  check('B2 its page opens, for that meal, with “Save as an item” on', await page.count() === 1 && /Add to lunch/.test(await page.innerText()) && await keep.getAttribute('aria-checked') === 'true');
+  check('B2 its page opens, for that meal, asking nothing yet', await page.count() === 1 && /Add to lunch/.test(await page.innerText()) && await ask.count() === 0);
   check('B3 it needs a name first', await page.getByRole('button', { name: /^Add to lunch/ }).isDisabled());
   const paste = page.getByLabel('Pasted nutrition label');
   await paste.fill('Energy 400 kcal\nProtein 18 g\nCalcium 350 mg'); await W(300);
@@ -54,7 +54,12 @@ const { open } = require('./lib.cjs');
   await many.fill('100'); await W(200); check('B5b too much leaves it as it was', /· 315 kcal/.test(await page.getByRole('button', { name: /^Add to lunch/ }).innerText()));
   await many.fill('1,5'); await many.press('Enter'); await W(200); check('B5c a comma works too', await many.inputValue() === '1½');
   await many.scrollIntoViewIfNeeded(); await t.shot('43-servings');
-  const p0 = (await items()).length; await t.addPage();
+  const p0 = (await items()).length, m0 = (await mine()).length;
+  await page.getByRole('button', { name: /^Add to lunch/ }).click(); await W(500); await t.shot('43-ask');
+  check('B5d Add asks whether to save it as an item, with nothing added yet', await ask.count() === 1 && /Oat bar goes in your lunch either way/.test(await ask.innerText()) && await ask.getByRole('button', { name: 'Just add it this once' }).count() === 1 && (await mine()).length === m0, await ask.innerText());
+  await ask.getByRole('button', { name: 'Close' }).click(); await W(500);
+  check('B5e closing it goes back to the page as it was, nothing added', await ask.count() === 0 && await page.count() === 1 && await page.getByLabel('Item name').inputValue() === 'Oat bar' && (await mine()).length === m0 && (await items()).length === p0);
+  await t.addPage();
   now = await mine(); let r = now[now.length - 1], it = (await items()).find(p => p.name === 'Oat bar');
   check('B6 it’s in lunch, with what I typed over the label', r.name === 'Oat bar' && r.slot === 'lunch' && r.qty === 1.5 && r.base.protein === 7 && r.n.kcal === 315 && r.src === 'Item', r);
   check('B7 …and it’s an item, once', !!it && it.n.kcal === 210 && (await items()).length === p0 + 1 && /saved under Items/.test(await pg.locator('body').innerText()), it);
@@ -69,7 +74,9 @@ const { open } = require('./lib.cjs');
   let oats = (await items()).filter(p => p.name === 'Oat bar');
   check('C2 with other numbers: a second one, told apart by its day', oats.length === 2 && oats.some(p => !p.brand) && oats.some(p => /^Logged 19 Dec 2026/.test(p.brand || '')), oats.map(p => [p.brand, p.n.kcal]));
   await again({ kcal: 250, keep: false }); oats = (await items()).filter(p => p.name === 'Oat bar');
-  check('C3 switched off: logged, not saved', oats.length === 2 && (await mine()).some(x => x.name === 'Oat bar' && x.base.kcal === 250 && x.src === 'Yours'));
+  check('C3 “Just add it this once”: logged, not saved', oats.length === 2 && (await mine()).some(x => x.name === 'Oat bar' && x.base.kcal === 250 && x.src === 'Yours'));
+  await btn(/^New food: type/).click(); await W(600); await page.getByLabel('Item name').fill('Mystery bun'); await page.getByRole('button', { name: /^Add to / }).click(); await W(900);
+  check('C3a no numbers: nothing to save, so it goes in without asking', await ask.count() === 0 && await page.count() === 0 && (await mine()).some(x => x.name === 'Mystery bun') && !(await items()).some(p => p.name === 'Mystery bun'));
   await t.find().fill('oat bar'); await W(900);
   const k = (await mine()).length;
   await pg.getByRole('button').filter({ hasText: /^Oat bar\s*Item/ }).first().click(); await W(900);

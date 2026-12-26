@@ -187,7 +187,8 @@ Invite copies the link as before.
 ## Photo reading
 
 A photo of your food, and an AI names the dishes; a photo of a label, and it copies the numbers into the form.
-You check everything before it's added: for a photo of food, first each dish's name, then how much and its nutrition,
+You check everything before it's added. For a photo of food, each dish the AI saw has up to 7 suggestions, and you tick as many
+as are there. Then each ticked food has its own page, one after the other, with how much and its nutrition,
 where any number can be changed (it's then marked as yours). The numbers for a dish come from the Health Promotion Board's list
 or your own items wherever there's a match. Supplements have no photo button.
 
@@ -270,8 +271,8 @@ the hawker list, your items and meals, and your places. A tap on a food of yours
 something you've logged) puts it in your day at once, with Undo; the pencil beside it opens it to change first.
 
 A food that isn't yours yet (a search or barcode result, or **New food**) opens its own page: name, picture,
-servings, **Paste the label** (it fills the numbers as you paste) and every nutrient. **Save as an item** at the
-bottom starts on, so next time it's one tap; switch it off to log it just this once. The same food with the same
+servings, **Paste the label** (it fills the numbers as you paste) and every nutrient. **Add** then asks
+whether to save it as an item too, so next time it's one tap, or just add it this once (one with no numbers goes straight in). The same food with the same
 numbers stays one item, and Undo takes back both the food and an item it made.
 
 How much you had: tap the number between − and + and type any amount from 0.05 to 50 servings (0.8, 1.25, 1/3), on a
