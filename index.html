@@ -6127,7 +6127,8 @@ function useIntake(user) {
       base: it.base || {}, n: scaleN(it.base || {}, it.qty || 1), src: (it.ai && fromTemplateSrc(it.src) ? plainSrc(it.src) + AI_NAMED : plainSrc(it.src)) || null,
       place_id: m.place_id || null, visit_id: m.visit_id || null,
       ...(window.__linksReady ? { place_name: m.place_name || null, shared_place_id: m.shared_place_id || null } : {}),
-      ...(window.__photosReady && it.photos && it.photos.length ? { photos: cleanMealPhotos(it.photos) } : {}),
+      // every row has it, if only empty: in rows sent together, one without a column others have is sent as null, which it refuses
+      ...(window.__photosReady ? { photos: cleanMealPhotos(it.photos || []) } : {}),
     }));
     keepPhotos(items);
     const { data, error } = await sb.from('intake_entries').insert(rows).select();
@@ -8175,7 +8176,7 @@ function LogScreen({ intake, visits, places, day: day0, slot: slot0, initialTab,
     } catch (e) {
       if (intake.clearError) intake.clearError(); // it's said here, with a way to try again
       if (!opt.retry) setWaiting(w => w.concat([{ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), day: on, slot: to, name, items: list, noKeep: !!opt.noKeep }]));
-      else setMsg({ bad: true, t: 'Still not added. Check your connection and try again.' });
+      else setMsg({ bad: true, t: e && e.code ? 'Still not added. Your connection is fine: the log refused it (' + e.code + '). Add the foods one at a time, and tell whoever runs the app.' : 'Still not added. Check your connection and try again.' }); // a code: the database answered
       setBusy(false); return false;
     }
   };

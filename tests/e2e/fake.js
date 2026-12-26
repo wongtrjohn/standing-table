@@ -51,6 +51,11 @@
     if ((window.__noPhotos || window.__noProductPhotos) && this.name === 'products' && /photo/.test(this.cols || '')) return { data: null, error: { message: 'column "photo" does not exist' } };
     if (window.__noPhotos && (this.name === 'visits' || this.name === 'intake_entries') && /photos/.test(this.cols || '')) return { data: null, error: { message: 'column "photos" does not exist' } };
     (window.__calls = window.__calls || []).push(this.op + ' ' + this.name);
+    // several rows at once: a column only some of them have is null in the rest, as Supabase, and photos can't be null
+    if (this.op === 'insert' && Array.isArray(this.payload) && this.name === 'intake_entries') {
+      const cols = Array.from(new Set(this.payload.flatMap(r => Object.keys(r))));
+      if (cols.includes('photos') && this.payload.some(r => r.photos == null)) return { data: null, error: { code: '23502', message: 'null value in column "photos" of relation "intake_entries" violates not-null constraint' } };
+    }
     if (this.op === 'insert') { out = [].concat(this.payload).map(fill); out.forEach(r => t.push(r)); }
     if (this.op === 'upsert') {
       const keys = (this.opts.onConflict || 'id').split(',');
