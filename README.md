@@ -330,6 +330,9 @@ them off. The answer and Worth a look always check all of them, on the graph or 
   months in a year (`glRead`). Low, but most of the food has no number for it: flagged as "looks under", and says so.
 - Missed on at least 1 day in 5 (and more than once), or often but only just: one line each under "Now and then" (`glSome`).
 - Which days: tap a flagged metric, a "now and then" one, or a metric's line under the graph (`GlDays`).
+- **Today so far**, above the graph, has today against each goal: the same totals as the ring, whichever metrics are on the
+  graph and however far back you look (`GlToday`). It's on the graph too, at the end of this week (and of this month, with one metric):
+  a light bar, or a dotted line to an open dot. It isn't in any average, flag or headline until it's over.
 - Averages use only days with food logged, your supplements count, and today joins in once it's over.
 - Suggestions are only foods you've had at least twice in the last 45 days, never one of the top sources of what's too high:
   a swap has at least 40% less of it for about the same calories, at a meal you have it at. One tap adds it to today.

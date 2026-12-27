@@ -28,6 +28,7 @@ const page = async (seed, pre) => {
   t.tab = async (n) => { await pg.getByRole('tab', { name: n }).click(); await t.W(700); };
   t.chip = (n) => pg.getByRole('group', { name: 'Metrics to show' }).getByRole('button', { name: n });
   t.row = async (k) => flat(await pg.locator('[data-metric=' + k + ']').innerText());
+  t.now = async (k) => flat(await pg.locator('[data-today=' + k + ']').innerText());
   t.on = async (...ns) => { for (const n of ns) if (await t.chip(n).getAttribute('aria-pressed') !== 'true') await t.chip(n).click(); await t.W(500); }; t.all = () => t.on('Calories', 'Protein', 'Sodium', 'Calcium');
   t.art = (n) => pg.getByRole('article', { name: n }); t.btn = (n) => pg.getByRole('button', { name: n, exact: true });
   return t;
@@ -82,7 +83,9 @@ const full = async () => {
 
   // one tap adds it to today; another takes it out; so does Undo
   const todays = () => t.db(() => __db.intake_entries.filter(r => r.day === '2026-12-19').map(r => r.name + '/' + r.slot));
+  check('G16b nothing logged today: it says so', /Today so far Nothing logged yet today\./.test(await t.text()) && await pg.locator('[data-today]').count() === 0);
   await t.btn('Add Milk to today').click(); await t.W(600);
+  check('G16c what you add shows in Today so far at once', /^Calcium 305 of 800 mg 495 mg to go$/.test(await t.now('calcium')), await t.now('calcium'));
   check('G17 add puts it in today, at the meal it is now', JSON.stringify(await todays()) === '["Milk/snack"]' && /Added to today/.test(await ca1.innerText()), await todays());
   await t.btn('Take Milk out of today').click(); await t.W(600);
   check('G18 the tick takes it out again', !(await todays()).length && await t.btn('Add Milk to today').count() === 1);
@@ -103,9 +106,9 @@ const full = async () => {
   const d7 = sums(rows, [iso(7)], 'sodium').avg;
   check('G21 tap the graph: that day’s numbers', await sl.getAttribute('aria-valuetext') === 'Sat 12 Dec' && /Sat 12 Dec Show average/.test(await t.text()) && (await t.row('sodium')).includes(say(d7) + ' mg') && /Over$/.test(await t.row('sodium')), [await sl.getAttribute('aria-valuetext'), await t.row('sodium')]);
   await pg.mouse.move(g.x + 60, g.y + 60); await pg.mouse.down(); await pg.mouse.move(g.x + 120, g.y + 62, { steps: 5 }); await pg.mouse.move(g.x + g.width - 20, g.y + 64, { steps: 8 });
-  check('G22 …a sideways drag follows your finger', await sl.getAttribute('aria-valuetext') === 'Yesterday' || /18 Dec/.test(await sl.getAttribute('aria-valuetext')), await sl.getAttribute('aria-valuetext')); await pg.mouse.up();
+  check('G22 …a sideways drag follows your finger', await sl.getAttribute('aria-valuetext') === 'Today so far' && /Nothing yet$/.test(await t.row('sodium')), await sl.getAttribute('aria-valuetext')); await pg.mouse.up();
   await t.btn('Show average').click(); await sl.focus(); await pg.keyboard.press('ArrowLeft'); const k1 = await sl.inputValue(); await pg.keyboard.press('ArrowLeft'); await t.W(150);
-  check('G23 …and the arrow keys, from the last day back', k1 === '6' && await sl.inputValue() === '5');
+  check('G23 …and the arrow keys, from today back', k1 === '7' && await sl.inputValue() === '6');
   await t.btn('Show average').click(); check('G24 Show average goes back', /Average a day Tap the graph for one day/.test(await t.text()));
 
   // a metric's line under the graph opens to the days it missed, and one that missed none doesn't
@@ -158,8 +161,22 @@ const few = async () => {
   await t.go(); const s = await t.text();
   check('H2 too early to say; nothing is flagged', await t.head() === 'Too early to say.' && await pg.getByRole('article').count() === 0 && !/Patterns/.test(s) && /One more day to go/.test(s), s);
   await t.on('Sodium'); check('H3 today isn’t counted until it’s over', /3 of 7 days logged/.test(s) && (await t.row('sodium')).includes(' of 3 days'), await t.row('sodium'));
+  const two = await Promise.all(['kcal', 'protein', 'sodium', 'calcium'].map(t.now));
+  check('H3b …but Today so far has it, every metric, on the graph or not', two[0] === 'Calories 834 of 2,000 kcal 1,166 kcal to go' && two[1] === 'Protein 48 of 75 g 27 g to go' && two[2] === 'Sodium 6,172 of 2,000 mg 4,172 mg over' && two[3] === 'Calcium 362 of 800 mg 438 mg to go', two);
+  const trend = (n) => pg.locator('section[aria-label=Trend]').screenshot({ path: __dirname + '/shots/51-today-' + n + '.png' });
+  const sld = pg.getByRole('slider', { name: 'Pick a day on the graph' }), last = async () => { await sld.focus(); await pg.keyboard.press('ArrowRight'); await t.W(200); };
+  check('H3c today is on the graph, dotted, apart from the days that count', await pg.locator('path[data-now]').count() === 2 && /The dotted end is today so far\./.test(await t.text()));
+  await trend('lines'); await last();
+  check('H3d …and picking it says what’s left or over', await sld.getAttribute('aria-valuetext') === 'Today so far' && /4,172 mg over$/.test(await t.row('sodium')) && /1,166 kcal to go$/.test(await t.row('kcal')), [await t.row('sodium'), await t.row('kcal')]);
+  await t.chip('Calories').click(); await t.W(400);
+  check('H3e one metric: a light bar for today, and the average leaves it out', await pg.locator('path[data-now=sodium]').count() === 1 && await pg.locator('path[data-bar]').count() === 3 && /of 3 days/.test(await t.row('sodium')) && /Your goal Today so far/.test(await t.text()), await t.text());
+  await trend('bar'); await t.tab('Month'); check('H3f it’s on the month too', await pg.locator('path[data-now=sodium]').count() === 1); await trend('month');
+  await t.tab('Year'); check('H3g …but not the year', await pg.locator('path[data-now]').count() === 0); await t.tab('Week'); await t.on('Calories');
   check('H4 nothing earlier to go to', await t.btn('Earlier').isDisabled());
   await t.shot('51-few-days');
+  const was = pg.viewportSize(); await pg.setViewportSize({ width: 320, height: 700 }); await t.W(300);
+  check('H4b Today so far fits a 320 px phone', await pg.locator('[data-today] span').evaluateAll(es => es.every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') && es.every(e => e.getBoundingClientRect().right <= 304)));
+  await t.shot('51-today-narrow'); await trend('narrow-graph'); await pg.setViewportSize(was); await t.W(300);
   await t.btn('Log food').click(); await t.W(700); check('H5 Log food opens over the page', await pg.getByRole('dialog', { name: 'Log food' }).count() === 1);
   await pg.goBack(); await t.W(600); check('H6 …and Back returns to it', await pg.getByRole('dialog').count() === 0 && await t.head() === 'Too early to say.');
   check('no app errors', !t.errs.length, t.errs); return t;
@@ -201,7 +218,7 @@ const words = async () => {
     await t.tab('Year'); const sl = t.pg.getByRole('slider', { name: 'Pick a month on the graph' }); await sl.focus(); for (let i = 0; i < 12; i++) await t.pg.keyboard.press('ArrowLeft'); await t.W(200);
     t.check('M9 a month before you started: not logged', /January 2026 Show average/.test(await t.text()) && /Not logged$/.test(await t.row('sodium')), [await t.row('sodium'), await sl.getAttribute('aria-valuetext')]); return t; });
   // a supplement that meets a goal none of your food has a number for
-  const supp = page(seedOf(exact(each(7, () => [['Set lunch', 2000, 80, 1500, null]])), `__db.intake_settings[0].settings.supps = { items: [{ id: 'p1', name: 'Calcium tablet', serving: '1 tablet', n: { calcium: 900 }, plans: [{ from: '2026-01-01', every: 'day', dose: 1 }] }], log: {} };`)).then(async t => { await t.go(); t.check('M3 every goal met, with only the main one on the graph: it says so', /Every goal here is met on most days\. Keep going as you are\./.test(await t.text()) && await t.pg.getByRole('article').count() === 0, await t.text()); await t.all(); return t; });
+  const supp = page(seedOf(exact(each(7, () => [['Set lunch', 2000, 80, 1500, null]])), `__db.intake_settings[0].settings.supps = { items: [{ id: 'p1', name: 'Calcium tablet', serving: '1 tablet', n: { calcium: 900 }, plans: [{ from: '2026-01-01', every: 'day', dose: 1 }] }], log: {} };`)).then(async t => { await t.go(); t.check('M3b today with only a supplement: it counts, and what has no number says so', await t.now('calcium') === 'Calcium 900 of 800 mg Goal met' && await t.now('sodium') === 'Sodium — of 2,000 mg No number', [await t.now('calcium'), await t.now('sodium')]); t.check('M3 every goal met, with only the main one on the graph: it says so', /Every goal here is met on most days\. Keep going as you are\./.test(await t.text()) && await t.pg.getByRole('article').count() === 0, await t.text()); await t.all(); return t; });
   const ts = await Promise.all([near, mixed, late, supp]); const n = ts[3];
   if (/900/.test(await n.row('calcium'))) n.check('M10 a goal your supplement meets is met, whatever your food says', !/Too few numbers/.test(await n.text()) && /Met 7 of 7 days/.test(await n.row('calcium')), await n.text()); else n.check('M10 the supplement counts', false, await n.row('calcium'));
   ts.forEach(t => t.check('no app errors', !t.errs.length, t.errs)); return ts;
