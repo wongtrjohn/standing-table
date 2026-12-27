@@ -106,9 +106,9 @@ const full = async () => {
   const d7 = sums(rows, [iso(7)], 'sodium').avg;
   check('G21 tap the graph: that day’s numbers', await sl.getAttribute('aria-valuetext') === 'Sat 12 Dec' && /Sat 12 Dec Show average/.test(await t.text()) && (await t.row('sodium')).includes(say(d7) + ' mg') && /Over$/.test(await t.row('sodium')), [await sl.getAttribute('aria-valuetext'), await t.row('sodium')]);
   await pg.mouse.move(g.x + 60, g.y + 60); await pg.mouse.down(); await pg.mouse.move(g.x + 120, g.y + 62, { steps: 5 }); await pg.mouse.move(g.x + g.width - 20, g.y + 64, { steps: 8 });
-  check('G22 …a sideways drag follows your finger', await sl.getAttribute('aria-valuetext') === 'Yesterday' || /18 Dec/.test(await sl.getAttribute('aria-valuetext')), await sl.getAttribute('aria-valuetext')); await pg.mouse.up();
+  check('G22 …a sideways drag follows your finger', await sl.getAttribute('aria-valuetext') === 'Today so far' && /Nothing yet$/.test(await t.row('sodium')), await sl.getAttribute('aria-valuetext')); await pg.mouse.up();
   await t.btn('Show average').click(); await sl.focus(); await pg.keyboard.press('ArrowLeft'); const k1 = await sl.inputValue(); await pg.keyboard.press('ArrowLeft'); await t.W(150);
-  check('G23 …and the arrow keys, from the last day back', k1 === '6' && await sl.inputValue() === '5');
+  check('G23 …and the arrow keys, from today back', k1 === '7' && await sl.inputValue() === '6');
   await t.btn('Show average').click(); check('G24 Show average goes back', /Average a day Tap the graph for one day/.test(await t.text()));
 
   // a metric's line under the graph opens to the days it missed, and one that missed none doesn't
@@ -163,11 +163,20 @@ const few = async () => {
   await t.on('Sodium'); check('H3 today isn’t counted until it’s over', /3 of 7 days logged/.test(s) && (await t.row('sodium')).includes(' of 3 days'), await t.row('sodium'));
   const two = await Promise.all(['kcal', 'protein', 'sodium', 'calcium'].map(t.now));
   check('H3b …but Today so far has it, every metric, on the graph or not', two[0] === 'Calories 834 of 2,000 kcal 1,166 kcal to go' && two[1] === 'Protein 48 of 75 g 27 g to go' && two[2] === 'Sodium 6,172 of 2,000 mg 4,172 mg over' && two[3] === 'Calcium 362 of 800 mg 438 mg to go', two);
+  const trend = (n) => pg.locator('section[aria-label=Trend]').screenshot({ path: __dirname + '/shots/51-today-' + n + '.png' });
+  const sld = pg.getByRole('slider', { name: 'Pick a day on the graph' }), last = async () => { await sld.focus(); await pg.keyboard.press('ArrowRight'); await t.W(200); };
+  check('H3c today is on the graph, dotted, apart from the days that count', await pg.locator('path[data-now]').count() === 2 && /The dotted end is today so far\./.test(await t.text()));
+  await trend('lines'); await last();
+  check('H3d …and picking it says what’s left or over', await sld.getAttribute('aria-valuetext') === 'Today so far' && /4,172 mg over$/.test(await t.row('sodium')) && /1,166 kcal to go$/.test(await t.row('kcal')), [await t.row('sodium'), await t.row('kcal')]);
+  await t.chip('Calories').click(); await t.W(400);
+  check('H3e one metric: a light bar for today, and the average leaves it out', await pg.locator('path[data-now=sodium]').count() === 1 && await pg.locator('path[data-bar]').count() === 3 && /of 3 days/.test(await t.row('sodium')) && /Your goal Today so far/.test(await t.text()), await t.text());
+  await trend('bar'); await t.tab('Month'); check('H3f it’s on the month too', await pg.locator('path[data-now=sodium]').count() === 1); await trend('month');
+  await t.tab('Year'); check('H3g …but not the year', await pg.locator('path[data-now]').count() === 0); await t.tab('Week'); await t.on('Calories');
   check('H4 nothing earlier to go to', await t.btn('Earlier').isDisabled());
   await t.shot('51-few-days');
   const was = pg.viewportSize(); await pg.setViewportSize({ width: 320, height: 700 }); await t.W(300);
   check('H4b Today so far fits a 320 px phone', await pg.locator('[data-today] span').evaluateAll(es => es.every(e => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline') && es.every(e => e.getBoundingClientRect().right <= 304)));
-  await t.shot('51-today-narrow'); await pg.setViewportSize(was); await t.W(300);
+  await t.shot('51-today-narrow'); await trend('narrow-graph'); await pg.setViewportSize(was); await t.W(300);
   await t.btn('Log food').click(); await t.W(700); check('H5 Log food opens over the page', await pg.getByRole('dialog', { name: 'Log food' }).count() === 1);
   await pg.goBack(); await t.W(600); check('H6 …and Back returns to it', await pg.getByRole('dialog').count() === 0 && await t.head() === 'Too early to say.');
   check('no app errors', !t.errs.length, t.errs); return t;
