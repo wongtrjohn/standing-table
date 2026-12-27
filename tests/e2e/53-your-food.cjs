@@ -43,7 +43,7 @@ const seed = `(() => {
   await food().scrollIntoViewIfNeeded(); await t.shot('521-your-food');
   await food().getByRole('radio', { name: 'A to Z' }).click(); await W(300);
   n = await names(food());
-  check('F4 or by name, capitals or not', JSON.stringify(n.slice(0, 3)) === '["almond bar","Banana bread","Dark chocolate"]' && n.length === 5, n);
+  check('F4 or by name, capitals or not', JSON.stringify(n.slice(0, 4)) === '["almond bar","Banana bread","Chobani Greek Yogurt Natural Light","Dark chocolate"]' && n.length === 5, n);
   await food().getByRole('radio', { name: 'Recent' }).click(); await W(300);
   await food().getByRole('button', { name: 'Add Banana bread to snack' }).click(); await W(900);
   check('F5 a tap adds one to the meal it is now, and the list stays put under your finger', JSON.stringify(await snacks()) === '["Banana bread"]' && (await names(food()))[4] === 'Banana bread', [await snacks(), await names(food())]);
