@@ -30,6 +30,7 @@ const run = async (name, go, shot) => {
   check(name + '6 nothing adds to it: says so', await box.getByText('Nothing logged with calcium yet.').count() === 1);
   await goal('Calcium').click(); await W(); check(name + '7 tap again to close', await goal('Calcium').getAttribute('aria-expanded') === 'false');
   if (name === 'A') {
+    await pg.toIntake();
     const ring = pg.getByRole('group', { name: 'Your set’s key metrics' }); await ring.getByRole('button', { name: /^Sodium/ }).click(); await W();
     const same = (await pg.getByRole('list', { name: 'What adds to sodium' }).first().getByRole('listitem').allInnerTexts()).map(x => x.replace(/\s*\n\s*/g, ' | '));
     check('A8 the same list as the metric under the ring', JSON.stringify(same) === JSON.stringify(na), same);
@@ -38,7 +39,7 @@ const run = async (name, go, shot) => {
 };
 const day = async (pg, W) => { await pg.getByRole('button', { name: /: main goal/ }).first().click(); await W(700); return pg.getByRole('button', { name: /: main goal/ }).first().locator('xpath=ancestor::section[1]'); };
 Promise.all([
-  run('A', async ({ pg }, W) => { await pg.locator('[data-tour=tab-intake]').click(); await W(1200); const h = pg.getByRole('button', { name: /^Daily Summary for/ }); await h.click(); await W(); return h.locator('xpath=ancestor::section[1]'); }, '350-mine'),
+  run('A', async ({ pg }, W) => { await pg.locator('[data-tour=tab-intake]').click(); await W(1200); return pg.summary(); }, '350-mine'),
   run('B', async ({ pg }, W) => {
     const so = await pg.social(1200);
     await so.getByRole('button', { name: /^Open what/ }).click(); await W(900); return day(pg, W);

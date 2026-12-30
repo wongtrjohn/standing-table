@@ -52,12 +52,12 @@ offers to share yours back. A notification that someone shared opens Social on t
 Without it, Share shares the Daily summary until you stop, as before.
 
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
-most first, just as tapping a metric under the ring does.
+most first, just as tapping one of the goals on Intake does.
 
-On Intake, your own **Daily Summary** is the dark green box right under the ring and its metrics: how many goals are met,
-and inside, every goal with its bar, **Edit set**, what you ate, supplements, places and Share. Under it are
-**Summary at a glance** and **Weight insights**, each opening a page of its own, then **By Meals**:
-supplements, breakfast, lunch, snack and dinner, each opening with a tap. Daily Summary and By Meals start closed; food added while By Meals is closed makes it glow.
+On Intake, from the top: the day so far, **By Meals** (supplements, breakfast, lunch, snack and dinner, always there, each
+opening to its foods with a tap), **Add a meal**, the metrics you display, then three rows that each open a page of
+their own: **Daily Summary**, **Summary at a glance** and **Weight insights**. Daily Summary has every goal, **Edit set**,
+what's worth a look, what you ate, supplements, places and Share. Its count includes your main goal.
 
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
@@ -314,25 +314,27 @@ so a wishlist place moves to Visited and a scored one stays under Reviewed; a vi
 The food is linked, not added again, and Undo takes it all back. "Not from here" on a food's page takes it off its visit
 and keeps it in your day (removing the dish on the visit itself takes it out of your day too). No new SQL.
 
-**Intake** shows the day as a round table: the rim fills towards your goal, what you've eaten sits on
-its wooden top, and a meal with nothing yet is an empty seat to tap. Your account is behind your picture at the
+**Intake** shows the day as fruit on a table (`StillLife`): one for each meal, sized by how much of your main goal it is,
+and a dashed outline for what's left. Past the goal, the panel turns pink and the part of the fruit that's over is cut
+off in red, with "▲ kcal over" above it. A target you're within 5% of stays green. Goals are citrus wheels (`Wheel`) that
+fill as you near them, and turn red with ▲ in the middle when they're over. Your account is behind your picture at the
 top right of each main page.
 
 **Summary at a glance** (on Intake, under Daily Summary) shows your main metric and the ones you display, up to four,
-over a week, a month or a year. The answer comes first, in words ("Sodium is running high, calcium low."), then a graph,
-what's worth a look, and patterns. The graph starts with your main metric; the buttons at the top add the others or take
-them off. The answer and Worth a look always check all of them, on the graph or not (a button shows ▲ or ▼ when flagged).
+over a week, a month or a year: a graph, then what's worth a look, today so far, and patterns. There's no headline above
+the graph. It starts with your main metric; the buttons under it add the others or take them off. Worth a look always checks all of them, on the graph or not (a button shows ▲ or ▼ when flagged).
 - With two or more, each line is a share of that metric's own goal, since kcal, g and mg can't share a scale. One on its own
-  is bars in its own units. Tap or drag along the graph for one day. A line's colour is the nutrient's own unless it's too
+  is in its own units: a week is a bunch of grapes a day (`GlGrapes`, the ones past your goal in red), a month is a
+  fruit a day (`GlFruits`: red over, green on target, small and yellow light). Tap or drag along the graph for one day. A line's colour is the nutrient's own unless it's too
   close to another on the graph; `GL_CLASH` lists the pairs that can't be told apart, with colour blindness or without.
 - A metric is flagged when it's over (or under) its goal on more than half the days logged, by more than 5% on those days,
   whatever the average: one light day doesn't hide four high ones. It takes 4 days logged in a week, 7 in a month, or 3
-  months in a year (`glRead`). Low, but most of the food has no number for it: flagged as "looks under", and says so.
+  months in a year (`glRead`). Low, but most of the food has no number for it: flagged as "May be low", and says so.
 - Missed on at least 1 day in 5 (and more than once), or often but only just: one line each under "Now and then" (`glSome`).
 - Which days: tap a flagged metric, a "now and then" one, or a metric's line under the graph (`GlDays`).
-- **Today so far**, above the graph, has today against each goal: the same totals as the ring, whichever metrics are on the
+- **Today so far**, under Worth a look, has today against each goal: the same totals as Intake, whichever metrics are on the
   graph and however far back you look (`GlToday`). It's on the graph too, at the end of this week (and of this month, with one metric):
-  a light bar, or a dotted line to an open dot. It isn't in any average, flag or headline until it's over.
+  lighter, or a dotted line to an open dot. It isn't in any average, flag or headline until it's over.
 - Averages use only days with food logged, your supplements count, and today joins in once it's over.
 - Suggestions are only foods you've had at least twice in the last 45 days, never one of the top sources of what's too high:
   a swap has at least 40% less of it for about the same calories, at a meal you have it at. One tap adds it to today.
@@ -343,10 +345,10 @@ them off. The answer and Worth a look always check all of them, on the graph or 
 
 - Text is 14 px or more, and boxes you type in are 16 px (an iPhone zooms in on anything smaller).
 - Anything you tap is at least 44 px. Sheets take focus, close on Escape or Back, and give focus back.
-- Cormorant is for headings of 26 px or more; Hanken Grotesk is for everything else.
-- Terracotta is for actions. On Intake, green is a goal met, dark red is over, orange is on the way, and the
-  panel turns blue when fluid is the main goal. A tick or "!" and words always say the same as the colour.
-  The "!" is `OverMark`, on every goal that's over, the main one included.
+- Bodoni Moda is for headings and big numbers of 17 px or more; Figtree is for everything else.
+- White, dark green and aubergine, with square corners; circles, pills and switches are round.
+- Red is for over a goal, or something wrong, and nothing else. Green is met, teal is on the way. ▲ and words always say
+  the same as the colour. The ▲ is `OverMark`, on every goal that's over, the main one included.
 - Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
   (`srcShort`). The stored source names haven't changed.
 

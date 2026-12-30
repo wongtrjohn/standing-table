@@ -18,8 +18,7 @@ const { open } = require('./lib.cjs');
 
   // ── the Daily summary ────────────────────────────────────────────────────
   const sum = pg.getByRole('button', { name: /^Daily Summary for/ });
-  await sum.scrollIntoViewIfNeeded(); await sum.click(); await W();
-  const card = sum.locator('xpath=ancestor::section[1]');
+  let card = await pg.summary();
   let o = await order(card, ['Sodium', 'Protein', 'Fat']);
   check('O summary in the set’s order', o.ok, o.ix);
   await card.getByRole('radio', { name: 'US label' }).click(); await W();
@@ -30,15 +29,13 @@ const { open } = require('./lib.cjs');
   check('O summary in Singapore label order', o.ok, o.ix);
   await t.shot('110-label-order');
   // kept after closing and opening
-  await sum.click(); await W(500); await sum.click(); await W();
+  await pg.toIntake(); card = await pg.summary();
   check('O label order kept', await card.getByRole('radio', { name: 'SG label' }).getAttribute('aria-checked') === 'true');
   await card.getByRole('radio', { name: 'Yours' }).click(); await W();
   o = await order(card, ['Sodium', 'Protein', 'Fat']);
   check('O back to the set’s order', o.ok, o.ix);
 
   // ── the set editor ───────────────────────────────────────────────────────
-  await pg.evaluate(() => document.querySelector('.fl').scrollTo(0, 0)); await W(300);
-  if (await sum.getAttribute('aria-expanded') !== 'true') { await sum.click(); await W(); }
   await pg.getByRole('button', { name: /^Edit set “Mine”/ }).click(); await W();
   await pg.getByRole('button', { name: 'Edit Mine' }).click(); await W();
   check('O first can’t move up, last can’t move down', await pg.getByRole('button', { name: 'Move Sodium up' }).isDisabled() && await pg.getByRole('button', { name: 'Move Fat down' }).isDisabled());
@@ -61,7 +58,7 @@ const { open } = require('./lib.cjs');
   check('O sort like a US label, then a move', set.items.map(i => i.k).join() === 'kcal,fat,protein,sodium', set.items.map(i => i.k));
   check('O Singapore label order', await pg.evaluate(() => intakeLabelSort(['sodium', 'fiber', 'sugar', 'carbs', 'satfat', 'fat', 'protein', 'calcium', 'fluid'], 'sg').join()) === 'protein,fat,satfat,carbs,sugar,fiber,sodium,calcium,fluid');
   check('O an earlier “label” choice reads as US', await pg.evaluate(() => intakeOrderKey('label')) === 'us');
-  await pg.getByRole('button', { name: 'Back' }).first().click(); await W(800);
+  await pg.getByRole('button', { name: 'Back' }).first().click(); await W(800); await pg.toIntake();
 
   // ── other screens follow the set ─────────────────────────────────────────
   const ring = pg.getByRole('group', { name: 'Your set’s key metrics' });

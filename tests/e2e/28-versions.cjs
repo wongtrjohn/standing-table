@@ -59,9 +59,8 @@ const seed = `(() => {
   check('B2 the plain one has none', await pg.getByRole('button', { name: 'Change or remove Sliced fish porridge' }).count() > 0 && await pg.getByRole('button', { name: /^Dinner/ }).first().locator('img').count() === 0);
 
   // the Daily summary keeps the two apart
-  const sum = pg.getByRole('button', { name: /^Daily Summary for/ }); await sum.click(); await W(800);
-  const eaten = await sum.locator('xpath=ancestor::section[1]').locator('img').evaluateAll(is => is.map(i => i.src.match(/(\w+)-t/)[1]));
-  check('B3 the Daily summary lists the two apart, each with its picture', eaten.includes('pA') && eaten.includes('pB'), eaten);
+  const eaten = await (await pg.summary()).locator('img').evaluateAll(is => is.map(i => i.src.match(/(\w+)-t/)[1]));
+  check('B3 the Daily summary lists the two apart, each with its picture', eaten.includes('pA') && eaten.includes('pB'), eaten); await pg.toIntake();
   // sorting again would add nothing
   check('B4 a second run finds nothing to add', await db((x) => { const mine = __db.products.map(p => ({ ...p, brand: p.brand || '' })); const c = __db.intake_entries.filter(r => r.photos.length && r.id !== 'old').map(r => ({ name: r.name, place: r.place_name || (r.place_id === 'j4' ? 'Din Tai Fung' : ''), base: r.base, photo: r.photos[0], day: r.day, ids: [] })); return intakePlanVersions(mine, c).add.length === 0; }));
 
