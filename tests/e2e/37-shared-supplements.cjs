@@ -75,7 +75,7 @@ const noTable = async () => {
   __db.shared_supps.push({ owner: 'me', supp_id: 'a1', med: false, name: 'Test Zinc', n: { zinc: 15 } });` });
   const pg = t4.pg, W = (ms) => pg.waitForTimeout(ms || 500);
   await pg.locator('[data-tour=tab-intake]').click(); await W(900); await pg.meals();
-  const slot = pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: __dirname + '/shots/354-pen.png' });
+  const slot = pg.getByRole('region', { name: 'Supplements', exact: true }); await slot.screenshot({ path: require('./lib.cjs').SHOTS + '/354-pen.png' });
   await slot.getByRole('button', { name: 'Edit your supplements' }).click(); await W(600);
   t4.check('P1 the pen by the header opens your supplements', await pg.getByRole('button', { name: 'Add a supplement or medicine' }).count() === 1);
   t4.check('N1 one shared the old way says so', /Shared with everyone on your lists/.test(await pg.getByRole('button', { name: /^Share supplements in Social/ }).innerText()));

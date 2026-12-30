@@ -54,14 +54,26 @@ Without it, Share shares the Daily summary until you stop, as before.
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
 most first, just as tapping one of the goals on Intake does.
 
-On Intake, from the top: the day so far, **By Meals** (supplements, breakfast, lunch, snack and dinner, always there, each
+In Still Life, Intake has, from the top: the day so far, **By Meals** (supplements, breakfast, lunch, snack and dinner, always there, each
 opening to its foods with a tap), **Add a meal**, the metrics you display, then three rows that each open a page of
 their own: **Daily Summary**, **Summary at a glance** and **Weight insights**. Daily Summary has every goal, **Edit set**,
 what's worth a look, what you ate, supplements, places and Share. Its count includes your main goal.
+In Classic, **Daily Summary** is the dark green box right under the ring and opens in place, and **By Meals** comes last;
+both start closed, and food added while By Meals is closed makes it glow.
 
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where
 you were; an invite or goal set link still opens what it's for. The choice follows your account (`prefs.homeMode`).
+
+The same button changes the **style** of the whole app: **Classic** (what everyone starts on) or **Still Life**. It's one app:
+where the two look different, both are written out as `isStill ? … : …`, and a part that differs all through has two versions
+(`GoalTileStill`, `GoalTileClassic`). The style is settled by a small script at the top of `index.html`, before anything is
+drawn, so changing it loads the app again where you were. It's kept on the phone (`st7-style`) and follows your account
+(`prefs.style`): another phone changes over as it's next opened. To start everyone on Still Life instead, change `'classic'`
+at `ST_STYLE_DEFAULT`; people who have picked one keep it.
+
+News about the app for everyone (`APP_NEWS`) comes with the app, not the notifications table: a banner once, then in the
+inbox until it's deleted, between two dates. "New style available - Still Life" leads to the layout button, which glows.
 
 Staying up to date: closed and opened again, the app loads everything fresh, and as it opens it reads `version.json`
 (written by the build): if an older saved copy was what loaded, it loads itself again at once. Only minimised, it never
@@ -314,15 +326,16 @@ so a wishlist place moves to Visited and a scored one stays under Reviewed; a vi
 The food is linked, not added again, and Undo takes it all back. "Not from here" on a food's page takes it off its visit
 and keeps it in your day (removing the dish on the visit itself takes it out of your day too). No new SQL.
 
-**Intake** shows the day as fruit on a table (`StillLife`): one for each meal, sized by how much of your main goal it is,
+In Classic, **Intake** shows the day as a round table (`DayTable`): the rim fills towards your goal, what you've eaten sits on
+its wooden top, and a meal with nothing yet is an empty seat to tap. In Still Life, it shows the day as fruit on a table (`StillLife`): one for each meal, sized by how much of your main goal it is,
 and a dashed outline for what's left. Past the goal, the panel turns pink and the part of the fruit that's over is cut
 off in red, with "▲ kcal over" above it. A target you're within 5% of stays green. Goals are citrus wheels (`Wheel`) that
 fill as you near them, and turn red with ▲ in the middle when they're over. Your account is behind your picture at the
 top right of each main page.
 
 **Summary at a glance** (on Intake, under Daily Summary) shows your main metric and the ones you display, up to four,
-over a week, a month or a year: a graph, then what's worth a look, today so far, and patterns. There's no headline above
-the graph. It starts with your main metric; the buttons under it add the others or take them off. Worth a look always checks all of them, on the graph or not (a button shows ▲ or ▼ when flagged).
+over a week, a month or a year: a graph, then what's worth a look, today so far, and patterns. In Classic the
+answer comes first, in words ("Sodium is running high, calcium low."); Still Life has no headline. It starts with your main metric; the buttons under it add the others or take them off. Worth a look always checks all of them, on the graph or not (a button shows ▲ or ▼ when flagged).
 - With two or more, each line is a share of that metric's own goal, since kcal, g and mg can't share a scale. One on its own
   is in its own units: a week is a bunch of grapes a day (`GlGrapes`, the ones past your goal in red), a month is a
   fruit a day (`GlFruits`: red over, green on target, small and yellow light). Tap or drag along the graph for one day. A line's colour is the nutrient's own unless it's too
@@ -345,10 +358,22 @@ the graph. It starts with your main metric; the buttons under it add the others 
 
 - Text is 14 px or more, and boxes you type in are 16 px (an iPhone zooms in on anything smaller).
 - Anything you tap is at least 44 px. Sheets take focus, close on Escape or Back, and give focus back.
+
+In Classic:
+
+- Cormorant is for headings of 26 px or more; Hanken Grotesk is for everything else.
+- Terracotta is for actions. On Intake, green is a goal met, dark red is over, orange is on the way, and the
+  panel turns blue when fluid is the main goal. A tick or "!" and words always say the same as the colour.
+
+In Still Life:
+
 - Bodoni Moda is for headings and big numbers of 17 px or more; Figtree is for everything else.
 - White, dark green and aubergine, with square corners; circles, pills and switches are round.
 - Red is for over a goal, or something wrong, and nothing else. Green is met, teal is on the way. ▲ and words always say
   the same as the colour. The ▲ is `OverMark`, on every goal that's over, the main one included.
+
+In both:
+
 - Numbers from the Health Promotion Board are marked "HPB", yours "Your numbers", saved ones "Saved item"
   (`srcShort`). The stored source names haven't changed.
 
@@ -403,6 +428,8 @@ npm run test:e2e
 stand-in for Supabase (`fake.js`, seeded by `seed.js`). It covers adding places to lists, the
 journal ↔ shared-list sync, merging duplicates, meals, the Daily summary, food log share links and sharing with people,
 hawker dishes, food photos (a 12 MP photo must upload small, photos per item and per dish, the review choice, product pictures, a place's photos and display photo, the photo viewer, who came), Plan my day (making, ordering, sharing, the link, a friend's copy and Close), the Social tab, notifications (visit, list and food; joining; adding a visit someone tagged you in), Social sharing (what, who, how long; a friend's summary and goals; sharing back; opening, ticking and copying a friend's goal sets; where food was eaten and its place cards), the place and visit forms, adding saved items to a visit, Meals vs Items, a dish's numbers, duplicate photos, the list prompt after adding a place, reordering a meal's foods, shrinking older stored photos, the one slip (drafts, failed saves, Undo, the same plate twice), the Log screen, Add a meal and a new food's page, everyday foods' vitamins and minerals (search, filling blanks, estimates marked), scoring later, where the app opens, giving a logged meal its place, Your Food and sorting items, the mark for a goal that's over, and ease of use at 320 px (text and tap sizes, focus, Escape, Back, arrow keys), and the app before `links.sql`, the photo SQL, `notifications.sql`, `social.sql` and `summary_places.sql` have run.
+Every file runs in both styles; one that differs has a second version in `tests/e2e/classic/`. `npm run test:e2e -- classic 8 51`
+runs just those files in one style.
 The page's clock is set to 19 Dec 2026, the seed's day, so tests don't drift with the real date.
 Screenshots land in `tests/e2e/shots/`. Playwright isn't a project dependency: install it with
 Chromium where you run the tests.

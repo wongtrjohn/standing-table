@@ -164,7 +164,7 @@ const few = async () => {
   await t.on('Sodium'); check('H3 today isn’t counted until it’s over', /3 of 7 days logged/.test(s) && (await t.row('sodium')).includes(' of 3 days'), await t.row('sodium'));
   const two = await Promise.all(['kcal', 'protein', 'sodium', 'calcium'].map(t.now));
   check('H3b …but Today so far has it, every metric, on the graph or not', two[0] === 'Calories 1,166 kcal to go 834 of 2,000 kcal' && two[1] === 'Protein 27 g to go 48 of 75 g' && two[2] === 'Sodium 4,172 mg over 6,172 of 2,000 mg' && two[3] === 'Calcium 438 mg to go 362 of 800 mg', two);
-  const trend = (n) => pg.locator('section[aria-label=Trend]').screenshot({ path: __dirname + '/shots/51-today-' + n + '.png' });
+  const trend = (n) => pg.locator('section[aria-label=Trend]').screenshot({ path: require('./lib.cjs').SHOTS + '/51-today-' + n + '.png' });
   const sld = pg.getByRole('slider', { name: 'Pick a day on the graph' }), last = async () => { await sld.focus(); await pg.keyboard.press('ArrowRight'); await t.W(200); };
   check('H3c today is on the graph, dotted, apart from the days that count', await pg.locator('path[data-now]').count() === 2 && /The dotted end is today so far\./.test(await t.text()));
   await trend('lines'); await last();
