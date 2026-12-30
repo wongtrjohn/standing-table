@@ -81,8 +81,8 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   await pg.getByRole('dialog', { name: 'Testostatin 10 mg' }).getByRole('button', { name: 'Done' }).click(); await W(500);
   await pg.getByRole('button', { name: /^See the nutrition of/ }).first().click(); await W(600);
   check('S1h your own meal items open the same way', /To change it, tap it under its meal/.test(await pg.getByRole('dialog').last().innerText())); await pg.getByRole('dialog').last().getByRole('button', { name: 'Done' }).click(); await W(500);
-  await box('Test D3').click(); await W(700); await more.click(); await W(600); const m2 = await mine.innerText(); await mine.scrollIntoViewIfNeeded(); await t.shot('344b-skipped');
-  check('S1c with one skipped: what was taken beside the full day', /3 of 5 taken/.test(m2) && /Test D3[\s\S]*Skipped/.test(m2) && /Taken\s*Full day/.test(m2) && /Vitamin D\s*Over Singapore’s 25 µg limit\s*50 µg\s*75 µg/.test(m2), m2); await box('Test D3').click(); await W(700);
+  await pg.toIntake(); await box('Test D3').click(); await W(700); await pg.summary(); await more.click(); await W(600); const m2 = await mine.innerText(); await mine.scrollIntoViewIfNeeded(); await t.shot('344b-skipped');
+  check('S1c with one skipped: what was taken beside the full day', /3 of 5 taken/.test(m2) && /Test D3[\s\S]*Skipped/.test(m2) && /Taken\s*Full day/.test(m2) && /Vitamin D\s*Over Singapore’s 25 µg limit\s*50 µg\s*75 µg/.test(m2), m2); await pg.toIntake(); await box('Test D3').click(); await W(700); await pg.summary();
   const vd = pg.getByRole('button', { name: /^Vitamin D 75 µg, at least/ }); check('S2 a goal only supplements fill is marked', await vd.count() === 1 && /Supplements only\s*Over Singapore’s 25 µg limit/.test(await vd.innerText()), await vd.count()); await vd.scrollIntoViewIfNeeded(); await t.shot('345-goals');
   await db(() => { window.__shared = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__shared = x; } } }); });
   await pg.getByRole('button', { name: 'Share this day, without supplements' }).click(); await W(400);
@@ -93,6 +93,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   check('S4 nor do friends: not the names, not the goals they fill', !secret.test(others) && vg && vg.keys.includes('protein') && !vg.keys.some(k => /vitd|selenium|zinc/.test(k)) && !vg.goals.vitd, vg);
   const lk = await pg.evaluate(() => JSON.stringify(setForShare(__db.intake_settings[0].settings.sets[0]))); check('S5 nor a goal set you share by link', !/vitd|selenium|"sp"/.test(lk) && /protein/.test(lk), lk);
   // changing how often
+  await pg.toIntake();
   await slot.getByRole('button', { name: 'Add or change supplements' }).click(); await W(600); await t.shot('346-manage');
   await pg.getByRole('button', { name: 'About Test Multivitamin' }).click(); await W(500);
   await db(() => { const x = __db.intake_settings[0].settings.supps.items[1].plans[0]; x.from = '2026-12-10'; });

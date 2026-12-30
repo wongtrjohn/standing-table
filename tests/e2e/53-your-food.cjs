@@ -26,11 +26,11 @@ const seed = `(() => {
   await pg.locator('[data-tour=tab-overview]').click(); await W(800);
   await pg.locator('[data-tour=tab-intake]').click(); await W(1500);
   const main = pg.getByRole('button', { name: /kcal over, / });
-  check('O1 the main goal, passed, has the “!” and says it’s over', await main.count() === 1 && await main.locator('[data-badge=over]').count() === 1);
+  check('O1 the main goal, passed, has the ▲ and says it’s over', await main.count() === 1 && await main.locator('[data-badge=over]').count() === 1);
   const na = pg.getByRole('group', { name: 'Your set’s key metrics' }).getByRole('button', { name: /^Sodium/ });
   check('O2 so does sodium, the same mark', await na.locator('[data-badge=over]').count() === 1);
-  const gap = await na.locator('[data-badge=over] svg').evaluate(e => { const [a, b] = [...e.children].map(x => x.getBoundingClientRect()); return [b.top - a.bottom, b.width, a.width]; });
-  check('O3 its dot stands clear of its stroke (at least 1.5 px), so it can’t read as a 1', gap[0] >= 1.5 && gap[1] >= 4 && gap[2] >= 5, gap);
+  const still = await pg.locator('svg[data-still]').evaluate(e => [e.dataset.still, e.querySelectorAll('[data-past]').length]);
+  check('O3 the day turns red, and the part past the goal is red on its fruit', still[0] === 'over' && still[1] >= 1, still);
   await t.shot('520-over');
 
   // ── the card ──

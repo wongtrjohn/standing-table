@@ -26,29 +26,21 @@ const { open } = require('./lib.cjs');
   check('A1 a met or over tile says so', /, met\./.test(await tile('Carbs').getAttribute('aria-label')) && /, over\./.test(await tile('Sodium').getAttribute('aria-label')) && !/, (met|over)\./.test(await tile('Protein').getAttribute('aria-label')));
   const said = async (n) => (await tile(n).innerText()).replace(/\s+/g, ' ');
   const words = [await said('Protein'), await said('Carbs'), await said('Fat'), await said('Sodium')];
-  check('A2 each tile says in words where you stand: a floor, a ceiling, over it', /at least 60 g/.test(words[0]) && /up to 260 g/.test(words[1]) && /up to 70 g/.test(words[2]) && /0\.4 g over the limit/.test(words[3]), words);
-  // colour by how you're doing, always with a tick or "!" beside it, never colour alone
-  const look = (n) => tile(n).evaluate(b => ({ ring: b.querySelector('.fl-ring-arc').getAttribute('stroke'), icon: b.querySelector('svg path').getAttribute('d'), badge: (b.querySelector('[data-badge]') || { dataset: {} }).dataset.badge || null }));
+  check('A2 each tile says in words where you stand: a floor, a ceiling, over it', /at least 60 g/.test(words[0]) && /up to 260 g/.test(words[1]) && /up to 70 g/.test(words[2]) && /0\.4 g over/.test(words[3]), words);
+  // colour by how you're doing, always with ▲ and words, never colour alone
+  const look = (n) => tile(n).evaluate(b => { const w = b.querySelector('[data-wheel]'); return { state: w.dataset.wheel, fill: w.querySelector('circle').getAttribute('fill'), up: w.querySelectorAll(':scope > circle').length, badge: (b.querySelector('[data-badge]') || { dataset: {} }).dataset.badge || null }; });
   const carbs = await look('Carbs'), fat = await look('Fat'), protein = await look('Protein'), sodium = await look('Sodium');
-  check('A3 Carbs and Fat, both met, share the green; Sodium, over, is red; Protein, on the way, is orange', carbs.ring === '#6E8040' && fat.ring === carbs.ring && sodium.ring === '#8C4A4A' && protein.ring === '#C9572E', { carbs, fat, sodium, protein });
-  check('A3b …each with its own icon, and a mark for met and over', carbs.icon !== fat.icon && carbs.badge === 'met' && fat.badge === 'met' && sodium.badge === 'over' && protein.badge === null, { carbs, fat, sodium, protein });
+  check('A3 Carbs and Fat, both met, share the green; Sodium, over, is red; Protein, on the way, is teal', carbs.fill === '#8DBE5E' && fat.fill === carbs.fill && sodium.fill === '#D90F1E' && protein.fill === '#2C7F6B', { carbs, fat, sodium, protein });
+  check('A3b …and only the one that’s over has the ▲ in its middle', sodium.badge === 'over' && sodium.up === 3 && [carbs, fat, protein].every(x => x.badge === null && x.up === 2), { carbs, fat, sodium, protein });
 
-  // ── the goals in the set: each nutrient's own icon, status colours kept ──
-  const card = pg.getByRole('region', { name: 'Daily Summary' });
-  check('A3c the goals card stands out: a filled green card, saying how many are met', /3 of 6 goals met/.test(await card.innerText()) && /gradient/.test(await card.getByRole('button').first().evaluate(b => getComputedStyle(b).backgroundImage)) && (await card.getByRole('button').first().boundingBox()).height >= 100);
-  await pg.getByRole('button', { name: /^Daily Summary for/ }).click(); await W(800);
-  const goalBars = await card.locator('[data-goal]').evaluateAll(rs => rs.map(r => r.dataset.goal + ' ' + getComputedStyle(r.querySelector('.fl-bar-fill')).backgroundColor));
-  check('A3d its bars are green for met, red for over, orange on the way', new Set(goalBars).size === 3 && goalBars.includes('met rgb(110, 128, 64)') && goalBars.includes('over rgb(140, 74, 74)') && goalBars.includes('short rgb(217, 137, 90)'), goalBars);
-  const icons = await pg.evaluate(() => {
-    const out = {};
-    for (const s of document.querySelectorAll('span')) {
-      const name = s.textContent.trim(); // its icon sits just before it
-      if (!['Iron', 'Vitamin C', 'Fat', 'Fluid'].includes(name)) continue;
-      const p = s.querySelector('svg path') || (s.previousElementSibling && s.previousElementSibling.querySelector('path')); if (p && !out[name]) out[name] = p.getAttribute('d');
-    }
-    return out;
-  });
+  // ── the goals in the set: status colours kept for status ──
+  check('A3c the line for it says how many are met, over and to go', /3 goals met, 1 over, 3 to go/.test(await pg.getByRole('button', { name: /^Daily Summary for/ }).innerText()), await pg.getByRole('button', { name: /^Daily Summary for/ }).innerText());
+  const card = await pg.summary();
+  const wheels = await card.locator('[data-goal]').evaluateAll(rs => rs.map(r => r.dataset.goal + ' ' + r.querySelector('[data-wheel] circle').getAttribute('fill')));
+  check('A3d its wheels are green for met, red for over, teal on the way', wheels.includes('met #8DBE5E') && wheels.includes('over #D90F1E') && wheels.includes('short #2C7F6B') && wheels.filter(x => /D90F1E/.test(x)).every(x => /^over/.test(x)), wheels);
+  const icons = await pg.evaluate(() => ({ Iron: IP[NUT.iron.icon], 'Vitamin C': IP[NUT.vitc.icon], Fat: IP[NUT.fat.icon], Fluid: IP[NUT.fluid.icon] }));
   check('A4 iron and vitamin C have icons of their own, not the drop or leaf they shared', icons.Iron && icons['Vitamin C'] && new Set([icons.Iron, icons['Vitamin C'], icons.Fat]).size === 3, icons);
+  await pg.toIntake();
 
   // ── tap Protein: its list takes protein's colour ──
   await tile('Protein').click(); await W(800);

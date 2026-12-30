@@ -79,7 +79,7 @@ const spots = async () => {
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200); await pg.meals();
   const sum = pg.getByRole('button', { name: /^Daily Summary for/ }); await sum.click(); await W(800);
   check('B1 my summary ends with where I ate: foods, then the place, each place once', JSON.stringify(await rows()) === JSON.stringify(['Xiao long bao, Fried rice: open Din Tai Fung', 'Satay, Otah: open Lau Pa Sat']), await rows());
-  check('B2 …after the goals', await places.evaluate(el => { const g = [...document.querySelectorAll('span')].find(x => /^Other goals · /.test(x.textContent)); return g.getBoundingClientRect().bottom <= el.getBoundingClientRect().top; }));
+  check('B2 …after the goals', await places.evaluate(el => { const g = document.querySelector('section[aria-label=Goals]'); return g.getBoundingClientRect().bottom <= el.getBoundingClientRect().top; }));
   await places.scrollIntoViewIfNeeded(); await t.shot('262-my-places');
   await places.getByRole('button', { name: /open Din Tai Fung/ }).click(); await W();
   let card = pg.getByRole('dialog', { name: 'Din Tai Fung' });
@@ -93,7 +93,7 @@ const spots = async () => {
   check('B5 added to my wishlist, linked to the list’s place', lp.p.length === 1 && lp.p[0].status === 'want' && lp.p[0].address === '18 Raffles Quay' && lp.l.some(x => x.place_id === lp.p[0].id && x.shared_place_id === 'sp2'), lp);
   await pg.mouse.click(200, 20); await W();
   // a friend's
-  await toFriend(pg, W);
+  await pg.toIntake(); await toFriend(pg, W);
   await pg.getByRole('button', { name: /: main goal/ }).first().click(); await W(700);
   check('B6 a friend’s summary: where they ate, each place once', JSON.stringify(await rows()) === JSON.stringify(['Bak chor mee, Fishball soup: open Hill Street Tai Hwa', 'Foie gras: open Odette']) && /Where Alex ate/i.test(await places.innerText()), await rows());
   await places.getByRole('button', { name: /Tai Hwa/ }).click(); await W();
