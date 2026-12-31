@@ -7585,8 +7585,6 @@ function StillLife({ meals, goal, left, extra, over, digits, big, unit, note, la
   const fx = row.length > 1 ? (row[0].x + row[0].r + row[1].x - row[1].r) / 2 : 40, font = Math.max(16, Math.min(20, 20 * z)), amt = (v) => fmtAmt(v, INTAKE_MK);
   // names under the fruit, and one for the red part where there's room beside its meal's
   const names = row.map(m => ({ k: m.k, x: m.x * z, t: m.label, n: m.has ? (m.v == null ? '—' : amt(m.v)) : 'Add', add: !m.has }));
-  // one meal left, and room for it: its dashed fruit is what's left to go
-  if (empty.length === 1 && row.length > 1 && left > 0) Object.assign(names.find(n => n.add), { t: 'To go', n: amt(left), add: false });
   if (cut && cut === row[row.length - 1] && past[cut.k] < 0.99) { const at = names[names.length - 1], ox = w - 38, dx = Math.min(at.x, ox - 78 * font / 20); if (dx - names[Math.max(0, names.length - 2)].x > 72 * font / 20) { at.x = dx; names.push({ k: 'over', x: ox, t: 'Over', n: amt(-left), over: true }); } }
   const text = { fontFamily: WM_SERIF, fontWeight: 500 };
   return (
