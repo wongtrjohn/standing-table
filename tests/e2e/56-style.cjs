@@ -28,7 +28,7 @@ const change = async () => {
   await W(1200); check('S7 it stays, even if the account hadn’t heard yet, and then the account has it', n.n === 1 && await saved(pg) === other, [n.n, await saved(pg)]);
   await t.shot('561-changed');
   await pg.locator('[data-tour=tab-intake]').click(); await W(1200);
-  check('S8 Intake is drawn that way too: fruit in Still Life, a round table in Classic', await pg.locator('svg[data-still]').count() === (other === 'still' ? 1 : 0) && await pg.getByRole('button', { name: /^By Meals/ }).count() === (other === 'still' ? 0 : 1));
+  check('S8 Intake is drawn that way too: fruit in Still Life, a round table in Classic', await pg.locator('svg[data-still]').count() === (other === 'still' ? 1 : 0) && await pg.getByRole('button', { name: other === 'still' ? /^Your meals:/ : /^By Meals:/ }).count() === 1);
   await t.shot('562-intake');
   await pg.locator('[data-tour=tab-overview]').click(); await W(700);
   g = await menu(pg); await g.getByRole('menuitemradio', { name: new RegExp('^' + name[STYLE]) }).click(); await W(4200);

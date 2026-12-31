@@ -91,7 +91,7 @@ const { open } = require('./lib.cjs');
   check('G1 both shown, with how long', /Nutrition goals · until 31 Dec 2026/.test(await body()));
   await pg.getByRole('tab', { name: 'Alex’s nutrition goals' }).click(); await W();
   txt = await body();
-  check('G2 their goals: the main one and the rest', /Basics\s*In use\s*2 goals/.test(txt) && /Calories\s*Main/.test(txt) && /1,800 kcal/.test(txt) && /Protein/.test(txt) && /60 g/.test(txt), txt.slice(0, 600));
+  check('G2 their goals: the main one and the rest', /Basics\s*In use\s*2 goals/.test(txt) && /Calories\s*Main/.test(txt) && /1800 kcal/.test(txt) && /Protein/.test(txt) && /60 g/.test(txt), txt.slice(0, 600));
   await t.shot('102-friend-goals');
   await pg.getByRole('button', { name: 'Back to Social' }).click(); await W();
 

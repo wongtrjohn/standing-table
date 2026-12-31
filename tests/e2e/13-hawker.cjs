@@ -13,7 +13,7 @@ const { open } = require('./lib.cjs');
   await pg.getByText('Roasted chicken rice', { exact: true }).waitFor({ timeout: 10000 });
   const row = pg.getByRole('button', { name: /^Roasted chicken rice/ }).first();
   const rowTxt = (await row.innerText()).replace(/\s+/g, ' ');
-  check('H HPB numbers on the row', /HPB · 1 plate \(363 g\) · 1,061 mg sodium/.test(rowTxt) && /643/.test(rowTxt), rowTxt);
+  check('H HPB numbers on the row', /HPB · 1 plate \(363 g\) · 1061 mg sodium/.test(rowTxt) && /643/.test(rowTxt), rowTxt);
   check('H long sections page', await pg.getByRole('button', { name: /^Show more \(\d+ left\)/ }).count() === 1);
   check('H source linked', await pg.getByRole('link', { name: /SG FoodID, Singapore Food Insights Database/ }).count() === 1);
 

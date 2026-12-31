@@ -18,7 +18,7 @@ const run = async (name, go, shot) => {
   check(name + '1 each goal can be opened, and starts closed', await goal('Calories').getAttribute('aria-expanded') === 'false' && await goal('Protein').count() === 1 && await box.getByRole('list', { name: /^What adds to/ }).count() === 0);
   await goal('Sodium').click(); await W();
   const na = await list('sodium');
-  check(name + '2 sodium: what added to it, the most first, with its meal and servings', na.length === 4 && /^Fish soup \| Dinner · 2 servings \| 1,500 mg$/.test(na[0]) && /^Chicken rice \| Lunch \| 1,200 mg$/.test(na[1]) && /^Kopi C/.test(na[2]), na);
+  check(name + '2 sodium: what added to it, the most first, with its meal and servings', na.length === 4 && /^Fish soup \| Dinner · 2 servings \| 1500 mg$/.test(na[0]) && /^Chicken rice \| Lunch \| 1200 mg$/.test(na[1]) && /^Kopi C/.test(na[2]), na);
   check(name + '3 …and how many foods have no number for it', await box.getByText('1 food has no number for sodium, so it may be higher.').count() === 1);
   if (shot) { await goal('Sodium').scrollIntoViewIfNeeded(); await t.shot(shot); }
   await goal('Protein').click(); await W();

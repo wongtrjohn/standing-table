@@ -41,7 +41,7 @@ const { open } = require('./lib.cjs');
   await btn(/^Save visit/).click(); await W(500);
   check('S10 the food can’t go in without a meal: it asks, and saves nothing yet', (await visits('j4')).length === 0 && /Pick one to save/.test(await pg.getByRole('alert').first().innerText()), await pg.getByRole('alert').allInnerTexts());
   await pg.getByRole('radio', { name: 'Snack' }).click(); await t.rate(8); await t.again(true);
-  check('S11 the button says what one Save will do', /^Save review and log [\d,]+\+? kcal$/.test(await btn(/^Save review/).innerText()), await btn(/^Save review/).innerText());
+  check('S11 the button says what one Save will do', /^Save review and log \d+\+? kcal$/.test(await btn(/^Save review/).innerText()), await btn(/^Save review/).innerText());
   await db(() => { window.__failOnce = 'visits'; });
   const n0 = (await mine()).length;
   await btn(/^Save review/).click(); await W(1500);

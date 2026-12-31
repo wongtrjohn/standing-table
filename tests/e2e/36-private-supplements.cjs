@@ -57,7 +57,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   // the ring, a skip, and the goals
   const ring = () => pg.getByRole('button', { name: /what adds to it/ }).first().getAttribute('aria-label');
   const r1 = await ring(), food = await db(() => __db.intake_entries.filter(e => e.owner === 'me' && e.day === '2026-12-19').reduce((a, e) => a + (e.n.kcal || 0), 0));
-  await box('Test Fish Oil').click(); await W(700); const r2 = await ring(); const num = (x) => Number(x.match(/([\d,]+) of/)[1].replace(',', ''));
+  await box('Test Fish Oil').click(); await W(700); const r2 = await ring(); const num = (x) => Number(x.match(/(\d+) of/)[1]);
   check('P13 they add to the day’s ring; skipping one takes it off', num(r1) === food + 20 && num(r2) === food && /skipped/.test(await slot.innerText()), [r1, r2, food]);
   await box('Test Fish Oil').click(); await W(700);
   s = (await stored()).supps; check('P14 ticking it back leaves no trace; the medicine’s tick is saved', JSON.stringify(Object.values(s.log).map(r => Object.values(r))) === '[[1]]', s.log);
@@ -87,7 +87,7 @@ const secret = /Test Fish|Test Multi|Test D3|Testo|Testi/;
   await db(() => { window.__shared = ''; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__shared = x; } } }); });
   await pg.getByRole('button', { name: 'Share this day, without supplements' }).click(); await W(400);
   const sh = await db(() => window.__shared);
-  check('S3 the shared text has the food and other goals, and nothing from supplements', /Laksa/.test(sh) && !secret.test(sh) && !/Vitamin D|Selenium|EPA|upplement/i.test(sh) && sh.includes(food.toLocaleString('en-US')), sh);
+  check('S3 the shared text has the food and other goals, and nothing from supplements', /Laksa/.test(sh) && !secret.test(sh) && !/Vitamin D|Selenium|EPA|upplement/i.test(sh) && sh.includes(String(food)), sh);
   const others = await db(() => JSON.stringify(Object.keys(__db).filter(k => k !== 'intake_settings').map(k => __db[k])));
   const vg = await db(() => (__db.intake_viewers.find(v => v.viewer === 'fr1') || {}).goals);
   check('S4 nor do friends: not the names, not the goals they fill', !secret.test(others) && vg && vg.keys.includes('protein') && !vg.keys.some(k => /vitd|selenium|zinc/.test(k)) && !vg.goals.vitd, vg);

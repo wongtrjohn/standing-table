@@ -36,7 +36,7 @@ const goals = async () => {
   check('A1 every goal set shared: the one in use, the other picked one, and one shared with friends', await head('Basics').count() === 1 && await head('Strong bones').count() === 1 && await head('Muscle').count() === 1);
   check('A2 the first is open, the rest closed', await head('Basics').getAttribute('aria-expanded') === 'true' && await head('Strong bones').getAttribute('aria-expanded') === 'false' && await pg.getByRole('checkbox', { name: /^Calcium/ }).count() === 0);
   await head('Strong bones').click(); await W();
-  check('A3 expand one: its goals', await pg.getByRole('checkbox', { name: 'Calcium at least 1,200 mg' }).count() === 1);
+  check('A3 expand one: its goals', await pg.getByRole('checkbox', { name: 'Calcium at least 1200 mg' }).count() === 1);
   await head('Strong bones').click(); await W(700);
   check('A4 minimise it again', await pg.getByRole('checkbox', { name: /^Calcium/ }).count() === 0);
   await pg.getByRole('button', { name: 'Expand all' }).click(); await W();
@@ -53,7 +53,7 @@ const goals = async () => {
   await pg.getByRole('button', { name: 'Use it now' }).click(); await W();
   check('A7 “Use it now” switches to it', (await mine()).activeSet === nw.id);
   // copy single goals into one of mine
-  await pg.getByRole('checkbox', { name: 'Protein at least 60 g' }).click(); await pg.getByRole('checkbox', { name: 'Sodium at most 2,000 mg' }).click(); await W(200);
+  await pg.getByRole('checkbox', { name: 'Protein at least 60 g' }).click(); await pg.getByRole('checkbox', { name: 'Sodium at most 2000 mg' }).click(); await W(200);
   check('A8 a set with some picked says so', await pg.getByRole('checkbox', { name: 'Select all of “Basics”' }).getAttribute('aria-checked') === 'mixed');
   await pg.getByRole('button', { name: 'Copy 2 goals to mine' }).click(); await W();
   const into = pg.getByRole('button', { name: /^Mine/ });
