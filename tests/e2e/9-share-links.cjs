@@ -110,10 +110,10 @@ const { open } = require('./lib.cjs');
   await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'fl'.repeat(20)); });
   await pg.reload(); await pg.waitForTimeout(1200);
   const flBody = await pg.locator('body').innerText();
-  check('V liquid day shows ml worked out from the drinks', /1,674 ml · goal met/.test(flBody), flBody.slice(0, 500));
+  check('V liquid day shows ml worked out from the drinks', /1674 ml · goal met/.test(flBody), flBody.slice(0, 500));
   await pg.getByRole('button', { name: /: main goal met/ }).first().click(); await pg.waitForTimeout(600);
   const flOpen = await pg.locator('body').innerText();
-  check('V liquid items and goal in ml', /2 × Ensure Plus \(vanilla\)\s*\n?\s*Breakfast\s*\n?\s*474 ml/.test(flOpen) && /3 × Clear Whey Isolate\s*\n?\s*Lunch\s*\n?\s*1,200 ml/.test(flOpen) && /Fluid\s*\n?\s*1,674 ml/.test(flOpen), flOpen.slice(0, 900));
+  check('V liquid items and goal in ml', /2 × Ensure Plus \(vanilla\)\s*\n?\s*Breakfast\s*\n?\s*474 ml/.test(flOpen) && /3 × Clear Whey Isolate\s*\n?\s*Lunch\s*\n?\s*1200 ml/.test(flOpen) && /Fluid\s*\n?\s*1674 ml/.test(flOpen), flOpen.slice(0, 900));
   await t.shot('93-share-view-liquid');
 
   await pg.evaluate(() => { history.pushState({}, '', '/f/' + 'of'.repeat(20)); });

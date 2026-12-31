@@ -30,18 +30,26 @@ const { open } = require('./lib.cjs');
   check('D summary above Summary at a glance', ys[0] != null && ys[1] != null && ys[0] < ys[1], ys);
   check('D share hidden while closed', await pg.getByRole('button', { name: 'Share this day' }).count() === 0);
 
-  // the day as fruit, supplements and each meal, the goals, then the summaries
-  const inBy = pg.getByRole('region', { name: 'By Meals' }), tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
-  const at = await Promise.all([pg.locator('svg[data-still]'), inBy, pg.getByRole('region', { name: 'Add a meal' }), tiles, sum, week].map(l => l.boundingBox().then(b => b.y)));
-  check('N1 the day, By Meals, Add a meal, the goals, Daily Summary, then Summary at a glance', at.every((y, i) => !i || y > at[i - 1]), at);
+  // as Classic has it: Add a meal, the day as fruit, the goals, the summaries, then the meals, closed
+  const by = pg.getByRole('button', { name: /^Your meals:/ }), inBy = pg.getByRole('region', { name: 'Your meals' }), tiles = pg.getByRole('group', { name: 'Your set’s key metrics' });
+  const at = await Promise.all([pg.getByRole('region', { name: 'Add a meal' }), pg.locator('svg[data-still]'), tiles, sum, week, pg.getByRole('button', { name: /^Weight insights/ }), by].map(l => l.boundingBox().then(b => b.y)));
+  check('N1 Add a meal, the day, the goals, Daily Summary, Summary at a glance, Weight insights, then Your meals', at.every((y, i) => !i || y > at[i - 1]), at);
   check('N2 Daily Summary says how many goals are met, once', /Daily Summary\s*(\d+ goals? met|\d+ over|\d+ to go)/.test(await sum.innerText()) && /: \d+ of \d+ goals met/.test(await sum.getAttribute('aria-label')) && await pg.getByRole('button', { name: /^Daily summary/i }).count() === 1, await sum.innerText());
-  check('N3 every meal shows without a tap, each closed', await inBy.locator('button[aria-expanded=true]').count() === 0 && await pg.getByRole('button', { name: 'Add to Breakfast' }).count() === 1);
+  const add = pg.getByRole('button', { name: 'Add to Breakfast' });
+  check('N3 Your meals starts closed, saying what’s in it', await by.getAttribute('aria-expanded') === 'false' && await add.count() === 0 && /logged/.test(await by.innerText()), await by.innerText());
+  await pg.getByRole('button', { name: /^See lunch/ }).click(); await W(1200);
+  check('N3b a fruit opens it, at that meal', await by.getAttribute('aria-expanded') === 'true' && await inBy.locator('#meal-lunch > div > button[aria-expanded=true]').count() === 1 && await pg.locator('#meal-lunch').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }));
+  await inBy.locator('#meal-lunch > div > button[aria-expanded]').click(); await W();
   check('N4 supplements, then each meal', await inBy.getByRole('region', { name: 'Supplements', exact: true }).count() === 1 && /Supplements[\s\S]*Breakfast[\s\S]*Lunch[\s\S]*Snack[\s\S]*Dinner/.test(await inBy.innerText()), await inBy.innerText());
   await inBy.locator('#meal-lunch > div > button[aria-expanded]').click(); await W(); check('N5 a tap opens one to its foods', await inBy.getByRole('button', { name: /^Change or remove/ }).count() > 0);
   let box = await pg.summary();
   check('N5b its page has a small heading, and no big headline', await box.getByRole('heading', { level: 1 }).evaluate(e => e.innerText + ' ' + getComputedStyle(e).fontSize) === 'Daily Summary 17px');
-  const goals = box.getByRole('button', { name: /what adds to it$/ }), n = await goals.count(); let ok = n > 1;
-  for (let i = 0; i < n; i++) { await goals.nth(i).click(); await W(420); ok = ok && await goals.nth(i).getAttribute('aria-expanded') === 'true' && await box.getByRole('list', { name: /^What adds to/ }).count() === 1; }
+  const goals = box.getByRole('button', { name: /what adds to it$/ }), n = await goals.count(); let ok = n > 1, near = n > 1; const seen = [];
+  for (let i = 0; i < n; i++) { await goals.nth(i).click(); await W(420); ok = ok && await goals.nth(i).getAttribute('aria-expanded') === 'true' && await box.getByRole('list', { name: /^What adds to/ }).count() === 1;
+    // where its foods are: under its own row, as wide as both columns
+    const p = await box.locator('[data-foods]').boundingBox(), g = await goals.nth(i).boundingBox(), m = await goals.nth(i % 2 ? i - 1 : Math.min(i + 1, n - 1)).boundingBox(), gap = p.y - Math.max(g.y + g.height, i % 2 || i < n - 1 ? m.y + m.height : 0);
+    if (!(gap >= 0 && gap < 24 && p.width > 1.8 * g.width)) { near = false; seen.push([i, gap, p.width, g.width]); } }
+  check('N6b its foods open right under the metric tapped, across the page', near, seen);
   check('N6 every metric in it can be tapped to see what adds to it', ok, n);
   await goals.nth(n - 1).click(); check('N7 each is a wheel, and Edit set is there', await box.locator('[data-goal] [data-wheel]').count() === n && await box.getByRole('button', { name: /^Edit set/ }).count() === 1);
   await pg.toIntake(); check('N8 Back returns to Intake', await sum.count() === 1);
@@ -52,7 +60,8 @@ const { open } = require('./lib.cjs');
   const order = ['Chicken rice', 'Fish soup', 'Kopi C', 'Mystery kueh'].map(n => txt.indexOf(n));
   check('D items biggest first, unknown last', order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])), { order, txt: txt.slice(0, 400) });
   check('D same food put together', /2 × Kopi C/.test(txt) && (txt.match(/Kopi C/g) || []).length === 1, txt.slice(0, 400));
-  check('D main goal first, with where it stands', /^Calories\s*[\d,]+\s*(Met|[\d,]+ kcal (to go|over))/.test(await box.locator('[data-goal]').first().innerText()), await box.locator('[data-goal]').first().innerText());
+  check('D main goal first, with where it stands', /^Calories\s*\d+\s*(Met|\d+ kcal (to go|over))/.test(await box.locator('[data-goal]').first().innerText()), await box.locator('[data-goal]').first().innerText());
+  check('D numbers have no thousands comma', /\d{4}/.test(await box.innerText()) && !/\d,\d{3}/.test(await box.innerText()), (await box.innerText()).match(/.{0,20}\d,\d{3}.{0,10}/));
   check('D yesterday not in today', !/Laksa/.test(txt));
 
   await pg.getByRole('button', { name: 'Share this day' }).click(); await W();

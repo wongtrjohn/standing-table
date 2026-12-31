@@ -54,12 +54,15 @@ Without it, Share shares the Daily summary until you stop, as before.
 In a Daily summary, yours or one shared with you (in the app or by link), tap a goal to see which foods added to it, the
 most first, just as tapping one of the goals on Intake does.
 
-In Still Life, Intake has, from the top: the day so far, **By Meals** (supplements, breakfast, lunch, snack and dinner, always there, each
-opening to its foods with a tap), **Add a meal**, the metrics you display, then three rows that each open a page of
-their own: **Daily Summary**, **Summary at a glance** and **Weight insights**. Daily Summary has every goal, **Edit set**,
-what's worth a look, what you ate, supplements, places and Share. Its count includes your main goal.
-In Classic, **Daily Summary** is the dark green box right under the ring and opens in place, and **By Meals** comes last;
-both start closed, and food added while By Meals is closed makes it glow.
+In both styles Intake has, from the top: **Add a meal**, the day so far, the metrics you display, **Daily Summary**,
+**Summary at a glance**, **Weight insights**, then the meals (supplements, breakfast, lunch, snack and dinner) in
+**Your meals** (**By Meals** in Classic). The meals start closed, and food added while they're closed makes the line glow.
+In Still Life, Daily Summary is a page of its own, with every goal, **Edit set**, what's worth a look, what you ate,
+supplements, places and Share. Its count includes your main goal. Tap a goal there and its foods open right under it.
+In Classic, it's the dark green box right under the ring and opens in place.
+
+Numbers are written without a thousands comma (1830, not 1,830) everywhere, in both styles: in Still Life's big figures
+the comma read as a decimal point. `fmtInt` does it.
 
 Home layout (the grid button on Home) picks what Home leads with and where the app opens: **Food reviews** opens at
 Home, **Your nutrition** opens at Intake each time. Only minimised, or refreshed by the app itself, you stay where

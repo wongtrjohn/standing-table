@@ -204,8 +204,8 @@ ${isStill ? `    --paper:#FFFFFF; --paper-2:#F1F4EE; --card:#FFFFFF;
   .fl-menu{animation:flMenu .2s cubic-bezier(.2,.8,.2,1) backwards;transform-origin:top left;}
   .fl-navind{position:absolute;left:50%;top:50%;width:56px;height:30px;margin:-15px 0 0 -28px;border-radius:16px;background:${isStill ? `#E6EFDF` : `#F3E9DA`};transform:scaleX(.3);opacity:0;transition:transform .34s cubic-bezier(.2,.9,.25,1.2),opacity .2s ease;pointer-events:none;}
   .fl-navind[data-on="1"]{transform:none;opacity:1;}
-${isStill ? `  .fl-wheels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;row-gap:4px;}
-  .fl-wheel{display:block;width:clamp(50px,16.5vw,66px);flex-shrink:0;}` : ``}
+${isStill ? `  .fl-wheels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4px;row-gap:4px;}
+  .fl-wheel{display:block;width:clamp(48px,14.5vw,62px);flex-shrink:0;}` : ``}
   .fl-ring-arc{transition:stroke-dasharray .7s cubic-bezier(.2,.8,.2,1),stroke .3s ease,opacity .2s ease;}
   .fl-bar-fill{transition:width .6s cubic-bezier(.2,.8,.2,1),background-color .3s ease;}
   @media (prefers-reduced-motion: reduce){
@@ -400,7 +400,8 @@ function FlSayHost() {
   );
 }
 // Opens and closes to the content's own height. Children stay on screen while it closes.
-function FlCollapse({ open, children, style, className }) {
+// style is for what's inside; outer is for the box itself, such as its place in a grid.
+function FlCollapse({ open, children, style, outer, className }) {
   const [mounted, setMounted] = React.useState(open);
   const [shown, setShown] = React.useState(open);
   React.useEffect(() => {
@@ -415,7 +416,7 @@ function FlCollapse({ open, children, style, className }) {
     return () => clearTimeout(t);
   }, [open]);
   if (!mounted) return null;
-  return <div className={'fl-collapse' + (className ? ' ' + className : '')} data-open={shown ? '1' : '0'} aria-hidden={shown ? undefined : true}><div style={style}>{children}</div></div>;
+  return <div className={'fl-collapse' + (className ? ' ' + className : '')} data-open={shown ? '1' : '0'} aria-hidden={shown ? undefined : true} style={outer}><div style={style}>{children}</div></div>;
 }
 // A pop-up menu drawn above everything else. It sits in the page's top layer
 // (so later sections, cards or animations can never paint over it), opens
@@ -3795,7 +3796,7 @@ function AppSettingsCloud({ uid, places, userEmail, profile, onSaveProfile, onCl
     try {
       const rows = window.parseCSV(await f.text());
       if (!rows.length) throw new Error('No rows found. Expecting columns: Name, Category, Notes, Address.');
-      if (rows.length > 100 && !window.confirm('This file has ' + rows.length + ' places. Each one is a Google Maps lookup plus a photo, and Google’s free monthly allowance covers about 1,000 to 5,000 of each. Import them all?')) { setMsg('Import cancelled.'); setBusy(false); e.target.value = ''; return; }
+      if (rows.length > 100 && !window.confirm('This file has ' + rows.length + ' places. Each one is a Google Maps lookup plus a photo, and Google’s free monthly allowance covers about 1000 to 5000 of each. Import them all?')) { setMsg('Import cancelled.'); setBusy(false); e.target.value = ''; return; }
       const { places, matched, total } = await window.csvRowsToPlaces(rows, {
         status: 'want', photos: true,
         onProgress: (done, t, name) =>
@@ -5655,48 +5656,48 @@ function nutRec(k, prof) {
 const OMEGA_WHY = ['There’s no official amount for EPA or DHA alone. EFSA (Europe) gives 250 mg a day of the two together for healthy adults, so each starts at half of that: 125 mg.', 'Supplements: up to 5 g a day of EPA and DHA together is considered safe for adults (EFSA, US FDA). Ask your doctor first if you take blood thinners.'];
 const MIX_START = 'The goal starts at what one serving of a high-strength daily multivitamin has; change it to suit you.';
 const trialStart = (x) => 'No health body sets a daily amount. The goal starts at ' + x + '. That’s a study dose, not a recommendation.';
-const AREDS_WHY = ['Plant pigments that collect in the eye. No recommended amount is set.', 'The goals start at the doses in the US National Eye Institute’s AREDS2 study: 10 mg lutein with 2 mg (2,000 µg) zeaxanthin. That was for people who already had macular degeneration, not a general recommendation.'];
+const AREDS_WHY = ['Plant pigments that collect in the eye. No recommended amount is set.', 'The goals start at the doses in the US National Eye Institute’s AREDS2 study: 10 mg lutein with 2 mg (2000 µg) zeaxanthin. That was for people who already had macular degeneration, not a general recommendation.'];
 // Singapore's limits: the most a supplement for adults may have per day, in each nutrient's own unit
 // (HSA Health Supplements Guidelines, Rev. 020, Jan 2026, tables 4 and 5). These come first in the app;
 // the US and European limits often cover food as well.
 const HSA_MAX = { vita: 1500, vitd: 25, vite: 536, vitk: 120, vitc: 1000, b1: 100, b2: 40, niacin: 450, b6: 100, folate: 900, b12: 600, biotin: 900, panto: 200, boron: 6.4, calcium: 1200, chromium: 500, copper: 2, iodine: 150, iron: 15, magnesium: 350, manganese: 3.5, molybdenum: 360, phosphorus: 800, selenium: 200, zinc: 15 };
-const HSA_NOTE = { vita: ' as retinol (5,000 IU)', vitd: ' (1,000 IU)', vite: ' (800 IU, natural)', folate: ' of folic acid', niacin: ' as nicotinamide (niacinamide), or 15 mg as nicotinic acid' };
+const HSA_NOTE = { vita: ' as retinol (5000 IU)', vitd: ' (1000 IU)', vite: ' (800 IU, natural)', folate: ' of folic acid', niacin: ' as nicotinamide (niacinamide), or 15 mg as nicotinic acid' };
 function hsaLine(k) { return HSA_MAX[k] == null ? null : 'Singapore’s limit (HSA): supplements for adults may have up to ' + (HSA_MAX[k] % 1 ? String(HSA_MAX[k]) : fmtInt(HSA_MAX[k])) + ' ' + NUT[k].u + ' a day' + (HSA_NOTE[k] || '') + '. Food isn’t counted, and a doctor may advise more.'; }
 const NUT_INFO = {
-  kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.', 'For comparison, Singapore HPB’s average needs at moderate activity: men 2,700 kcal (18–29), 2,590 (30–59), 2,235 (60+); women 2,070, 2,035 and 1,865. Low activity is about 15% less. Its tables assume 63.5 kg (men) and 54 kg (women), so per kg they run about 35–43 kcal.'], src: [SRC.espen, SRC.hpbRda] },
+  kcal: { kg: 'yes', why: ['About 30 kcal per kg a day is the usual starting estimate (ESPEN’s guiding value for older adults). It’s rough: activity, age and health move it a lot.', 'Adjust it by your weight trend. If you’re losing weight you didn’t mean to, raise it.', 'For comparison, Singapore HPB’s average needs at moderate activity: men 2700 kcal (18–29), 2590 (30–59), 2235 (60+); women 2070, 2035 and 1865. Low activity is about 15% less. Its tables assume 63.5 kg (men) and 54 kg (women), so per kg they run about 35–43 kcal.'], src: [SRC.espen, SRC.hpbRda] },
   fluid: { kg: 'yes', why: ['Adults need about 30–35 ml per kg a day (35–40 under 30, about 30 from 55 to 65, 25 over 65). More with fever, heat, diarrhoea or exercise.', 'Fixed alternative: EFSA’s 2.0 L (women) or 2.5 L (men) of total water a day, about 80% of it from drinks.', 'Only what you log counts here, so log water and drinks. Some heart and kidney conditions need a fluid limit set by a doctor.'], src: [SRC.aafp, SRC.efsaWater] },
   protein: { kg: 'yes', why: ['0.8 g per kg is the minimum for healthy adults (the RDA, and Singapore’s value under 50).', '1.0–1.2 g/kg from 50 or 65 (Singapore uses 1.2 g/kg from 50; PROT-AGE says 1.0–1.2 over 65, 1.2–1.5 when ill).', '1.4–2.0 g/kg if you exercise regularly (ISSN). About 1.6 g/kg is where extra protein stopped adding muscle in strength training (Morton 2018).', 'People with kidney disease may need less; check with your doctor.'], src: [SRC.hpbNns, SRC.protage, SRC.issn, SRC.morton] },
   carbs: { kg: 'athletes', why: ['For most adults, carbohydrate is 45–65% of calories (US National Academies), with at least 130 g a day. The default is about half your calories.', 'For training, sports guidelines use body weight: 3–5 g/kg for light activity, 5–7 g/kg for about an hour a day, 6–10 g/kg for 1–3 hours, 8–12 g/kg for 4+ hours.', 'WHO 2023 says carbs should come mostly from whole grains, vegetables, fruit and pulses.'], src: [SRC.driTable, SRC.athletes, SRC.whoFats] },
-  sugar: { kg: 'no', why: ['WHO (strong recommendation): keep free sugars under 10% of calories. Below 5% (about 25 g, 6 teaspoons) brings extra benefits (conditional).', 'Singapore HPB uses the same 10% limit: about 50 g (10 teaspoons) on 2,000 kcal.', 'Free sugars are sugars added to food and drink, plus honey, syrups and fruit juice; not the sugar in whole fruit or milk. Labels list total sugars, so a milk drink can look higher than its free sugar.', 'No guideline sets sugar per kg. As a share of calories it follows your calorie goal, and so your body weight.'], src: [SRC.whoSugar, SRC.hpbLess] },
+  sugar: { kg: 'no', why: ['WHO (strong recommendation): keep free sugars under 10% of calories. Below 5% (about 25 g, 6 teaspoons) brings extra benefits (conditional).', 'Singapore HPB uses the same 10% limit: about 50 g (10 teaspoons) on 2000 kcal.', 'Free sugars are sugars added to food and drink, plus honey, syrups and fruit juice; not the sugar in whole fruit or milk. Labels list total sugars, so a milk drink can look higher than its free sugar.', 'No guideline sets sugar per kg. As a share of calories it follows your calorie goal, and so your body weight.'], src: [SRC.whoSugar, SRC.hpbLess] },
   fat: { kg: 'no', why: ['WHO 2023 suggests total fat of 30% of calories or less (conditional). The US range is 20–35%.', 'Not a target to raise fat to if you eat less. Most should be unsaturated (oils, nuts, fish).', 'Harvard’s nutrition school disputes the 30% cap; the type of fat matters more than the amount.'], src: [SRC.whoFats, SRC.driTable] },
   satfat: { kg: 'no', why: ['WHO 2023: under 10% of calories from saturated fat, for everyone over 2. Lower may help more.', 'Replace it with unsaturated fat or whole-grain carbs rather than refined carbs or sugar.'], src: [SRC.whoFats] },
-  fiber: { kg: 'no', why: ['14 g per 1,000 kcal (US National Academies): about 38 g for men and 25 g for women at 19–50, 30 g and 21 g over 50.', 'WHO 2023: at least 25 g a day for adults.', 'Set per 1,000 kcal, so it follows your calorie goal.'], src: [SRC.driTable, SRC.andFibre, SRC.whoFats] },
-  sodium: { kg: 'no', why: ['WHO and Singapore HPB: under 2,000 mg a day (5 g of salt, about one teaspoon). The US limit for lowering chronic disease risk is 2,300 mg.', '95% of Singapore residents go over; the average is about 4,000 mg. Sauces, soups and gravies are the big sources.'], src: [SRC.whoSodium, SRC.hpbLess, SRC.nasemNaK] },
-  potassium: { kg: 'no', why: ['US adequate intake: 3,400 mg (men), 2,600 mg (women). WHO: at least 3,510 mg for adults.', 'Raising potassium alongside cutting sodium helps blood pressure. People with kidney disease or on some blood-pressure drugs may need to limit it.'], src: [SRC.nasemNaK, SRC.whoPotassium] },
-  calcium: { kg: 'no', why: ['US: 1,000 mg at 19–50 and for men 51–70; 1,200 mg for women over 50 and everyone over 70. US upper limit 2,500 mg (2,000 mg over 50), from all sources.', 'Singapore HPB: 800 mg at 19–50, 1,000 mg from 51.'], src: [ods('Calcium', 'Calcium'), SRC.hpbRda] },
-  vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70.', 'Upper limit, from food and supplements together: 100 µg (4,000 IU), in the US and in Europe (EFSA 2023).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda, SRC.efsaVitd] },
+  fiber: { kg: 'no', why: ['14 g per 1000 kcal (US National Academies): about 38 g for men and 25 g for women at 19–50, 30 g and 21 g over 50.', 'WHO 2023: at least 25 g a day for adults.', 'Set per 1000 kcal, so it follows your calorie goal.'], src: [SRC.driTable, SRC.andFibre, SRC.whoFats] },
+  sodium: { kg: 'no', why: ['WHO and Singapore HPB: under 2000 mg a day (5 g of salt, about one teaspoon). The US limit for lowering chronic disease risk is 2300 mg.', '95% of Singapore residents go over; the average is about 4000 mg. Sauces, soups and gravies are the big sources.'], src: [SRC.whoSodium, SRC.hpbLess, SRC.nasemNaK] },
+  potassium: { kg: 'no', why: ['US adequate intake: 3400 mg (men), 2600 mg (women). WHO: at least 3510 mg for adults.', 'Raising potassium alongside cutting sodium helps blood pressure. People with kidney disease or on some blood-pressure drugs may need to limit it.'], src: [SRC.nasemNaK, SRC.whoPotassium] },
+  calcium: { kg: 'no', why: ['US: 1000 mg at 19–50 and for men 51–70; 1200 mg for women over 50 and everyone over 70. US upper limit 2500 mg (2000 mg over 50), from all sources.', 'Singapore HPB: 800 mg at 19–50, 1000 mg from 51.'], src: [ods('Calcium', 'Calcium'), SRC.hpbRda] },
+  vitd: { kg: 'no', why: ['US: 15 µg (600 IU) up to 70, 20 µg (800 IU) over 70.', 'Upper limit, from food and supplements together: 100 µg (4000 IU), in the US and in Europe (EFSA 2023).', 'Singapore lists only 2.5 µg because year-round sun makes most of it in the skin. If you’re mostly indoors, aim for the US value.', '1 µg = 40 IU.'], src: [ods('Vitamin D', 'VitaminD'), SRC.hpbRda, SRC.efsaVitd] },
   vitk: { kg: 'no', why: ['Adequate intake: 120 µg (men), 90 µg (women). The US and Europe set no upper limit.', 'If you take warfarin, keep vitamin K steady day to day rather than raising it; ask your doctor.'], src: [ods('Vitamin K', 'VitaminK')] },
-  vitc: { kg: 'no', why: ['US RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Singapore HPB: 105 mg (men), 85 mg (women).', 'US upper limit 2,000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC'), SRC.hpbRda] },
+  vitc: { kg: 'no', why: ['US RDA: 90 mg (men), 75 mg (women). Smokers need 35 mg more.', 'Singapore HPB: 105 mg (men), 85 mg (women).', 'US upper limit 2000 mg; more causes stomach upset.'], src: [ods('Vitamin C', 'VitaminC'), SRC.hpbRda] },
   b6: { kg: 'no', why: ['RDA: 1.3 mg up to 50; then 1.7 mg (men) and 1.5 mg (women). Singapore HPB uses the same values.', 'Elsewhere, upper limits are: 100 mg (US), 12 mg (EFSA 2023, Europe). Too much for a long time can damage nerves, starting with numb or tingling hands and feet.'], src: [ods('Vitamin B6', 'VitaminB6'), SRC.hpbRda, SRC.efsaB6] },
-  folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy). Singapore HPB: 400 µg too.', 'US upper limit 1,000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate'), SRC.hpbRda] },
+  folate: { kg: 'no', why: ['RDA: 400 µg DFE for adults (600 in pregnancy). Singapore HPB: 400 µg too.', 'US upper limit 1000 µg of folic acid from supplements and fortified foods (not food folate).'], src: [ods('Folate', 'Folate'), SRC.hpbRda] },
   b12: { kg: 'no', why: ['RDA: 2.4 µg for adults, in the US and Singapore.', 'Absorption falls with age and with metformin or acid-reducing drugs, so over-50s are advised to get some from fortified foods or supplements. The US and Europe set no upper limit.'], src: [ods('Vitamin B12', 'VitaminB12'), SRC.hpbRda] },
   magnesium: { kg: 'no', why: ['RDA: men 400 mg (19–30) or 420 mg (31+); women 310 mg or 320 mg.', 'The US upper limit, 350 mg, applies to supplements and medicines only, not food.'], src: [ods('Magnesium', 'Magnesium')] },
   iron: { kg: 'no', why: ['US RDA: 8 mg for men and for women over 50; 18 mg for women 19–50.', 'Singapore HPB: 8 mg for men; 18 mg for women until 60, then 8 mg.', 'US upper limit 45 mg. Vitamin C with a meal helps absorb iron from plants.'], src: [ods('Iron', 'Iron'), SRC.hpbRda] },
-  phosphorus: { kg: 'no', why: ['RDA: 700 mg for adults. US upper limit 4,000 mg (3,000 over 70).', 'Most people get enough; people with kidney disease often need to limit it.'], src: [ods('Phosphorus', 'Phosphorus'), SRC.driTable] },
+  phosphorus: { kg: 'no', why: ['RDA: 700 mg for adults. US upper limit 4000 mg (3000 over 70).', 'Most people get enough; people with kidney disease often need to limit it.'], src: [ods('Phosphorus', 'Phosphorus'), SRC.driTable] },
   zinc: { kg: 'no', why: ['RDA: 11 mg (men), 8 mg (women). US upper limit 40 mg.'], src: [ods('Zinc', 'Zinc')] },
   copper: { kg: 'no', why: ['RDA: 0.9 mg (900 µg) for adults. US upper limit 10 mg.'], src: [ods('Copper', 'Copper')] },
   manganese: { kg: 'no', why: ['Adequate intake: 2.3 mg (men), 1.8 mg (women). US upper limit 11 mg.'], src: [ods('Manganese', 'Manganese')] },
-  vita: { kg: 'no', why: ['US RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Singapore HPB: 750 µg for all adults.', 'US upper limit 3,000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA'), SRC.hpbRda] },
-  vite: { kg: 'no', why: ['RDA: 15 mg for adults, counting only alpha-tocopherol.', 'Elsewhere, upper limits from supplements are: 1,000 mg (US), 300 mg (EFSA, Europe). High doses can raise bleeding risk; ask your doctor if you take blood thinners.', 'On older labels 1 IU is 0.67 mg if natural (d-alpha) or 0.45 mg if synthetic (dl-alpha).'], src: [ods('Vitamin E', 'VitaminE'), SRC.efsaUl] },
+  vita: { kg: 'no', why: ['US RDA: 900 µg RAE (men), 700 µg RAE (women).', 'Singapore HPB: 750 µg for all adults.', 'US upper limit 3000 µg for preformed vitamin A (retinol, liver, supplements); none for beta-carotene from plants.'], src: [ods('Vitamin A', 'VitaminA'), SRC.hpbRda] },
+  vite: { kg: 'no', why: ['RDA: 15 mg for adults, counting only alpha-tocopherol.', 'Elsewhere, upper limits from supplements are: 1000 mg (US), 300 mg (EFSA, Europe). High doses can raise bleeding risk; ask your doctor if you take blood thinners.', 'On older labels 1 IU is 0.67 mg if natural (d-alpha) or 0.45 mg if synthetic (dl-alpha).'], src: [ods('Vitamin E', 'VitaminE'), SRC.efsaUl] },
   b1: { kg: 'no', why: ['US RDA: 1.2 mg (men), 1.1 mg (women).', 'Singapore HPB: about 1.2 mg (men) and 0.85 mg (women), a little less from 60.', 'The US and Europe set no upper limit. Supplements often have many times the RDA.'], src: [ods('Thiamin', 'Thiamin'), SRC.hpbRda] },
   b2: { kg: 'no', why: ['US RDA: 1.3 mg (men), 1.1 mg (women).', 'Singapore HPB: about 1.75 mg (men) and 1.3 mg (women), less from 60.', 'The US and Europe set no upper limit. High doses turn urine bright yellow, which is harmless.'], src: [ods('Riboflavin', 'Riboflavin'), SRC.hpbRda] },
   niacin: { kg: 'no', why: ['US RDA: 16 mg (men), 14 mg (women), in niacin equivalents (NE).', 'Singapore HPB: about 19 mg (men) and 14 mg (women), less from 60.', 'Elsewhere, upper limits from supplements are: 35 mg (US), set for the flushing nicotinic acid causes. Europe sets 10 mg for nicotinic acid but 900 mg for nicotinamide (niacinamide), the form in most multivitamins.'], src: [ods('Niacin', 'Niacin'), SRC.hpbRda, SRC.efsaUl] },
   biotin: { kg: 'no', why: ['Adequate intake: 30 µg for adults. The US and Europe set no upper limit.', 'Biotin from supplements can make some blood tests wrong, including heart (troponin) and thyroid tests. Tell your doctor before a test.'], src: [ods('Biotin', 'Biotin')] },
   panto: { kg: 'no', why: ['Pantothenic acid. Adequate intake: 5 mg for adults. The US and Europe set no upper limit.'], src: [ods('Pantothenic acid', 'PantothenicAcid')] },
-  iodine: { kg: 'no', why: ['RDA: 150 µg for adults (more in pregnancy). US upper limit 1,100 µg.', 'If you have a thyroid condition, ask your doctor before taking more.'], src: [ods('Iodine', 'Iodine')] },
+  iodine: { kg: 'no', why: ['RDA: 150 µg for adults (more in pregnancy). US upper limit 1100 µg.', 'If you have a thyroid condition, ask your doctor before taking more.'], src: [ods('Iodine', 'Iodine')] },
   selenium: { kg: 'no', why: ['RDA: 55 µg for adults.', 'Elsewhere, upper limits from everything you eat and take are: 400 µg (US), 255 µg (EFSA 2023, Europe).'], src: [ods('Selenium', 'Selenium'), SRC.efsaUl] },
   chromium: { kg: 'no', why: ['US adequate intake: 35 µg (men) and 25 µg (women) to age 50, then 30 and 20 µg.', 'The US and Europe set no upper limit.'], src: [ods('Chromium', 'Chromium')] },
-  molybdenum: { kg: 'no', why: ['RDA: 45 µg for adults.', 'Elsewhere, upper limits are: 2,000 µg (US), 600 µg (EFSA, Europe).'], src: [ods('Molybdenum', 'Molybdenum'), SRC.efsaUl] },
+  molybdenum: { kg: 'no', why: ['RDA: 45 µg for adults.', 'Elsewhere, upper limits are: 2000 µg (US), 600 µg (EFSA, Europe).'], src: [ods('Molybdenum', 'Molybdenum'), SRC.efsaUl] },
   boron: { kg: 'no', why: ['Not known to be essential, so there’s no recommended amount. ' + MIX_START, 'Elsewhere, upper limits are: 20 mg (US), 10 mg (EFSA, Europe).'], src: [ods('Boron', 'Boron'), SRC.efsaUl] },
   inositol: { kg: 'no', why: ['Your body makes it and food has it, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
   lipoic: { kg: 'no', why: ['Your body makes it, so no recommended amount is set. ' + MIX_START, 'EFSA (2021): in people with certain genes, supplements may rarely trigger very low blood sugar (insulin autoimmune syndrome). It couldn’t name a safe dose. Ask your doctor first if you have diabetes.'], src: [SRC.efsaAla] },
@@ -5706,17 +5707,17 @@ const NUT_INFO = {
   zeaxanthin: { kg: 'no', why: AREDS_WHY, src: [SRC.areds] },
   apigenin: { kg: 'no', why: ['A plant compound, not an essential nutrient, so no recommended amount is set. ' + MIX_START], src: [SRC.driTable] },
   lycopene: { kg: 'no', why: ['The red in tomatoes. Not an essential nutrient, so no recommended amount is set. ' + MIX_START, 'EFSA’s acceptable daily intake is up to 0.5 mg per kg of body weight, about 30 mg at 60 kg.'], src: [SRC.efsaLyco] },
-  collagen: { kg: 'no', why: [trialStart('2,500 mg, a common dose in skin trials (they ran from 500 mg to 10 g a day)'), 'A 2026 review of 35 trials found better skin moisture and stretch, but weak evidence on wrinkles. A 2025 review found no benefit in the trials that companies hadn’t paid for.', 'It’s a protein, but isn’t added to your protein here. It comes from fish, cattle or pigs, so check the source if you have an allergy or a food rule.'], src: [SRC.collagen26, SRC.collagen25] },
+  collagen: { kg: 'no', why: [trialStart('2500 mg, a common dose in skin trials (they ran from 500 mg to 10 g a day)'), 'A 2026 review of 35 trials found better skin moisture and stretch, but weak evidence on wrinkles. A 2025 review found no benefit in the trials that companies hadn’t paid for.', 'It’s a protein, but isn’t added to your protein here. It comes from fish, cattle or pigs, so check the source if you have an allergy or a food rule.'], src: [SRC.collagen26, SRC.collagen25] },
   hyaluronic: { kg: 'no', why: [trialStart('120 mg, the dose in a 12-week skin trial of 40 adults'), 'Your body makes it. Labels may call it sodium hyaluronate.'], src: [SRC.hyaluronic] },
   ceramide: { kg: 'no', why: [trialStart('30 mg, the powder dose in a small trial of a wheat extract; oils were tested at 70 mg or more'), 'It’s the weight of the ceramide ingredient on the label; the ceramides themselves are only part of it.', 'Europe’s food safety authority (EFSA, 2012) said the studies then didn’t show that wheat lipid extract keeps skin from drying out. The trials since were small.', 'Many are made from wheat. Ask your doctor first if you have a wheat allergy or coeliac disease.'], src: [SRC.ceramide17, SRC.ceramide24, SRC.efsaWheat] },
   proteoglycan: { kg: 'no', why: [trialStart('20 mg, the dose in a 56-day skin trial of 66 adults'), 'Usually from salmon cartilage, so avoid it if you’re allergic to fish.'], src: [SRC.proteoglycan] },
   ergothioneine: { kg: 'no', why: [trialStart('25 mg, the dose in a 12-week skin trial of 80 women'), 'Mushrooms are the main food source.', 'Europe’s safety review (EFSA) looked at supplements of up to 30 mg a day for adults, not counting pregnant or breastfeeding women.'], src: [SRC.efsaErgo, SRC.ergoSkin] },
   spermidine: { kg: 'no', why: [trialStart('0.9 mg, the dose in a 12-month trial of 100 older adults, where it didn’t improve memory'), 'Food has it too: wheat germ, soybeans, mushrooms and aged cheese.', 'Europe allows up to 6 mg a day from wheat germ extract in supplements for adults, not in pregnancy or breastfeeding.', 'Some labels give the weight of spermidine trihydrochloride. A little over half of that (57%) is spermidine; the label’s number is what counts here.'], src: [SRC.spermidine, SRC.euNovel] },
-  akg: { kg: 'no', why: [trialStart('1,000 mg of calcium AKG, the dose in a six-month trial on ageing in Singapore'), 'Your body makes it. Most supplements use calcium AKG, so they add a little calcium too.'], src: [SRC.akg] },
+  akg: { kg: 'no', why: [trialStart('1000 mg of calcium AKG, the dose in a six-month trial on ageing in Singapore'), 'Your body makes it. Most supplements use calcium AKG, so they add a little calcium too.'], src: [SRC.akg] },
   exosome: { kg: 'no', why: ['No health body sets a daily amount, and we found no trials of taking sea-life ones by mouth. 20 mg is only a place to start.', 'Tiny particles released by cells, here from sea life. Check the source if you’re allergic to fish or shellfish.'], src: [SRC.driTable] },
   sakura: { kg: 'no', why: [trialStart('150 mg, the dose in an 8-week skin trial of 60 women, who took it with another fruit extract'), 'By itself, the same amount didn’t change skin moisture or stretch in an earlier study. Extracts differ in strength.'], src: [SRC.sakura] },
   appleext: { kg: 'no', why: [trialStart('300 mg, the lower dose in a 12-week trial of apple polyphenols in 65 women'), 'It limited darkening of the skin after UV light, and didn’t change skin moisture. Other apple extracts differ in strength.'], src: [SRC.apple] },
-  fishoil: { kg: 'no', why: ['No health body sets a daily amount of fish oil. 1,000 mg, one ordinary capsule, is only a place to start.', 'What matters is the EPA and DHA in it, and that varies a lot between products, so those are the better ones to set a goal for.'], src: [ods('Omega-3', 'Omega3FattyAcids')] },
+  fishoil: { kg: 'no', why: ['No health body sets a daily amount of fish oil. 1000 mg, one ordinary capsule, is only a place to start.', 'What matters is the EPA and DHA in it, and that varies a lot between products, so those are the better ones to set a goal for.'], src: [ods('Omega-3', 'Omega3FattyAcids')] },
   epa: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
   dha: { kg: 'no', why: OMEGA_WHY, src: [SRC.efsaOmega, ods('Omega-3', 'Omega3FattyAcids')] },
 };
@@ -5726,7 +5727,7 @@ function basisLabel(it, k) {
   const u = NUT[k].u;
   if (it.perKg != null) return it.perKg + ' ' + u + ' per kg';
   if (it.pct != null) return it.pct + '% of calories';
-  if (it.per1000 != null) return it.per1000 + ' ' + u + ' per 1,000 kcal';
+  if (it.per1000 != null) return it.per1000 + ' ' + u + ' per 1000 kcal';
   return fmtAmt(Number(it.goal), k) + ' ' + u;
 }
 // Presets fill a goal set. main / show / items are optional. Metrics without an
@@ -5910,7 +5911,8 @@ function addDays(iso, n) { const d = dateOf(iso); d.setDate(d.getDate() + n); re
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DOWS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function dayLabel(iso) { const d = dateOf(iso); return DOWS[(d.getDay() + 6) % 7] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3); }
-function fmtInt(n) { return Math.round(n || 0).toLocaleString('en-US'); }
+// whole numbers are written plain, 1830 and not 1,830: in the big serif figures a comma reads as a decimal point
+function fmtInt(n) { return String(Math.round(n || 0) || 0); }
 function fmtAmt(v, k) {
   if (v == null || isNaN(v)) return '—';
   const u = NUT[k] ? NUT[k].u : '';
@@ -7477,14 +7479,14 @@ function DayTable({ foods, seats, frac, color, track, icon, iconColor, over, big
   const [probe, fits] = useFits(c - 6, c - 10);
   const words = <React.Fragment>
     <span aria-hidden="true" style={fits ? { position: 'absolute', top: over ? 5 : z < .95 ? 4 : 8, left: 0, right: 0, display: 'flex', justifyContent: 'center' } : { display: 'flex' }}>{over ? <OverMark size={26} className="fl-pop" /> : <Ic d={icon} size={17} c={iconColor} sw={1.9} />}</span>
-    <span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05, color: over ? GOAL_C.overInk : undefined }}>{big.node}</span>
+    <span className="num" style={{ fontSize: String(big.text).length > 4 ? 28 : 34, fontWeight: 700, lineHeight: 1.05, color: over ? GOAL_C.overInk : undefined }}>{big.node}</span>
     <span style={{ fontSize: 15, fontWeight: over ? 700 : 600, lineHeight: 1.2, color: over ? GOAL_C.overInk : undefined }}>{unit}</span>
     <span className="num" style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.3 }}>{small}</span>
   </React.Fragment>;
   const mid = { ...wBtn, position: 'relative', background: WM.card, boxShadow: open ? 'inset 0 0 0 2.5px ' + WM.ink : '0 1px 5px rgba(42,27,16,.16)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: WM.ink, fontFamily: WM_SANS, textAlign: 'center' };
   return (
     <div ref={ref} style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '2px 0 12px' }}>
-      <span ref={probe} aria-hidden="true" style={FIT_PROBE}><span style={{ display: 'flex', flexDirection: 'column', fontFamily: WM_SANS, gap: 1 }}><span className="num" style={{ fontSize: String(big.text).length > 5 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.text}</span><span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{String(unit).split(' ')[0] + ' to'}</span><span style={{ fontSize: 14, lineHeight: 1.3 }}>0</span></span></span>
+      <span ref={probe} aria-hidden="true" style={FIT_PROBE}><span style={{ display: 'flex', flexDirection: 'column', fontFamily: WM_SANS, gap: 1 }}><span className="num" style={{ fontSize: String(big.text).length > 4 ? 28 : 34, fontWeight: 700, lineHeight: 1.05 }}>{big.text}</span><span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{String(unit).split(' ')[0] + ' to'}</span><span style={{ fontSize: 14, lineHeight: 1.3 }}>0</span></span></span>
       <RoundTable size={S} rim={17} frac={frac} color={color} track={track} plates={plates}>
         {fits && <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...mid, width: c, height: c, borderRadius: '50%', padding: over ? '26px 4px 4px' : 4 }}>{words}</button>}
       </RoundTable>
@@ -7590,7 +7592,7 @@ function StillLife({ meals, goal, left, extra, over, digits, big, unit, note, la
     <div ref={ref} style={{ width: '100%', position: 'relative' }}>
       <div style={{ background: over ? STILL.overWall : STILL.wall, transition: 'background-color .4s ease', padding: '10px 0 0', display: 'flex', justifyContent: 'center' }}>
         <button type="button" onClick={onCenter} aria-expanded={open} aria-label={label} style={{ ...wBtn, minWidth: 200, padding: '4px 20px 6px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, color: WM.ink, fontFamily: WM_SANS }}>
-          <span style={{ ...text, fontSize: Math.round(Math.min(1.1, z) * (digits <= 3 ? 132 : digits <= 5 ? 112 : 76)), lineHeight: 0.98, letterSpacing: '-0.02em', whiteSpace: 'nowrap', color: over ? STILL.overInk : WM.ink }}>{big}</span>
+          <span style={{ ...text, fontSize: Math.round(Math.min(1.1, z) * (digits <= 3 ? 132 : digits <= 4 ? 112 : 76)), lineHeight: 0.98, letterSpacing: '-0.02em', whiteSpace: 'nowrap', color: over ? STILL.overInk : WM.ink }}>{big}</span>
           {over ? <OverPill style={{ fontSize: 18, padding: '7px 18px 8px', gap: 10 }}>{unit}</OverPill> : <span style={{ fontSize: 18, fontWeight: 600, lineHeight: '38px' }}>{unit}</span>}
         </button>
       </div>
@@ -7901,7 +7903,7 @@ const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toL
             {rows.length > 0 && <FlChev open={open} size={14} c={WM.ink2} />}
           </button>
           {usuals.length > 0 && <IntakeTapToggle open={tapOpen === s.k} onClick={() => setTapOpen(tapOpen === s.k ? null : s.k)} />}
-          <button onClick={() => logFood({ slot: s.k })} aria-label={'Add to ' + s.label} style={{ ...wBtn, width: isStill ? 46 : 58, height: isStill ? 64 : 66, ...(isStill ? { marginRight: -8 } : {}), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ width: isStill ? 34 : 42, height: isStill ? 34 : 42, borderRadius: isStill ? 17 : 21, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={isStill ? 16 : 18} c={WM.clay2} sw={2.3} /></span></button>
+          <button onClick={() => logFood({ slot: s.k })} aria-label={'Add to ' + s.label} style={{ ...wBtn, width: isStill ? 46 : 58, height: isStill ? 64 : 66, ...(isStill ? { marginRight: -6 } : {}), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ width: isStill ? 34 : 42, height: isStill ? 34 : 42, borderRadius: isStill ? 17 : 21, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={isStill ? 16 : 18} c={WM.clay2} sw={2.3} /></span></button>
         </div>
         {usuals.length > 0 && (
           <FlCollapse open={tapOpen === s.k}>
@@ -7992,9 +7994,9 @@ const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toL
         <IntakeGoalsButton set={G.set} name={G.name} main={mk} target={target} onClick={() => setScreen({ kind: 'trackers' })} />
       </div>}
       <FlCollapse open={calOpen}><IntakeCalendar totals={totals} target={target} mk={mk} mtype={mg.type} viewDay={viewDay} today={today} weights={intake.weights} onPick={(iso) => { setViewDay(iso); setCalOpen(false); }} /></FlCollapse>
-{!isStill && <section aria-label="Add a meal" style={{ padding: '14px 16px 4px' }}>
+      <section aria-label="Add a meal" style={{ padding: isStill ? '10px 16px 0' : '14px 16px 4px' }}>
         <AddMeal intake={intake} day={viewDay} max={2} onAdded={(sl) => { setOpenSlot(sl); flash(sl); }} />
-      </section>}
+      </section>
 
       <section aria-label={isToday ? 'Today so far' : 'That day'} style={isStill ? { marginTop: 10 } : { margin: '12px 12px 0', padding: '14px 10px 12px', background: mk === 'fluid' ? WM.sky : WM.peach, borderRadius: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
         {!isStill && <DayTable foods={tableFoods} seats={tableSeats} frac={target ? eaten / target : 0} color={mainTone(left, mg.type)} track={mk === 'fluid' ? WM.skyTrack : WM.track} icon={IP[NUT[mk].icon] || IP.leaf} iconColor={mk === 'fluid' ? WM.sky2 : GOAL_C.past} open={metric === mk} over={overBad}
@@ -8024,7 +8026,7 @@ const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toL
           note={eaten === 0 || !isToday ? line : <React.Fragment><FlNum value={eaten} format={v => fmtAmt(v, mk)} /> of {fmtAmt(target, mk)} {mu}{mk === 'kcal' ? ' eaten' : ''}{nearly ? ', still on target.' : '.'}{overBad ? '' : ' Size shows ' + mu + '.'}</React.Fragment>}
           label={(left >= 0 ? fmtAmt(left, mk) + ' ' + mu + ' to go' : fmtAmt(-left, mk) + ' ' + mu + (mg.type === 'min' ? ' past your goal' : ' over')) + ', ' + fmtAmt(eaten, mk) + ' of ' + fmtAmt(target, mk) + '. ' + (metric === '@' ? 'Hide' : 'Show') + ' what adds to it'}
           onCenter={() => setMetric(metric === '@' ? null : '@')} onSeat={(k) => logFood({ slot: k })}
-          onMeal={(k) => { setOpenSlot(k); setTimeout(() => { const el = document.getElementById('meal-' + k); if (el) el.scrollIntoView({ block: 'center', behavior: flReduced() ? 'auto' : 'smooth' }); }, 60); }} />}
+          onMeal={(k) => { setOpenSlot(k); setMealsOpen(true); setTimeout(() => { const el = document.getElementById('meal-' + k); if (el) el.scrollIntoView({ block: 'center', behavior: flReduced() ? 'auto' : 'smooth' }); }, mealsOpen ? 60 : 380); }} />}
         {isStill && <div style={{ padding: '0 16px' }}>{metricPanel({ k: mk, g: { ...mg, goal: target } }, '@')}</div>}
       </section>
 {!isStill && <IntakeDaySummary intake={intake} placesApi={placesApi} day={viewDay} rows={dayRows} isToday={isToday} met={setMet} lowest={lowest && lowest.k} onEdit={() => setScreen({ kind: 'trackers' })} onLinks={() => setScreen({ kind: 'shares' })} onShareSupps={shareSupps(null)} />}
@@ -8040,8 +8042,24 @@ const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toL
         </button>
       </div>}
 
+      {isStill && (macroRows.length > 0 && <section aria-label="Goals" style={{ padding: '18px 10px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <GoalTiles n={macroRows.length}>
+          {macroRows.map(m => {
+            const gs = goalStatus(t[m.k], m.g), on = metric === m.k;
+            return <GoalTile key={m.k} k={m.k} v={t[m.k]} g={m.g} on={on} onClick={() => setMetric(on ? null : m.k)} label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + (gs.state === 'met' ? ', met' : gs.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} />;
+          })}
+        </GoalTiles>
+        <div style={{ padding: '0 6px' }}>{macroRows.map(m => metricPanel(m, m.k))}</div>
+      </section>)}
+
+      {isStill && <div style={{ margin: '12px 16px 0', borderTop: '1px solid ' + WM.line }}>
+        <DaySummaryRow day={viewDay} rows={dayRows} states={[mk].concat(setKeys.filter(k => k !== mk)).map(k => goalStatus(t[k], G.goal(k)).state)} onOpen={() => setScreen({ kind: 'day' })} />
+        <IntakeGlanceCard intake={intake} onOpen={() => setScreen({ kind: 'glance' })} />
+        <IntakeRow onClick={() => setScreen({ kind: 'weight' })} label="Weight insights. Update daily to keep nutrition goals accurate. Open weight" title="Weight insights" sub="Update daily to keep nutrition goals accurate" />
+      </div>}
+
       {/* supplements, then each meal: tap one to open it */}
-      <section aria-label="By Meals" style={isStill ? { padding: '14px 16px 0' } : { paddingTop: 14 }}>
+      <section aria-label={isStill ? 'Your meals' : 'By Meals'} style={isStill ? { padding: '0 16px' } : { paddingTop: 14 }}>
         {!isStill && <div className={flashK && !mealsOpen ? 'fl-glow' : undefined} style={{ margin: '0 16px', borderRadius: 24, background: WM.card, boxShadow: 'inset 0 0 0 1px ' + WM.line }}>
           <h2 style={{ margin: 0 }}>
             <button onClick={() => setMealsOpen(o => !o)} aria-expanded={mealsOpen} aria-label={'By Meals: ' + mealsLine + '. ' + (mealsOpen ? 'Hide' : 'Show')} style={{ ...wBtn, width: '100%', minHeight: 96, padding: '14px 14px 14px 16px', display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
@@ -8061,33 +8079,16 @@ const mealsLine = (mealsHad.length ? joinNames(mealsHad.map((x, i) => (i ? x.toL
         {mealRows}
         </div>
         </FlCollapse>}
-{isStill && <h2 className="fl-sr">By Meals</h2>}
-        {isStill && <div style={{ display: 'flex', flexDirection: 'column', borderTop: '1px solid ' + WM.line }}>
+{isStill && <div className={flashK && !mealsOpen ? 'fl-glow' : undefined}><h2 style={{ margin: 0 }}>
+          <IntakeRow onClick={() => setMealsOpen(o => !o)} open={mealsOpen} label={'Your meals: ' + mealsLine + '. ' + (mealsOpen ? 'Hide' : 'Show')} title="Your meals" sub={mealsLine} />
+        </h2></div>}
+{isStill && <FlCollapse open={mealsOpen}>
         <SuppSlot intake={intake} day={viewDay} open={openSlot === 'supps'} onToggle={() => setOpenSlot(o => o === 'supps' ? null : 'supps')} onManage={() => setScreen({ kind: 'supps' })} onShare={() => shareSupps(null)()} />
         {mealRows}
-        </div>}
-        {isStill && <button onClick={() => logFood({ tab: 'saved' })} style={{ ...wBtn, minHeight: 44, padding: '0 2px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, color: WM.clay2, fontWeight: 600 }}><Ic d={IP.bookmark} size={16} c={WM.clay2} sw={2} />Saved meals</button>}
+        <button onClick={() => logFood({ tab: 'saved' })} style={{ ...wBtn, minHeight: 44, padding: '0 2px', display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, color: WM.clay2, fontWeight: 600 }}><Ic d={IP.bookmark} size={16} c={WM.clay2} sw={2} />Saved meals</button>
+        </FlCollapse>}
       </section>
 
-      {isStill && <section aria-label="Add a meal" style={{ padding: '6px 16px 0' }}>
-        <AddMeal intake={intake} day={viewDay} max={2} onAdded={(sl) => { setOpenSlot(sl); flash(sl); }} />
-      </section>}
-
-      {isStill && (macroRows.length > 0 && <section aria-label="Goals" style={{ padding: '18px 10px 0', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <GoalTiles n={macroRows.length}>
-          {macroRows.map(m => {
-            const gs = goalStatus(t[m.k], m.g), on = metric === m.k;
-            return <GoalTile key={m.k} k={m.k} v={t[m.k]} g={m.g} on={on} onClick={() => setMetric(on ? null : m.k)} label={(NUT[m.k].short === 'kcal' ? 'Calories' : NUT[m.k].label) + ' ' + intakeMainAmt(m.v, m.k) + ', ' + GOAL_WORD[m.g.type] + ' ' + fmtAmt(m.g.goal, m.k) + (gs.state === 'met' ? ', met' : gs.state === 'over' ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'} />;
-          })}
-        </GoalTiles>
-        <div style={{ padding: '0 6px' }}>{macroRows.map(m => metricPanel(m, m.k))}</div>
-      </section>)}
-
-      {isStill && <div style={{ margin: '12px 16px 0', borderTop: '1px solid ' + WM.line }}>
-        <DaySummaryRow day={viewDay} rows={dayRows} states={[mk].concat(setKeys.filter(k => k !== mk)).map(k => goalStatus(t[k], G.goal(k)).state)} onOpen={() => setScreen({ kind: 'day' })} />
-        <IntakeGlanceCard intake={intake} onOpen={() => setScreen({ kind: 'glance' })} />
-        <IntakeRow onClick={() => setScreen({ kind: 'weight' })} label="Weight insights. Update daily to keep nutrition goals accurate. Open weight" title="Weight insights" sub="Update daily to keep nutrition goals accurate" />
-      </div>}
       {isToday && <ScoreNudge visits={visits} places={places} today={today} />}
       <VersionsNew intake={intake} />
       <FillGaps intake={intake} />
@@ -8125,14 +8126,13 @@ function intakeMetricSuggestion(intake, k, g) {
 // the foods that add to one metric, the most first, and how many have no number for it: under the
 // ring, and under each goal in a Daily summary (yours, or one shared with you)
 function MetricFoods({ k, rows }) {
-  const n = NUT[k], label = n.short === 'kcal' ? 'Calories' : n.label;
   const items = rows.filter(r => r.n && r.n[k] != null && Number(r.n[k]) > 0).sort((a, b) => Number(b.n[k]) - Number(a.n[k]));
   const top = items.length ? Number(items[0].n[k]) : 0;
   const unknown = rows.filter(r => !r.supp && (!r.n || r.n[k] == null)).length;
   return (
     <React.Fragment>
-      {items.length === 0 && <span style={{ fontSize: 15, color: WM.ink2, fontFamily: WM_SANS }}>{'Nothing logged with ' + label.toLowerCase() + ' yet.'}</span>}
-      <div className="fl-stagger" role="list" aria-label={'What adds to ' + label.toLowerCase()} style={{ display: 'flex', flexDirection: 'column' }}>
+      {items.length === 0 && <span style={{ fontSize: 15, color: WM.ink2, fontFamily: WM_SANS }}>{'Nothing logged with ' + glLow(k) + ' yet.'}</span>}
+      <div className="fl-stagger" role="list" aria-label={'What adds to ' + glLow(k)} style={{ display: 'flex', flexDirection: 'column' }}>
         {items.map((r, i) => (
           <div key={r.id || i} role="listitem" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', alignItems: 'center', gap: 10, minHeight: 44, borderTop: i ? '1px solid ' + WM.line2 : 'none' }}>
             <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -8144,7 +8144,7 @@ function MetricFoods({ k, rows }) {
           </div>
         ))}
       </div>
-      {unknown > 0 && <span style={{ fontSize: 14, color: WM.ink3 }}>{unknown + (unknown === 1 ? ' food has' : ' foods have') + ' no number for ' + label.toLowerCase() + ', so it may be higher.'}</span>}
+      {unknown > 0 && <span style={{ fontSize: 14, color: WM.ink3 }}>{unknown + (unknown === 1 ? ' food has' : ' foods have') + ' no number for ' + glLow(k) + ', so it may be higher.'}</span>}
     </React.Fragment>
   );
 }
@@ -9616,11 +9616,11 @@ function SuppSlot({ intake, day, open, onToggle, onManage, onShare }) {
   );
   return (
     <section aria-label="Supplements" style={{ position: 'relative', ...(isStill ? { borderBottom: '1px solid ' + WM.line } : { background: WM.card, borderRadius: 20, border: '1px solid ' + (open ? 'rgba(140,90,50,0.24)' : WM.line) }), overflow: 'hidden' }}>
-      <button onClick={() => none ? onManage() : onToggle()} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: isStill ? 64 : 66, padding: isStill ? (none ? '9px 0' : '9px 82px 9px 0') : (none ? '10px 14px' : '10px 92px 10px 14px'), ...(isStill ? { color: WM.ink, fontFamily: WM_SANS } : {}), display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+      <button onClick={() => none ? onManage() : onToggle()} aria-expanded={none ? undefined : open} style={{ ...wBtn, width: '100%', minHeight: isStill ? 64 : 66, padding: isStill ? (none ? '9px 0' : '9px 52px 9px 0') : (none ? '10px 14px' : '10px 92px 10px 14px'), ...(isStill ? { color: WM.ink, fontFamily: WM_SANS } : {}), display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
         {head}
         {none ? <span style={{ width: 32, height: 32, borderRadius: 16, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.plus} size={15} c={WM.clay2} sw={2.2} /></span> : <FlChev open={open} size={14} c={WM.faint} />}
       </button>
-      {!none && <button onClick={onManage} aria-label="Edit your supplements" title="Add or change" style={{ ...wBtn, position: 'absolute', top: isStill ? 10 : 11, right: isStill ? 30 : 42, width: 44, height: 44, ...(isStill ? {} : { borderRadius: 22, background: WM.peach4 }), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{isStill ? <span style={{ width: 34, height: 34, borderRadius: 17, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={15} c={WM.clay2} sw={1.9} /></span> : <Ic d={IP.pencil} size={16} c={WM.clay2} sw={1.9} />}</button>}
+      {!none && <button onClick={onManage} aria-label="Edit your supplements" title="Add or change" style={{ ...wBtn, position: 'absolute', top: isStill ? 10 : 11, right: isStill ? -5 : 42, width: 44, height: 44, ...(isStill ? {} : { borderRadius: 22, background: WM.peach4 }), display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{isStill ? <span style={{ width: 34, height: 34, borderRadius: 17, background: WM.peach4, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IP.pencil} size={15} c={WM.clay2} sw={1.9} /></span> : <Ic d={IP.pencil} size={16} c={WM.clay2} sw={1.9} />}</button>}
       {!none && <FlCollapse open={open}>
       {list.length > 0 && (
         <div style={{ padding: '0 14px 8px', display: 'flex', flexDirection: 'column' }}>
@@ -10756,7 +10756,7 @@ function IntakeSearchResults({ intake, q, runKey, onAdd, onUseSaved, onNew, onEd
         {db.usda.slice(0, 8).map(f => per100Row({ id: f.id, name: f.name, per100: f.per100 }, 'USDA'))}
       </>}
       {daily.length + hawk.length > 0 && <SgDishSources keys={Array.from(new Set(daily.concat(hawk).map(d => d.s)))} />}
-      <span style={{ fontSize: 14, color: WM.ink3, padding: '6px 2px', lineHeight: 1.5 }}>{daily.length + hawk.length ? 'Not the one?' : 'Hawker dish not here?'} Singapore’s Health Promotion Board lists 3,000+ local foods in <a href="https://www.hpb.gov.sg/healthy-living/food-and-beverage/sgfoodid/" target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>SG FoodID</a>. Look it up there, then {onNew ? 'tap “New food” and type or paste the numbers.' : 'type the numbers yourself.'}</span>
+      <span style={{ fontSize: 14, color: WM.ink3, padding: '6px 2px', lineHeight: 1.5 }}>{daily.length + hawk.length ? 'Not the one?' : 'Hawker dish not here?'} Singapore’s Health Promotion Board lists 3000+ local foods in <a href="https://www.hpb.gov.sg/healthy-living/food-and-beverage/sgfoodid/" target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>SG FoodID</a>. Look it up there, then {onNew ? 'tap “New food” and type or paste the numbers.' : 'type the numbers yourself.'}</span>
     </div>
   );
 }
@@ -10953,7 +10953,7 @@ function applyPreset(d, p) {
 }
 const GOAL_TYPES = { min: 'at least', max: 'at most', target: 'about' };
 const NEXT_TYPE = { min: 'max', max: 'target', target: 'min' };
-const BASIS_LABEL = { day: 'Per day', kg: 'Per kg', pct: '% of kcal', per1000: 'Per 1,000 kcal' };
+const BASIS_LABEL = { day: 'Per day', kg: 'Per kg', pct: '% of kcal', per1000: 'Per 1000 kcal' };
 // "at least 1.2 g per kg (87 g)"
 function recSummary(k, ctx) {
   const r = nutRec(k, ctx.prof), g = goalFromItem({ k, auto: true }, k, ctx), u = NUT[k].u;
@@ -11113,7 +11113,7 @@ function IntakeGoalsScreen({ intake, name, onClose, onShare }) {
               <button role="radio" aria-checked={prof.std !== 'sg'} onClick={() => saveProf({ std: 'us' })} style={chip(prof.std !== 'sg')}>US &amp; WHO</button>
             </div>
             <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{prof.std === 'sg'
-              ? 'Singapore’s Health Promotion Board values: calcium 800 mg (1,000 from 51), iron 18 mg for women until 60, vitamin C 105 / 85 mg, vitamin A 750 µg, vitamin D 2.5 µg. Protein, salt, sugar, B6, folate and B12 match the US/WHO values. Singapore sets none for the rest, so those stay on US/WHO.'
+              ? 'Singapore’s Health Promotion Board values: calcium 800 mg (1000 from 51), iron 18 mg for women until 60, vitamin C 105 / 85 mg, vitamin A 750 µg, vitamin D 2.5 µg. Protein, salt, sugar, B6, folate and B12 match the US/WHO values. Singapore sets none for the rest, so those stay on US/WHO.'
               : 'US National Academies and WHO values. Singapore’s differ for calcium, iron and vitamins A, C and D; switch to use them.'}</span>
             <span style={{ fontSize: 14, color: WM.ink3, lineHeight: 1.45 }}>Changes goals that follow the recommendation; amounts you set yourself stay. Source: <a href={SRC.hpbRda[1]} target="_blank" rel="noopener noreferrer" style={{ color: WM.clay2, fontWeight: 600 }}>HealthHub RDA tables</a>.</span>
           </div>
@@ -11629,7 +11629,7 @@ const glNames = (ks) => joinNames(ks.map((k, i) => (i ? glLow(k) : glName(k))));
 const glAmt = (v, k, g) => {
   if (v == null) return '—';
   const put = (x) => (x >= 10 ? fmtInt(x) : fmtAmt(x, k)); let t = put(v);
-  if (g && !metGoal(v, g)) for (let i = 1; i <= 3 && t === put(g.goal); i++) t = v.toLocaleString('en-US', { maximumFractionDigits: i });
+  if (g && !metGoal(v, g)) for (let i = 1; i <= 3 && t === put(g.goal); i++) t = v.toLocaleString('en-US', { maximumFractionDigits: i, useGrouping: false });
   return t + '\u00a0' + NUT[k].u;
 };
 const glGoal = (g, k) => GOAL_WORD[g.type] + ' ' + fmtAmt(g.goal, k) + '\u00a0' + NUT[k].u;
@@ -11740,14 +11740,15 @@ function glHelp(intake, reads, x, src, days) {
 const glKeys = (G) => [G.main].concat(G.show.filter(k => k !== G.main)).slice(0, 5);
 
 // a line on Intake that opens a page of its own
-function IntakeRow({ onClick, label, title, sub, end }) {
+// open: true or false for a line that opens in place, not a page
+function IntakeRow({ onClick, label, title, sub, end, open }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} style={{ ...wBtn, width: '100%', minHeight: 68, padding: '11px 0', borderBottom: '1px solid ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
+    <button type="button" onClick={onClick} aria-label={label} aria-expanded={open} style={{ ...wBtn, width: '100%', minHeight: 68, padding: '11px 0', borderBottom: '1px solid ' + WM.line, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span style={{ fontSize: 17, fontWeight: 600, lineHeight: 1.3 }}>{title}</span>
         <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.35 }}>{sub}</span>
       </span>
-      {end}<Ic d={IP.chev} size={16} c={WM.ink} sw={2} />
+      {end}{open == null ? <Ic d={IP.chev} size={16} c={WM.ink} sw={2} /> : <FlChev open={open} size={16} c={WM.ink} sw={2} />}
     </button>
   );
 }
@@ -11881,7 +11882,7 @@ function GlGrapes({ rowsOf, x, steps, pick, onPick, title }) {
   const spot = (i) => { const p = Math.floor(i / 7) * 2, q = i % 7; return q < 4 ? [(q - 1.5) * d, p] : [(q - 5) * d, p + 1]; }, row = d * 0.9;
   const deep = Math.max(GL_GRAPES, ...days.map(q => (q ? q.put.length : 0))), rows = Math.ceil(deep / 7 * 2), Y = T + 12 * row + d * 0.1, B = T + Math.max(rows, 13) * row + 12, H = Math.round(B + 48);
   const id = 'gr' + React.useId().replace(/\W/g, ''), kinds = Object.keys(FRUIT), name = (s) => { const w = DOWS[(dateOf(s.day).getDay() + 6) % 7]; return s.now ? 'Today' : w; };
-  const num = (v) => (v == null ? '' : v >= 10 ? fmtInt(v) : fmtAmt(v, x.k)), big = Math.max(...steps.map(s => num(s.v).length)) >= 6;
+  const num = (v) => (v == null ? '' : v >= 10 ? fmtInt(v) : fmtAmt(v, x.k)), big = Math.max(...steps.map(s => num(s.v).length)) >= 5;
   return (
     <GlPad box={box} H={H} n={n} pick={pick} onPick={onPick} say={glSay(pick, steps)} at={(px) => Math.max(0, Math.min(n - 1, Math.floor(px / band)))}>
       <svg width={W} height={H} viewBox={'0 0 ' + W + ' ' + H} role="img" aria-label={title + '. The numbers are listed below.'} style={{ display: 'block' }}>
@@ -12709,6 +12710,13 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
       </div>
   );
   // your own: every goal as a wheel, two across, the main one first. Tap one for its foods
+  // its foods open right under its own row. Once they're open, bring them into view if they run off the screen
+  const wheels = React.useRef(null);
+  React.useEffect(() => {
+    if (!isStill || !metric) return;
+    const t = setTimeout(() => { const el = wheels.current && wheels.current.querySelector('[data-foods="' + metric + '"]'); if (el) el.scrollIntoView({ block: 'nearest', behavior: flReduced() ? 'auto' : 'smooth' }); }, 380);
+    return () => clearTimeout(t);
+  }, [metric]);
   const wheel = (x, i) => {
     const u = NUT[x.k].u === 'kcal' ? ' kcal' : ' ' + NUT[x.k].u, on = metric === x.k, st = x.st.state, over = st === 'over', row = Math.floor(i / 2) * 2;
     const label = NUT[x.k].short === 'kcal' ? 'Calories' : NUT[x.k].label, amt = x.v == null ? '—' : fmtAmt(x.v, x.k), goal = GOAL_WORD[x.g.type] + ' ' + fmtAmt(x.g.goal, x.k) + u;
@@ -12716,7 +12724,7 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
     return (
       <React.Fragment key={x.k}>
         <button type="button" data-goal={st} onClick={() => setMetric(on ? null : x.k)} aria-expanded={on} aria-label={label + ' ' + (x.v == null ? 'no number yet' : amt + u) + ', ' + goal + (st === 'met' ? ', met' : over ? ', over' : '') + '. ' + (on ? 'Hide' : 'Show') + ' what adds to it'}
-          style={{ ...wBtn, order: row, minWidth: 0, minHeight: 84, padding: '8px 6px 8px 8px', background: over ? STILL.overWall : on ? WM.card : 'transparent', boxShadow: on ? 'inset 0 0 0 1.5px ' + WM.ink : 'none', display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
+          style={{ ...wBtn, order: row, minWidth: 0, minHeight: 84, padding: '8px 2px 8px 7px', background: over ? STILL.overWall : on ? WM.card : 'transparent', boxShadow: on ? 'inset 0 0 0 1.5px ' + WM.ink : 'none', display: 'flex', alignItems: 'center', gap: 9, textAlign: 'left', color: WM.ink, fontFamily: WM_SANS }}>
           <span className="fl-wheel"><Wheel frac={(x.v || 0) / x.g.goal} state={st} size="100%" /></span>
           <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflowWrap: 'anywhere' }}>
             <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>{label}</span>
@@ -12726,14 +12734,19 @@ function IntakeDayBody({ s, rows, foodT, mine, isToday, children, order, onOrder
             {fromSupp > 0 && suppOver({ [x.k]: fromSupp }, x.k) && <span style={{ fontSize: 14, lineHeight: 1.25, fontWeight: 600, color: WM.rose }}>{'Over Singapore’s ' + hsaAmt(x.k) + ' limit'}</span>}
           </span>
         </button>
-        <FlCollapse open={on} style={{ gridColumn: '1 / -1', order: row + 1 }}><div style={{ background: WM.card, padding: '10px 12px', margin: '6px 0', display: 'flex', flexDirection: 'column', gap: 8 }}><span style={{ fontSize: 14, color: WM.ink2 }}>{label + ', goal ' + goal}</span><MetricFoods k={x.k} rows={rows} />{NO_REC[x.k] && NUT_INFO[x.k] && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{NUT_INFO[x.k].why[0]}</span>}</div></FlCollapse>
+        <FlCollapse open={on} outer={{ gridColumn: '1 / -1', order: row + 1, minWidth: 0 }}>
+          <div data-foods={x.k} style={{ position: 'relative', background: WM.card, boxShadow: 'inset 0 0 0 1.5px ' + WM.ink, padding: '12px 14px', margin: '8px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <span aria-hidden="true" style={{ position: 'absolute', top: -6, left: i % 2 ? '75%' : '25%', width: 13, height: 13, marginLeft: -7, background: WM.card, borderLeft: '1.5px solid ' + WM.ink, borderTop: '1.5px solid ' + WM.ink, transform: 'rotate(45deg)' }} />
+            <span style={{ fontSize: 14, color: WM.ink2 }}>{label + ', goal ' + goal}</span><MetricFoods k={x.k} rows={rows} />{NO_REC[x.k] && NUT_INFO[x.k] && <span style={{ fontSize: 14, color: WM.ink2, lineHeight: 1.45 }}>{NUT_INFO[x.k].why[0]}</span>}
+          </div>
+        </FlCollapse>
       </React.Fragment>
     );
   };
   if (isStill) { if (own) return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       <section aria-label="Goals" style={{ background: STILL.wall, padding: '12px 10px 14px' }}>
-        <div className="fl-wheels">{[s.main].concat(s.others).map(wheel)}</div>
+        <div ref={wheels} className="fl-wheels">{[s.main].concat(s.others).map(wheel)}</div>
         <p style={{ margin: '10px 6px 0', fontSize: 14, lineHeight: 1.4, color: WM.ink2, textAlign: 'center' }}>Circles fill as you near each goal. Tap one for its foods.</p>
         {onOrder && s.others.length > 1 && <div style={{ display: 'flex', justifyContent: 'center', marginTop: 6 }}><IntakeOrderSwitch order={order || 'set'} onOrder={onOrder} /></div>}
       </section>

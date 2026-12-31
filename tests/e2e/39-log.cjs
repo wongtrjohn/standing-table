@@ -91,7 +91,7 @@ const { open } = require('./lib.cjs');
   check('L18 “Don’t ask about this one” is kept, and the visit stays', (await vis()).meals.noask === true && await nudge.getByText('Burnt Ends').count() === 0);
 
   // ── the round table ──
-  const mid = pg.getByRole('button', { name: /^[\d,]+ kcal (to go|over), / }).first();
+  const mid = pg.getByRole('button', { name: /^\d+ kcal (to go|over), / }).first();
   check('L19 the middle of the table says what’s left, in words', await mid.count() === 1, await pg.getByRole('button', { name: /kcal/ }).first().getAttribute('aria-label'));
   await t.shot('390-table');
   const seat = btn('Breakfast: nothing yet. Add food');

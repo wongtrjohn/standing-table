@@ -29,11 +29,11 @@ const steps = exports.steps = (pg) => {
     // Log food: a tap adds the food at once; Done closes it
     // Daily Summary is a page of its own: its text and buttons are in here, once it's open
     summary: async () => { await btn(/^Daily Summary for/).click(); await W(800); return pg.locator('.fl', { has: pg.getByRole('heading', { name: 'Daily Summary', exact: true }) }).last(); },
-    // Still Life: each meal is a line on Intake that opens in place, and this opens the one it is now, if it has food.
-    // Classic: supplements and each meal sit in By Meals, which starts closed
+    // Supplements and each meal sit in Your meals (By Meals in Classic), which starts closed.
+    // Still Life: this also opens the meal it is now, if it has food
     meals: STYLE === 'classic'
       ? async () => { const b = btn(/^By Meals/); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } }
-      : async () => { const h = await pg.evaluate(() => new Date().getHours()), b = pg.locator('#meal-' + (h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 18 ? 'snack' : 'dinner') + ' > div > button[aria-expanded]').first(); if (await b.count() && await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } },
+      : async () => { const y = btn(/^Your meals:/); if (await y.getAttribute('aria-expanded') !== 'true') { await y.click(); await W(500); } const h = await pg.evaluate(() => new Date().getHours()), b = pg.locator('#meal-' + (h < 11 ? 'breakfast' : h < 15 ? 'lunch' : h < 18 ? 'snack' : 'dinner') + ' > div > button[aria-expanded]').first(); if (await b.count() && await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } },
     // Add a meal starts closed: open it, then tap a meal for what can go in it
     addMeal: async (m) => { const a = pg.getByRole('region', { name: 'Add a meal' }), b = a.getByRole('button', { name: 'Add a meal' }); if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await W(500); } if (m) { await a.getByRole('radio', { name: new RegExp('^' + m) }).click(); await W(500); } },
     done: async (ms) => { await pg.getByRole('dialog', { name: 'Log food' }).getByRole('button', { name: 'Done' }).click(); await W(ms || 600); },

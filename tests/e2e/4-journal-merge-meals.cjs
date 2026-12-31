@@ -52,7 +52,7 @@ const { open } = require('./lib.cjs');
   await t.shot('22-intake');
   txt = await body();
   check('H1 Intake shows the meal with its restaurant', /Candlenut/.test(txt), txt.slice(0, 600));
-  await pg.getByRole('region', { name: 'By Meals' }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first().click(); await W(400);
+  await pg.getByRole('region', { name: /^(Your|By) Meals$/i }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first().click(); await W(400);
   check('H2 expanded meal links back: "From your Candlenut →"', /From your Candlenut/.test(await body()));
 
   // I — delete the visit: meal stays, unlinked from the visit
@@ -77,7 +77,7 @@ const { open } = require('./lib.cjs');
   await tab('intake'); await W(800); await pg.meals();
   txt = await body();
   check('I5a Intake lunch still names Candlenut', /Lunch[\s\S]{0,60}Candlenut/.test(txt), txt.slice(0, 500));
-  const lunch = pg.getByRole('region', { name: 'By Meals' }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first();
+  const lunch = pg.getByRole('region', { name: /^(Your|By) Meals$/i }).locator('button[aria-expanded]', { hasText: 'Candlenut' }).first();
   if (await lunch.getAttribute('aria-expanded') !== 'true') { await lunch.click(); await W(500); }
   txt = await body();
   await t.shot('26-intake-open');
