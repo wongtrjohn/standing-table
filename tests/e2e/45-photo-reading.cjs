@@ -269,7 +269,7 @@ Promise.all([
   const q = 1.5; await kcal(1).fill('900'); await W(200);
   const said = await dish(1).innerText(); await addBtn.click(); await W(300); await addBtn.click(); await W(300); const total = await addBtn.innerText();
   for (let i = 0; i < 2; i++) { await page.getByRole('button', { name: 'Back', exact: true }).click(); await W(300); }
-  check('I1 a number you type counts at once, and is said to be yours; Back goes one food at a time', /Your numbers/.test(said) && /Food 1 of 3/.test(await page.innerText()) && total.includes(String(900 + 600 + Math.round(await db(() => SG_ALL.find(d => d.name === 'Kopi').n.kcal))).replace(/(\d)(\d{3})$/, '$1,$2')), [said, total]);
+  check('I1 a number you type counts at once, and is said to be yours; Back goes one food at a time', /Your numbers/.test(said) && /Food 1 of 3/.test(await page.innerText()) && total.includes(String(900 + 600 + Math.round(await db(() => SG_ALL.find(d => d.name === 'Kopi').n.kcal)))), [said, total]);
   await dish(1).getByRole('button', { name: 'Less Laksa' }).click(); await W(200);
   check('I2 a different amount works it out from yours', Math.abs(+await kcal(1).inputValue() - 900 / q) < 1, await kcal(1).inputValue());
   await dish(1).getByRole('button', { name: 'Undo my changes' }).click(); await W(200);

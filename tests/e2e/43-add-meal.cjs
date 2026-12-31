@@ -37,7 +37,7 @@ const { open } = require('./lib.cjs');
   // a new food, pasted, from Intake
   await pg.locator('[data-tour=tab-intake]').click(); await W(1000);
   const tops = await pg.evaluate(() => ['Add a meal', 'Today so far'].map(l => document.querySelector('section[aria-label="' + l + '"]').getBoundingClientRect().top).concat(document.querySelector('button[aria-label^="Daily Summary for"]').getBoundingClientRect().top));
-  check('B1 on Intake it’s under the day and its meals, above the summary', tops[0] > tops[1] && tops[0] < tops[2], tops);
+  check('B1 on Intake it’s above the day, and the day is above the summary', tops[0] < tops[1] && tops[1] < tops[2], tops);
   check('B1a closed there too', await head.getAttribute('aria-expanded') === 'false'); await pg.addMeal('Lunch'); await btn('Type or paste a new food for lunch').click(); await W(900);
   check('B2 its page opens, for that meal, asking nothing yet', await page.count() === 1 && /Add to lunch/.test(await page.innerText()) && await ask.count() === 0);
   check('B3 it needs a name first', await page.getByRole('button', { name: /^Add to lunch/ }).isDisabled());
