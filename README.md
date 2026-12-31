@@ -371,6 +371,7 @@ In Classic:
 In Still Life:
 
 - Bodoni Moda is for headings and big numbers of 17 px or more; Figtree is for everything else.
+  It's asked for at one optical size (`opsz` 14). Left on auto, its fine strokes get thinner as it gets bigger, and phones drop them.
 - White, dark green and aubergine, with square corners; circles, pills and switches are round.
 - Red is for over a goal, or something wrong, and nothing else. Green is met, teal is on the way. ▲ and words always say
   the same as the colour. The ▲ is `OverMark`, on every goal that's over, the main one included.

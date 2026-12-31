@@ -12,6 +12,7 @@ const count = (pg) => { const c = { n: 0 }; pg.on('framenavigated', f => { if (f
 const change = async () => {
   const t = await open({ seed: settings({ homeMode: 'food' }) }), { pg, check } = t, W = (ms) => pg.waitForTimeout(ms);
   check('S1 it opens in the style everyone starts on', is(await now(pg), STYLE), await now(pg));
+  if (STYLE === 'still') check('S1b its serif comes at one optical size, so big figures keep their fine strokes', /opsz,wght@0,14,/.test((await now(pg)).font) && !/\d\.\.96/.test((await now(pg)).font), (await now(pg)).font);
   let g = await menu(pg);
   const opts = await g.getByRole('menuitemradio').evaluateAll(bs => bs.map(b => b.innerText.split('\n')[0] + ' ' + b.getAttribute('aria-checked')));
   check('S2 the menu has both, by name, with yours ticked', opts.join() === 'Classic ' + (STYLE === 'classic') + ',Still Life ' + (STYLE === 'still'), opts);
