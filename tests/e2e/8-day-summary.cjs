@@ -14,6 +14,7 @@ const { open } = require('./lib.cjs');
       e('s4', T, 'dinner', 'Fish soup', { kcal: 350, protein: 28, sodium: 1500 }),
       e('s5', T, 'snack', 'Mystery kueh', {}),
       e('y1', Y, 'lunch', 'Laksa', { kcal: 650, protein: 20 }),
+      e('y2', Y, 'breakfast', 'Kaya toast', { kcal: 300, protein: 8 }),
     ];
   })();`;
   const t = await open({ seed }); const { pg, check } = t;
@@ -69,6 +70,11 @@ const { open } = require('./lib.cjs');
   check('D share text has the food in order', !!shared && shared.indexOf('Chicken rice') < shared.indexOf('Fish soup') && shared.indexOf('Fish soup') < shared.indexOf('2 × Kopi C'), shared);
   check('D share text has goals', !!shared && /Main goal (met|not met)/.test(shared) && /[✓✗–] Calories: /.test(shared), shared);
   check('D copied note', await pg.getByRole('button', { name: /Copied/ }).count() === 1);
+
+  // one meal left: it's still called by its name
+  await pg.toIntake(); await pg.getByRole('button', { name: 'Previous day' }).click(); await W(1000);
+  const under = (await pg.getByRole('region', { name: 'That day' }).innerText()).replace(/\s+/g, ' ');
+  check('M1 every meal is named under its fruit, the last empty one too', /Breakfast 300 Lunch 650 Dinner Add/.test(under) && !/To go/.test(under), under);
 
 
   check('no app errors', !t.errs.length, t.errs);
