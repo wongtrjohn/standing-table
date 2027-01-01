@@ -13877,6 +13877,21 @@ const ringColor = mainTone(left, mg.type);
 }
 
 // ── visits: a place holds several dated visits; its scores are their average ─
+// The names of people with an account, as they're loaded. A visit sent by someone who hadn't picked a name used to
+// say "Me" for them: wherever a visit is read, that's put right by their account.
+const PEOPLE_NAMES = {};
+const noName = (t) => /^(me|you|someone)?$/i.test(String(t || '').trim());
+const nameless = (people) => (people || []).filter(p => p && !p.me && p.uid && noName(p.name) && !PEOPLE_NAMES[p.uid]).map(p => p.uid);
+function peopleNamed(people) { return (people || []).map(p => (p && !p.me && p.uid && noName(p.name) ? { ...p, name: PEOPLE_NAMES[p.uid] || 'Someone' } : p)); }
+async function loadPeopleNames(ids) {
+  const need = Array.from(new Set(ids)).filter(id => id && !PEOPLE_NAMES[id]), got = {};
+  if (!need.length) return got;
+  const { data, error } = await sb.from('profiles').select('id,name').in('id', need);
+  if (!error) (data || []).forEach(x => { if (x.name) { got[x.id] = PEOPLE_NAMES[x.id] = x.name; } });
+  return got;
+}
+// what you go by on something you send: the name given, or your account's. Never "Me", which is someone else to them
+const nameToSend = (...names) => names.concat(window.__flMe).find(t => !noName(t)) || 'Someone';
 function useVisits(user) {
   const [visits, setVisitsState] = React.useState([]);
   const ref = React.useRef([]);  // the latest list, for saves that follow each other
@@ -13889,8 +13904,11 @@ function useVisits(user) {
     const { data, error } = await sb.from('visits').select('*').eq('owner', user.id).order('day', { ascending: true });
     if (error) { if (intakeMissingTable(error)) { setMissing(true); setLoaded(true); } else setError(error.message); return; }
     setMissing(false);
-    setVisits(data || []);
+    const named = (list) => list.map(v => ((v.people || []).some(p => p && !p.me && p.uid && noName(p.name)) ? { ...v, people: peopleNamed(v.people) } : v));
+    setVisits(named(data || []));
     setLoaded(true);
+    const got = await loadPeopleNames((data || []).flatMap(v => nameless(v.people))).catch(() => ({}));
+    if (Object.keys(got).length) setVisits(named);
   }, [user.id]);
   React.useEffect(() => { load(); }, [load]);
   const clean = (v) => ({
@@ -14134,7 +14152,7 @@ const NOTIF_ACT = { visit_tag: true, list_invite: true };
 const notifOpen = (n) => NOTIF_ACT[n.kind] && !n.answer;
 function notifView(n, who) {
   const d = n.data || {}, by = who || d.by || 'Someone';
-  const others = (d.people || []).filter((p, i) => i !== d.you && p.uid !== n.sender).map(p => p.name).filter(Boolean);
+  const others = peopleNamed((d.people || []).filter((p, i) => i !== d.you && p.uid !== n.sender)).map(p => p.name).filter(Boolean);
   const withWho = [by].concat(others);
   const withTxt = withWho.length > 2 ? withWho.slice(0, -1).join(', ') + ' and ' + withWho[withWho.length - 1] : withWho.join(' and ');
   if (n.kind === 'visit_tag') return { icon: 'bowl', title: 'Did you eat at ' + ((d.place && d.place.name) || 'a place') + ' with ' + withTxt + '?', body: (d.day ? dayLabel(d.day) : '') + (d.slot && SLOT[d.slot] ? ' · ' + SLOT[d.slot].label : '') + ' — ' + by + (d.changed ? ' changed the visit you’re in.' : ' added you to their visit.'), cta: 'See the visit' };
@@ -14212,10 +14230,11 @@ function useNotifications(user, myName) {
     if (error) { const off = intakeMissingTable(error) || /does not exist/i.test(error.message || ''); window.__notifyOk = off ? false : window.__notifyOk; if (off) setMissing(true); setItems(x => x || []); return; }
     window.__notifyOk = true; setMissing(false);
     const rows = data || [];
-    const need = Array.from(new Set(rows.map(r => r.sender))).filter(id => id && !nameRef.current[id]);
+    const need = rows.map(r => r.sender).concat(rows.flatMap(r => (r.kind === 'visit_tag' && r.data ? nameless(r.data.people) : []))).filter(id => id && !nameRef.current[id]);
     if (need.length) {
-      const pf = await sb.from('profiles').select('id,name').in('id', need);
-      if (!pf.error) setNames(prev => { const n = { ...prev }; (pf.data || []).forEach(x => { n[x.id] = x.name; }); return n; });
+      await loadPeopleNames(need).catch(() => {});
+      const got = {}; need.forEach(id => { if (PEOPLE_NAMES[id]) got[id] = PEOPLE_NAMES[id]; });
+      if (Object.keys(got).length) setNames(prev => ({ ...prev, ...got }));
     }
     // Anything new pops up once on this phone: as it arrives, and, if the app was closed then, when it's opened.
     const seenKey = 'st7-popped-' + user.id;
@@ -14375,7 +14394,7 @@ function visitInviteBody(v, place, you, myUid, myName, pics) {
   return {
     visit_id: v.id || null, day: v.day, slot: v.slot,
     place: { name: place.name, cuisine: place.cuisine || null, hood: place.hood || '', address: place.address || '', lat: place.lat == null ? null : place.lat, lng: place.lng == null ? null : place.lng, website: place.website || null, price: place.price || null },
-    people: v.people.map(p => (p.me ? { name: myName || p.name || 'Me', uid: myUid } : { name: p.name, uid: p.uid || null })),
+    people: v.people.map(p => (p.me ? { name: nameToSend(myName, p.name), uid: myUid } : { name: p.name, uid: p.uid || null })),
     you,
     dishes: (v.dishes || []).slice(0, 40).map(d => { const ph = pics(d); return { name: d.name, base: d.base || null, src: d.src || null, eaters: d.eaters || [], ...(dishQty(d) !== 1 ? { qty: dishQty(d) } : {}), ...(d.unit ? { unit: d.unit } : {}), ...(ph.length ? { photos: ph } : {}) }; }),
     overall: o == null ? null : Math.round(o * 10) / 10,
@@ -14388,7 +14407,7 @@ function VisitInviteScreen({ n, who, col, vs, intake, me, onAnswer, onClose, onO
   useDialog(dlg, onClose, 4);
   const d = n.data || {};
   const pl = d.place || {};
-  const people = d.people || [];
+  const people = peopleNamed((d.people || []).map(p => (p.uid && p.uid === n.sender && (who || d.by) ? { ...p, name: who || d.by } : p)));
   const you = d.you != null && d.you >= 0 ? d.you : -1;
   const dishes = d.dishes || [];
   const mine = dishes.map((x, i) => ({ ...x, i })).filter(x => (x.eaters || []).includes(you));
@@ -15086,7 +15105,7 @@ function visitForm(place, visit, me, today) {
   return {
     id: base.id || null, place_id: place.id, day: String(base.day || src.day || today).slice(0, 10),
     slot: SLOT[base.slot] ? base.slot : null, spent: base.spent != null ? fmtMoney(Number(base.spent)) : '', party: base.party || null,
-    people: base.people && base.people.length ? base.people : [{ name: me || 'Me', me: true }],
+    people: base.people && base.people.length ? peopleNamed(base.people) : [{ name: me || 'Me', me: true }],
     s: src.s || (base.meals && base.meals.part) || null, again: src.again == null ? null : src.again,
     note: base.note || '', dishes: base.dishes || [], meals: base.meals || {},
     shared_place_id: base.shared_place_id || null, photos: base.photos || [],
@@ -15110,7 +15129,7 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
     first.current = { v0, key, draft: draftRead(key), row: visit && visit.id && visit.id !== '__legacy' ? visit : null };
   }
   const base = React.useRef(first.current.v0), dkey = React.useRef(first.current.key), gone = React.useRef(false);
-  const [v, setV] = React.useState(() => { const d = first.current.draft, v0 = first.current.v0; return d ? { ...v0, ...d.v, id: v0.id, place_id: place.id, meals: v0.meals } : v0; });
+  const [v, setV] = React.useState(() => { const d = first.current.draft, v0 = first.current.v0; return d ? { ...v0, ...d.v, people: peopleNamed(d.v.people), id: v0.id, place_id: place.id, meals: v0.meals } : v0; });
   const [count, setCount] = React.useState(() => (first.current.draft && first.current.draft.count != null ? first.current.draft.count : null));
   const vRef = React.useRef(v); vRef.current = v;
   const countRef = React.useRef(count); countRef.current = count;
@@ -15185,7 +15204,7 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
       </button>
     );
   };
-  const rowOf = (m, x) => ({ name: m.name, base: m.base && Object.keys(m.base).length ? m.base : null, src: m.base ? m.src || null : null, ...(m.item ? { item: m.item } : {}), ...(m.unit ? { unit: m.unit } : {}), ...(m.g ? { g: m.g } : {}), eaters: x.people.map((_, i) => i) });
+  const rowOf = (m, x) => ({ name: m.name, base: m.base && Object.keys(m.base).length ? m.base : null, src: m.base ? m.src || null : null, ...(m.item ? { item: m.item } : {}), ...(m.unit ? { unit: m.unit } : {}), ...(m.g ? { g: m.g } : {}), eaters: [meIndex(x)] }); // yours alone, until it's shared
   const addDish = (m) => {
     const x = vRef.current, i = x.dishes.findIndex(d => foodKey(d.name) === foodKey(m.name));
     flHaptic('light');
@@ -15205,6 +15224,17 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
     flSay(d.name + ' removed', { act: 'Undo', up: 150, onAct: () => setV(x => ({ ...x, dishes: x.dishes.slice(0, i).concat([{ ...d, eaters: (d.eaters || []).filter(e => x.people[e]) }], x.dishes.slice(i)) })) });
   };
   const toggleEater = (di, pi) => { const d = vRef.current.dishes[di], e = d.eaters || [], next = e.includes(pi) ? e.filter(x => x !== pi) : e.concat([pi]).sort(); if (next.length) change(di, { eaters: next }); };
+  // every dish split between everyone who came; tapped again, each goes back to how it was (or to you alone)
+  const everyone = v.people.length, allShared = everyone > 1 && v.dishes.length > 0 && v.dishes.every(d => (d.eaters || []).length === everyone);
+  const wasShared = React.useRef({});
+  const shareAll = () => {
+    const x = vRef.current, was = Object.fromEntries(x.dishes.map(d => [foodKey(d.name), d.eaters])), all = x.people.map((_, i) => i);
+    const put = (f) => setV(y => ({ ...y, dishes: y.dishes.map(d => ({ ...d, eaters: f(d) || d.eaters })) }));
+    const before = (d) => { const e = (wasShared.current[foodKey(d.name)] || []).filter(i => i < all.length); return e.length && e.length < all.length ? e : [meIndex(x)]; };
+    flHaptic('light');
+    if (allShared) put(before); else { wasShared.current = was; put(() => all); }
+    flSay(allShared ? 'Back to separate portions' : 'Every dish split ' + all.length + ' ways', { act: 'Undo', up: 150, onAct: () => setV(y => (y.people.length === all.length ? { ...y, dishes: y.dishes.map(d => (was[foodKey(d.name)] ? { ...d, eaters: was[foodKey(d.name)] } : d)) } : y)) });
+  };
   const addPhotosTo = (files, name) => { if (!files || !files.length) return; mealPhotoAdd(files, { uid, setPhotos: name ? dishPhotoSetter(name) : otherPhotoSetter, alive: () => alive.current, fields: { dish: name || null, review: false }, onError: (m) => flSay(m, { up: 150 }) }); };
   const camRef = React.useRef(null);
 
@@ -15246,7 +15276,7 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
     if (person && !person.uid) { const k = foodKey(person.name), m = ((intake && intake.listMates) || []).filter(x => foodKey(x.name) === k); if (k && m.length === 1 && !v.people.some(p => p.uid === m[0].id)) person = { ...person, name: m[0].name, uid: m[0].id }; }
     const n = v.people.length;
     const nm = String((person && person.name) || '').trim() || 'Guest ' + n;
-    set({ people: v.people.concat([{ name: nm, ...(person && person.uid ? { uid: person.uid } : {}) }]), dishes: v.dishes.map(d => d.eaters && d.eaters.length === n ? { ...d, eaters: d.eaters.concat([n]) } : d) });
+    set({ people: v.people.concat([{ name: nm, ...(person && person.uid ? { uid: person.uid } : {}) }]) }); // what each dish was stays: share it, or Share all equally
     setAddName(''); setAdding(false);
   };
   const openAdding = () => { setAdding(x => !x); if (intake && intake.listMates == null && intake.loadListMates) intake.loadListMates(); };
@@ -15257,8 +15287,8 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
   const suggestions = mates.concat(before);
   const removePerson = (pi) => {
     if (v.people[pi].me) return;
-    const remap = (i) => (i > pi ? i - 1 : i), all = v.people.map((_, i) => remap(i)).filter((_, i) => i !== pi);
-    set({ people: v.people.filter((_, i) => i !== pi), dishes: v.dishes.map(d => { const e = (d.eaters || []).filter(i => i !== pi).map(remap); return { ...d, eaters: e.length ? e : all }; }) });
+    const remap = (i) => (i > pi ? i - 1 : i);
+    set({ people: v.people.filter((_, i) => i !== pi), dishes: v.dishes.map(d => { const e = (d.eaters || []).filter(i => i !== pi).map(remap); return { ...d, eaters: e.length ? e : [remap(meIndex(v))] }; }) });
     setSheet(null);
   };
   const renamePerson = (pi) => { const n = nameDraft.trim(); if (n) set({ people: v.people.map((p, i) => i === pi ? { ...p, name: n } : p) }); setSheet(null); };
@@ -15559,6 +15589,12 @@ function VisitScreen({ place, visit, prefill, me, intake, pastPeople, pastVisits
             </div>
           )}
 
+          {everyone > 1 && v.dishes.length > 0 && (
+            <button type="button" aria-pressed={allShared} onClick={shareAll} style={{ ...wBtn, width: '100%', minHeight: 52, margin: '12px 0 6px', padding: '8px 14px', borderRadius: isStill ? 0 : 14, background: allShared ? WM.okT : 'transparent', boxShadow: 'inset 0 0 0 ' + (allShared ? '2px ' + WM.ok : '1.5px ' + WM.ctl), color: allShared ? WM.okInk : WM.ink, display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+              <Ic d={allShared ? IP.check : IP.people} size={20} c={allShared ? WM.okInk : WM.clay2} sw={allShared ? 2.4 : 1.8} />
+              <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'block', fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>Share all equally</span><span style={{ display: 'block', fontSize: 14, lineHeight: 1.35, color: allShared ? WM.okInk : WM.ink2 }}>{allShared ? capFirst(SHARE_WORD[everyone] || '1/' + everyone) + ' of each dish per person' : 'Split every dish between the ' + everyone + ' of you'}</span></span>
+            </button>
+          )}
           {v.dishes.length > 0 && <ul aria-label="Dishes" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
             {v.dishes.map((d, di) => {
               const ph = dishPhotos(d.name).filter(p => p.t || p._local)[0], pic = ph || itemPic(d), had = (d.eaters || []).includes(meIdx), k = d.base && d.base.kcal != null ? Number(d.base.kcal) * dishShare(d) : null, nums = dishHasNums(d), line = nums ? dishLine(d, v.people) : capFirst(shareText(d, v.people)) || 'No calories yet';

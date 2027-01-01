@@ -30,7 +30,7 @@ const seedB = `(() => {
   await pg.getByRole('radio', { name: 'Lunch' }).click(); await W(300);
   await pg.getByRole('button', { name: 'Add someone' }).click(); await W(800);
   await pg.getByRole('button', { name: 'Add Alex, on a list with you' }).click(); await W(300);
-  await t.dish('Laksa');
+  await t.dish('Laksa'); await pg.getByRole('button', { name: /^Share all equally/ }).click(); await W(300);
   await t.save();
   let s = await db(() => ({ n: window.__db.notifications, v: window.__db.visits.filter(v => v.place_id === 'j2b').slice(-1)[0] }));
   const n0 = s.n[0];
