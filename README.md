@@ -309,6 +309,8 @@ A visit is **one slip**: the meal, who came, the dishes, the score, a line to re
 photos and shares folded at the end. Dishes match the Health Promotion Board's list as you type, and you
 pick the match. One Save keeps the review and puts your share in your day; "Count it in my day" is on
 unless you switch it off, and one Undo takes back both. Changing the visit later changes your day with it.
+With others there, a dish you add is your own portion. **Share all equally**, above the dishes, splits every one between
+everyone who came (tap it again to put them back); tap a dish to choose who had some of just that one.
 If a dish is already in that meal, it asks whether it's the same plate. The meal is never guessed, and a
 dish without numbers shows "—", never 0.
 
